@@ -891,17 +891,12 @@ const AGENT_TOOLS: AgentTool[] = [
         fromBounds.y < toBounds.y + toBounds.height &&
         fromBounds.y + fromBounds.height > toBounds.y
       ) throw new Error("两个节点的边界重叠，请先使用 set_style 调整位置后再连接。");
-      const dx = toBounds.x + toBounds.width / 2 - fromBounds.x - fromBounds.width / 2;
-      const dy = toBounds.y + toBounds.height / 2 - fromBounds.y - fromBounds.height / 2;
-      const horizontal = Math.abs(dx) >= Math.abs(dy);
-      const fromSide = horizontal ? (dx >= 0 ? "right" : "left") : (dy >= 0 ? "bottom" : "top");
-      const toSide = horizontal ? (dx >= 0 ? "left" : "right") : (dy >= 0 ? "top" : "bottom");
       const edgeId = crypto.randomUUID();
       editor.documentCommands.insertEdge({
         id: edgeId,
         parentId: null,
-        from: { nodeId: fromId, port: { side: fromSide, percent: 0.5 } },
-        to: { nodeId: toId, port: { side: toSide, percent: 0.5 } },
+        from: { nodeId: fromId, port: { side: "auto", percent: 0.5 } },
+        to: { nodeId: toId, port: { side: "auto", percent: 0.5 } },
         data: { routeType: "orthogonal" },
       });
       const connector = editor.renderer.getNode(edgeId);

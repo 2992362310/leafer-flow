@@ -1,16 +1,29 @@
 import { computed, onUnmounted, reactive, ref, shallowRef } from "vue";
 import type Editor from "@leafer-flow/core/editor";
-import { AgentService, parseToolResult, type ToolCallResult } from "./agent-service";
+import {
+  AgentService,
+  parseToolResult,
+  type AgentRunPhase,
+  type ToolCallResult,
+} from "./agent-service";
 import { isConfigValid, loadAgentConfig, saveAgentConfig, type AgentConfig } from "./agent-config";
 import type { ChatMessage } from "./agent-client";
 import { validateUserAnswer, type UserAnswer, type UserQuestion } from "./agent-question";
 
 const HISTORY_STORAGE_KEY = "leafer-flow.plugin.agent.history";
 
+export interface DisplayToolCall {
+  name: string;
+  arguments: Record<string, unknown>;
+  success?: boolean;
+  result?: string;
+}
+
 export interface DisplayMessage {
   role: "user" | "assistant";
   content: string;
-  toolCalls: ToolCallResult[];
+  toolCalls: DisplayToolCall[];
+  phase?: AgentRunPhase;
   isStreaming?: boolean;
 }
 
@@ -31,6 +44,19 @@ function displayHistory(history: ChatMessage[]): DisplayMessage[] {
     }
   }
   return messages;
+}
+
+function settleToolCall(list: DisplayToolCall[], result: ToolCallResult) {
+  const pending = [...list].reverse().find(
+    (call) => call.name === result.name && call.success === undefined,
+  );
+  if (pending) {
+    pending.arguments = result.arguments;
+    pending.success = result.success;
+    pending.result = result.result;
+    return;
+  }
+  list.push(result);
 }
 
 export function useAgentChat(editor: Editor) {
@@ -115,6 +141,7 @@ export function useAgentChat(editor: Editor) {
       role: "assistant",
       content: "",
       toolCalls: [],
+      phase: "thinking",
       isStreaming: true,
     });
     messages.value.push(reply);
@@ -124,14 +151,29 @@ export function useAgentChat(editor: Editor) {
         onHistoryUpdate(messages) {
           persist(messages);
         },
+        onPhase(phase) {
+          if (!disposed) {
+            reply.phase = phase;
+            if (phase === "thinking") activeTool.value = "";
+          }
+        },
         onToken(token) {
-          if (!disposed) reply.content += token;
+          if (!disposed) {
+            reply.content += token;
+            reply.phase = "thinking";
+          }
         },
         onToolCall(call) {
+          if (disposed) return;
           activeTool.value = call.name;
+          reply.phase = "acting";
+          reply.toolCalls.push({
+            name: call.name,
+            arguments: call.arguments,
+          });
         },
         onToolResult(result) {
-          if (!disposed) reply.toolCalls.push(result);
+          if (!disposed) settleToolCall(reply.toolCalls, result);
           if (!result.success) error.value = `工具 ${result.name} 执行失败：${result.result}`;
           activeTool.value = "";
         },
@@ -143,6 +185,8 @@ export function useAgentChat(editor: Editor) {
       status.value = "idle";
       activeTool.value = "";
       if (!disposed) {
+        reply.phase = undefined;
+        reply.isStreaming = false;
         sync();
         persist();
       }

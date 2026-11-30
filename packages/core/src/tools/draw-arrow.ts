@@ -1,6 +1,7 @@
 import { PointerEvent, type IPointData, type IUI } from "leafer";
 import { Connector } from "../core/connector";
 import type { ConnectorSide } from "../core/connector";
+import { chooseAutoPort } from "../core/connector-ports";
 import type { IDrawOptions, IDrawResult } from "../types";
 import { DrawBase } from "./draw-base";
 import { getConnectorRouteType } from "../core/drawing-settings";
@@ -378,19 +379,17 @@ function getNearestSideAnchor(
   toward: IPointData,
 ): { point: IPointData; side: ConnectorSide } {
   const bounds = node.getBounds("box", "page");
-  const center = {
-    x: bounds.x + bounds.width / 2,
-    y: bounds.y + bounds.height / 2,
-  };
-  const dx = toward.x - center.x;
-  const dy = toward.y - center.y;
-  const side: ConnectorSide =
-    Math.abs(dx) > Math.abs(dy) ? (dx >= 0 ? "right" : "left") : dy >= 0 ? "bottom" : "top";
-
-  if (side === "left") return { side, point: { x: bounds.x, y: center.y } };
-  if (side === "right") return { side, point: { x: bounds.x + bounds.width, y: center.y } };
-  if (side === "top") return { side, point: { x: center.x, y: bounds.y } };
-  return { side, point: { x: center.x, y: bounds.y + bounds.height } };
+  const { side, percent } = chooseAutoPort(bounds, toward);
+  if (side === "left") {
+    return { side, point: { x: bounds.x, y: bounds.y + bounds.height * percent } };
+  }
+  if (side === "right") {
+    return { side, point: { x: bounds.x + bounds.width, y: bounds.y + bounds.height * percent } };
+  }
+  if (side === "top") {
+    return { side, point: { x: bounds.x + bounds.width * percent, y: bounds.y } };
+  }
+  return { side, point: { x: bounds.x + bounds.width * percent, y: bounds.y + bounds.height } };
 }
 
 function distanceToBounds(

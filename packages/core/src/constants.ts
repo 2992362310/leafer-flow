@@ -1,5 +1,7 @@
 export const TOOL_NAME = {
   SELECT: "select",
+  PAN: "pan",
+  ZOOM: "zoom",
   DRAW_RECT: "draw_rect",
   DRAW_CIRCLE: "draw_circle",
   DRAW_DIAMOND: "draw_diamond",

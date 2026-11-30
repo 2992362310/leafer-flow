@@ -2,14 +2,16 @@
 import { computed } from "vue";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import type { ToolCallResult } from "./agent-service";
+import type { AgentRunPhase } from "./agent-service";
+import type { DisplayToolCall } from "./useAgentChat";
 import type { UserAnswer } from "./agent-question";
 
 interface Props {
   role: "user" | "assistant";
   content: string;
-  toolCalls?: ToolCallResult[];
-  isLoading?: boolean;
+  toolCalls?: DisplayToolCall[];
+  phase?: AgentRunPhase;
+  isStreaming?: boolean;
 }
 
 const props = defineProps<Props>();
@@ -20,8 +22,28 @@ const renderedContent = computed(() =>
   }),
 );
 
-function resultText(call: ToolCallResult): string {
-  if (call.name !== "ask_user" || !call.success) return call.result;
+const hasProcess = computed(() => Boolean(props.toolCalls?.length || props.isStreaming));
+
+const statusLabel = computed(() => {
+  if (!props.isStreaming) return "";
+  if (props.phase === "acting") return "正在调用工具";
+  if (props.content || props.toolCalls?.length) return "继续思考中";
+  return "思考中";
+});
+
+function formatArgs(args: Record<string, unknown>): string {
+  const keys = Object.keys(args);
+  if (!keys.length) return "{}";
+  try {
+    return JSON.stringify(args, null, 2);
+  } catch {
+    return String(args);
+  }
+}
+
+function resultText(call: DisplayToolCall): string {
+  if (call.success === undefined) return "执行中…";
+  if (call.name !== "ask_user" || !call.success || !call.result) return call.result ?? "";
   try {
     const answer = JSON.parse(call.result) as UserAnswer;
     return [...answer.selected, answer.text].filter(Boolean).join("；");
@@ -29,33 +51,67 @@ function resultText(call: ToolCallResult): string {
     return call.result;
   }
 }
+
+function statusText(call: DisplayToolCall): string {
+  if (call.success === undefined) return "执行中";
+  if (!call.success) return "执行失败";
+  return call.name === "ask_user" ? "已回答" : "已完成";
+}
 </script>
 
 <template>
-  <article v-if="content || toolCalls?.length || isLoading" class="agent-message" :class="`agent-message--${role}`">
+  <article v-if="content || toolCalls?.length || isStreaming" class="agent-message" :class="`agent-message--${role}`">
     <div class="message-author">
       <Icon v-if="role === 'assistant'" name="agent" class="h-3.5 w-3.5" aria-hidden="true" />
       <span>{{ role === "user" ? "你" : "AI 助手" }}</span>
     </div>
-    <div v-if="isLoading" class="message-thinking" role="status">
-      <span class="loading loading-dots loading-xs"></span>
-      <span>思考中</span>
-    </div>
-    <template v-else>
-      <div v-if="toolCalls?.length" class="tool-records" aria-label="编辑器执行结果">
-        <details v-for="(call, index) in toolCalls" :key="index" class="tool-record"
-          :class="{ 'tool-record--failed': !call.success }" :open="!call.success">
+
+    <div v-if="role === 'assistant' && hasProcess" class="process-panel" aria-label="思考与调用过程">
+      <div v-if="isStreaming && statusLabel" class="message-thinking" role="status">
+        <span class="loading loading-dots loading-xs"></span>
+        <span>{{ statusLabel }}</span>
+      </div>
+
+      <div v-if="toolCalls?.length" class="tool-records" aria-label="工具调用过程">
+        <details
+          v-for="(call, index) in toolCalls"
+          :key="`${call.name}-${index}`"
+          class="tool-record"
+          :class="{
+            'tool-record--failed': call.success === false,
+            'tool-record--running': call.success === undefined,
+          }"
+          :open="call.success === false || call.success === undefined"
+        >
           <summary>
-            <Icon :name="call.success ? 'success' : 'error'" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span v-if="call.success === undefined" class="loading loading-spinner loading-xs shrink-0" aria-hidden="true"></span>
+            <Icon
+              v-else
+              :name="call.success ? 'success' : 'error'"
+              class="h-3.5 w-3.5 shrink-0"
+              aria-hidden="true"
+            />
             <span class="tool-name">{{ call.name }}</span>
-            <span class="tool-status">{{ call.success ? (call.name === 'ask_user' ? '已回答' : '已完成') : '执行失败' }}</span>
+            <span class="tool-status">{{ statusText(call) }}</span>
             <Icon name="arrow-down" class="tool-chevron h-3 w-3 shrink-0" aria-hidden="true" />
           </summary>
-          <div class="tool-result" :role="call.success ? 'status' : 'alert'">{{ resultText(call) }}</div>
+          <div class="tool-body">
+            <div class="tool-section">
+              <div class="tool-section-label">参数</div>
+              <pre class="tool-code">{{ formatArgs(call.arguments) }}</pre>
+            </div>
+            <div class="tool-section">
+              <div class="tool-section-label">结果</div>
+              <div class="tool-result" :role="call.success === false ? 'alert' : 'status'">
+                {{ resultText(call) }}
+              </div>
+            </div>
+          </div>
         </details>
       </div>
-      <div v-if="content" class="markdown-body" v-html="renderedContent"></div>
-    </template>
+    </div>
+
+    <div v-if="content" class="markdown-body" v-html="renderedContent"></div>
   </article>
 </template>
 
@@ -96,21 +152,29 @@ function resultText(call: ToolCallResult): string {
   background: color-mix(in oklab, var(--agent-accent, #087b6b) 7%, var(--color-base-100));
 }
 
+.process-panel {
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-base-200);
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--color-base-200) 35%, var(--color-base-100));
+}
+
 .message-thinking {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-bottom: 6px;
   color: color-mix(in oklab, var(--color-base-content) 55%, transparent);
   font-size: 12px;
 }
 
 .tool-records {
-  margin-bottom: 12px;
-  border-block: 1px solid var(--color-base-200);
+  border-block: 1px solid color-mix(in oklab, var(--color-base-200) 80%, transparent);
 }
 
 .tool-record+.tool-record {
-  border-top: 1px solid var(--color-base-200);
+  border-top: 1px solid color-mix(in oklab, var(--color-base-200) 80%, transparent);
 }
 
 .tool-record summary {
@@ -149,16 +213,42 @@ function resultText(call: ToolCallResult): string {
   transform: rotate(180deg);
 }
 
-.tool-result {
+.tool-body {
+  display: grid;
+  gap: 8px;
   padding: 0 2px 10px 23px;
+}
+
+.tool-section-label {
+  margin-bottom: 2px;
+  color: color-mix(in oklab, var(--color-base-content) 48%, transparent);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.tool-code,
+.tool-result {
   color: color-mix(in oklab, var(--color-base-content) 65%, transparent);
   font-size: 11px;
   white-space: pre-wrap;
 }
 
+.tool-code {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--color-base-100) 80%, transparent);
+  font-family: ui-monospace, monospace;
+  overflow-x: auto;
+}
+
 .tool-record--failed summary,
 .tool-record--failed .tool-result {
   color: var(--color-error);
+}
+
+.tool-record--running summary {
+  color: color-mix(in oklab, var(--agent-accent, #087b6b) 80%, var(--color-base-content));
 }
 
 .markdown-body {

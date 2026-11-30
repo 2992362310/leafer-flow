@@ -84,6 +84,13 @@ const groups: ShortcutGroup[] = [
     ],
   },
   {
+    title: "视图工具",
+    items: [
+      { action: "pan", label: "自由移动" },
+      { action: "zoom", label: "鼠标缩放" },
+    ],
+  },
+  {
     title: "绘图工具",
     items: [
       { action: "draw_rect", label: "矩形" },

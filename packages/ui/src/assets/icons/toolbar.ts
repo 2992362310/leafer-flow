@@ -1,5 +1,7 @@
 export const toolbarIcons = {
   select: { path: "M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5", viewBox: "0 0 24 24", title: "选择" },
+  pan: { path: "M8 13V6a1.5 1.5 0 013 0v5h1V4.5a1.5 1.5 0 013 0V11h1V6.5a1.5 1.5 0 013 0V14c0 4-2.5 7-6.5 7A5.5 5.5 0 016 15.5V11a1.5 1.5 0 013 0v2", viewBox: "0 0 24 24", title: "自由移动" },
+  zoom: { path: "M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.3-4.3M8 11h6M11 8v6", viewBox: "0 0 24 24", title: "鼠标缩放" },
   draw_rect: { path: "M4 6h16v12H4z", viewBox: "0 0 24 24", title: "矩形" },
   draw_circle: { path: "M12 12m-10 0a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", viewBox: "0 0 24 24", title: "圆形" },
   draw_diamond: { path: "M12 3l9 9-9 9-9-9 9-9z", viewBox: "0 0 24 24", title: "菱形" },

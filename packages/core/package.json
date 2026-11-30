@@ -60,6 +60,8 @@
     "./tools/draw-freehand": "./src/tools/draw-freehand.ts",
     "./tools/draw-rect": "./src/tools/draw-rect.ts",
     "./tools/draw-text": "./src/tools/draw-text.ts",
+    "./tools/view-pan": "./src/tools/view-pan.ts",
+    "./tools/view-zoom": "./src/tools/view-zoom.ts",
     "./types": "./src/types/index.ts",
     "./utils": "./src/utils/index.ts",
     "./utils/selection": "./src/utils/selection.ts"

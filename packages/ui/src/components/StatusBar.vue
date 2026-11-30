@@ -55,9 +55,14 @@ const currentToolName = computed(() => {
 });
 
 const isSelectMode = computed(() => !props.selectedTool || props.selectedTool === TOOL_NAME.SELECT);
-const toolStatus = computed(() =>
-  isSelectMode.value ? "选择模式：点击元素可选中并编辑" : "绘制模式：点击或拖拽画布创建元素",
-);
+const isPanMode = computed(() => props.selectedTool === TOOL_NAME.PAN);
+const isZoomMode = computed(() => props.selectedTool === TOOL_NAME.ZOOM);
+const toolStatus = computed(() => {
+  if (isSelectMode.value) return "选择模式：点击元素可选中并编辑";
+  if (isPanMode.value) return "自由移动：拖拽画布平移视图（空格也可临时平移）";
+  if (isZoomMode.value) return "鼠标缩放：滚轮直接缩放视图（中键可平移）";
+  return "绘制模式：点击或拖拽画布创建元素";
+});
 const statusClass = computed(() => (isSelectMode.value ? "alert-success" : "alert-info"));
 </script>
 
@@ -93,6 +98,8 @@ const statusClass = computed(() => (isSelectMode.value ? "alert-success" : "aler
 
       <div class="alert py-2 px-3 text-xs" :class="statusClass">
         <Icon v-if="isSelectMode" name="select" class="stroke-current shrink-0 h-4 w-4" />
+        <Icon v-else-if="isPanMode" name="pan" class="stroke-current shrink-0 h-4 w-4" />
+        <Icon v-else-if="isZoomMode" name="zoom" class="stroke-current shrink-0 h-4 w-4" />
         <Icon v-else name="draw_circle" class="stroke-current shrink-0 h-4 w-4" />
         <span>{{ toolStatus }}</span>
       </div>
@@ -117,6 +124,8 @@ const statusClass = computed(() => (isSelectMode.value ? "alert-success" : "aler
 
       <div class="alert py-2 px-3 text-xs" :class="statusClass">
         <Icon v-if="isSelectMode" name="select" class="stroke-current shrink-0 h-4 w-4" />
+        <Icon v-else-if="isPanMode" name="pan" class="stroke-current shrink-0 h-4 w-4" />
+        <Icon v-else-if="isZoomMode" name="zoom" class="stroke-current shrink-0 h-4 w-4" />
         <Icon v-else name="draw_circle" class="stroke-current shrink-0 h-4 w-4" />
         <span>{{ toolStatus }}</span>
       </div>

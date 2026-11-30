@@ -118,7 +118,17 @@ function handleKeydown(e: KeyboardEvent) {
               <h2>AI 助手</h2>
               <div class="agent-model" :title="isReady ? `${providerName} · ${config.model}` : '尚未连接模型'">
                 <span class="connection-dot" :class="{ 'connection-dot--ready': isReady }"></span>
-                <span>{{ pendingQuestion ? '等待你的回答' : isLoading ? '正在处理' : isReady ? config.model : '尚未连接模型' }}</span>
+                <span>{{
+                  pendingQuestion
+                    ? '等待你的回答'
+                    : activeTool
+                      ? `调用 ${activeTool}`
+                      : isLoading
+                        ? '思考中'
+                        : isReady
+                          ? config.model
+                          : '尚未连接模型'
+                }}</span>
               </div>
             </div>
           </div>
@@ -180,12 +190,15 @@ function handleKeydown(e: KeyboardEvent) {
                 </button>
               </template>
             </div>
-            <AgentMessage v-for="(msg, index) in displayMessages" :key="index" :role="msg.role" :content="msg.content"
+            <AgentMessage
+              v-for="(msg, index) in displayMessages"
+              :key="index"
+              :role="msg.role"
+              :content="msg.content"
               :tool-calls="msg.toolCalls"
-              :is-loading="msg.isStreaming && !msg.content && !msg.toolCalls.length && !pendingQuestion" />
-            <div v-if="activeTool && !pendingQuestion" class="agent-working" role="status">
-              <span class="loading loading-spinner loading-xs"></span>{{ activeTool }}
-            </div>
+              :phase="msg.phase"
+              :is-streaming="Boolean(msg.isStreaming && !pendingQuestion)"
+            />
           </div>
           <div v-if="pendingQuestion" class="agent-question-area">
             <AgentQuestion :question="pendingQuestion" @answer="answerQuestion" @cancel="cancel" />

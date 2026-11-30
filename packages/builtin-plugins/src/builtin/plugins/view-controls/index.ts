@@ -1,10 +1,47 @@
-import { ACTION_NAME } from "@leafer-flow/core/constants";
+import { ACTION_NAME, TOOL_NAME } from "@leafer-flow/core/constants";
 import type { CommandContribution } from "@leafer-flow/core/api/command";
 import type { EditorPluginModule } from "@leafer-flow/core/api/plugin";
+import type { ToolContribution } from "@leafer-flow/core/api/tool";
 import type { ViewControlContribution } from "@leafer-flow/core/api/view-control";
 import { doViewAction } from "@leafer-flow/core/action/do-view";
+import { getToolShortcutLabel } from "@leafer-flow/core/core/tool-shortcuts";
+import { ViewPanTool } from "@leafer-flow/core/tools/view-pan";
+import { ViewZoomTool } from "@leafer-flow/core/tools/view-zoom";
 
 const PLUGIN_ID = "leafer-flow.view-controls";
+
+const VIEW_TOOLS: ToolContribution[] = [
+  {
+    id: TOOL_NAME.PAN,
+    label: "自由移动",
+    pluginId: PLUGIN_ID,
+    order: 1,
+    createTool: () => new ViewPanTool(),
+    toolbar: {
+      groupId: "view",
+      groupTitle: "视图工具",
+      icon: "pan",
+      tip: "自由移动",
+      shortcut: getToolShortcutLabel(TOOL_NAME.PAN),
+      order: 1,
+    },
+  },
+  {
+    id: TOOL_NAME.ZOOM,
+    label: "鼠标缩放",
+    pluginId: PLUGIN_ID,
+    order: 2,
+    createTool: () => new ViewZoomTool(),
+    toolbar: {
+      groupId: "view",
+      groupTitle: "视图工具",
+      icon: "zoom",
+      tip: "鼠标缩放",
+      shortcut: getToolShortcutLabel(TOOL_NAME.ZOOM),
+      order: 2,
+    },
+  },
+];
 
 const VIEW_ACTIONS = {
   [ACTION_NAME.VIEW_FIT]: "fit",
@@ -70,16 +107,18 @@ export const viewControlsPlugin: EditorPluginModule = {
     id: PLUGIN_ID,
     name: "视图控件",
     version: "1.0.0",
-    description: "提供缩放、适应内容和居中内容等底部视图控件。",
+    description: "提供自由移动、鼠标缩放，以及缩放、适应内容和居中内容等底部视图控件。",
     category: "panel",
-    capabilities: ["command", "view-control"],
+    capabilities: ["tool", "command", "view-control"],
     enabledByDefault: true,
   },
   contributes: {
+    tools: ["自由移动", "鼠标缩放"],
     commands: ["缩小", "恢复 100%", "放大", "适应内容", "居中内容"],
     viewControls: ["缩小", "恢复 100%", "放大", "适应内容", "居中内容"],
   },
   activate(ctx) {
+    VIEW_TOOLS.forEach((tool) => ctx.editor.registerTool(tool));
     VIEW_COMMANDS.forEach((command) => ctx.editor.commands.register(command));
     VIEW_CONTROLS.forEach((control) => ctx.editor.viewControls.register(control));
   },

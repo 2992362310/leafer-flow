@@ -337,7 +337,13 @@ export default class Editor {
 
     // 2. 设置对应的强制光标
     const cursorType =
-      name === TOOL_NAME.DRAW_TEXT ? "cursor-text-force" : "cursor-crosshair-force";
+      name === TOOL_NAME.PAN
+        ? "cursor-grab-force"
+        : name === TOOL_NAME.ZOOM
+          ? "cursor-zoom-force"
+          : name === TOOL_NAME.DRAW_TEXT
+            ? "cursor-text-force"
+            : "cursor-crosshair-force";
     this.setCursor(cursorType);
 
     // 3. 执行工具逻辑
@@ -387,6 +393,7 @@ export default class Editor {
         "cursor-crosshair-force",
         "cursor-text-force",
         "cursor-grab-force",
+        "cursor-zoom-force",
       );
     }
   }

@@ -944,16 +944,47 @@ test('connector labels and waypoints are document data and undo as operations', 
   assert.equal(document.getNode(labelId).label.edgeId, 'edge');
 });
 
+test('connector orthogonal routing avoids multiple obstacles and handles blocked endpoints', () => {
+  const { routeAroundObstacles, intersectsBounds } = loadModule('packages/core/src/core/connector-routing.ts');
+  const obstacles = [
+    { x: 70, y: -30, width: 40, height: 60 },
+    { x: 150, y: -60, width: 40, height: 90 },
+  ];
+  const points = routeAroundObstacles({ x: 0, y: 0 }, { x: 260, y: 0 }, obstacles);
+  assert.ok(points && points.length > 2);
+  for (let index = 1; index < points.length; index++) {
+    assert.ok(points[index - 1].x === points[index].x || points[index - 1].y === points[index].y);
+    assert.ok(obstacles.every(bounds => !intersectsBounds(points[index - 1], points[index], bounds)));
+  }
+  assert.equal(routeAroundObstacles({ x: 80, y: 0 }, { x: 260, y: 0 }, obstacles), null);
+});
+
 test('new node connectors use dynamic side ports by default', () => {
+  const ports = loadModule('packages/core/src/core/connector-ports.ts');
   const { DrawArrow } = loadModule('packages/core/src/tools/draw-arrow.ts', {
     leafer: { PointerEvent: {} },
     '../core/connector': { Connector: class Connector { } },
+    '../core/connector-ports': ports,
     '../core/drawing-settings': { getConnectorRouteType: () => 'orthogonal' },
     './draw-base': { DrawBase: class DrawBase { } },
   });
   const targetOption = new DrawArrow().getTargetOption();
   assert.equal(targetOption.side, 'auto');
   assert.equal(targetOption.percent, 0.5);
+});
+
+test('auto connector ports update side and percent from relative node positions', () => {
+  const { chooseAutoPort } = loadModule('packages/core/src/core/connector-ports.ts');
+  const from = { x: 0, y: 0, width: 100, height: 80 };
+  const right = chooseAutoPort(from, { x: 220, y: 20 });
+  assert.equal(right.side, 'right');
+  assert.equal(right.percent, 0.25);
+  const below = chooseAutoPort(from, { x: 20, y: 200 });
+  assert.equal(below.side, 'bottom');
+  assert.equal(below.percent, 0.2);
+  const left = chooseAutoPort(from, { x: -80, y: 60 });
+  assert.equal(left.side, 'left');
+  assert.equal(left.percent, 0.75);
 });
 
 test('node projection preserves unknown node data and logical children through placeholder interactions', () => {
@@ -1957,11 +1988,10 @@ test('agent connects only existing document ids and never falls back to names or
   assert.equal(edges[0].to.nodeId, 'node-b');
 });
 
-test('agent chooses connector ports from page bounds and rejects overlapping nodes', () => {
+test('agent uses dynamic connector ports and rejects overlapping nodes', () => {
   const connect = loadAgentTools().getAgentTools().find(tool => tool.name === 'connect_elements');
-  for (const [x, y, fromSide, toSide] of [
-    [300, 0, 'right', 'left'], [-300, 0, 'left', 'right'],
-    [0, 300, 'bottom', 'top'], [0, -300, 'top', 'bottom'],
+  for (const [x, y] of [
+    [300, 0], [-300, 0], [0, 300], [0, -300],
   ]) {
     const edges = [];
     const editor = {
@@ -1978,8 +2008,8 @@ test('agent chooses connector ports from page bounds and rejects overlapping nod
       },
     };
     connect.execute(editor, { from: 'from', to: 'to' });
-    assert.equal(edges[0].from.port.side, fromSide);
-    assert.equal(edges[0].to.port.side, toSide);
+    assert.equal(edges[0].from.port.side, 'auto');
+    assert.equal(edges[0].to.port.side, 'auto');
     editor.renderer.getNode = () => ({ getBounds: () => ({ x: 0, y: 0, width: 120, height: 72 }) });
     assert.throws(() => connect.execute(editor, { from: 'from', to: 'to' }), /重叠/);
     assert.equal(edges.length, 1);

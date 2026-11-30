@@ -10,10 +10,16 @@ import {
 } from "leafer";
 import { Linker } from "@leafer-in/linker";
 import { FLOW_BOX_SIZE_PROP } from "./flow-node-shape";
+import {
+  chooseAutoPort,
+  inferSideByVector,
+  type ConnectorSide,
+} from "./connector-ports";
+import { intersectsBounds, routeAroundObstacles, type RoutingBounds } from "./connector-routing";
 
 export type ConnectorRouteType = "orthogonal" | "bezier" | "straight" | "custom";
 export type ConnectorScaleMode = "world" | "pixel";
-export type ConnectorSide = "top" | "right" | "bottom" | "left";
+export type { ConnectorSide };
 
 export interface TargetOption {
   side?: ConnectorSide | "auto";
@@ -487,10 +493,28 @@ export class Connector extends Group {
       this.wire.startPoint = toLinkerPoint(this.wire, endpoints.from);
       this.wire.endPoint = toLinkerPoint(this.wire, endpoints.to);
       this.wire.points = this.waypoints.length
-        ? this.waypoints.map((point) => this.wire.createLinkerPoint(point).point as IPointData)
+        ? this.waypoints.map((point) => toLinkerLocalPoint(this.wire, point))
         : undefined;
       this.wire.__updatePath();
       this.lastRoutePoints = readLinkerRoutePoints(this.wire);
+      if (this.routeType === "orthogonal" && !this.waypoints.length && !this.options.onDraw) {
+        const obstacles = this.getRoutingObstacles();
+        if (routeIntersectsObstacles(this.lastRoutePoints, obstacles)) {
+          const route = routeAroundObstacles(endpoints.from.paddingPoint, endpoints.to.paddingPoint, obstacles);
+          if (route && route.length > 1) {
+            this.wire.points = route.map((point) => toLinkerLocalPoint(this.wire, point));
+            this.wire.__updatePath();
+            const rerouted = readLinkerRoutePoints(this.wire);
+            if (rerouted.length > 1 && !routeIntersectsObstacles(rerouted, obstacles)) {
+              this.lastRoutePoints = rerouted;
+            } else {
+              this.wire.points = undefined;
+              this.wire.__updatePath();
+              this.lastRoutePoints = readLinkerRoutePoints(this.wire);
+            }
+          }
+        }
+      }
       if (this.lastRoutePoints.length < 2) this.lastRoutePoints = points.map(clonePoint);
       this.hitArea.path = this.wire.__.path;
       this.hitArea.strokeWidth = Math.max(getNumericProperty(this.wire, "strokeWidth", 2) + 10, 12);
@@ -604,6 +628,33 @@ export class Connector extends Group {
 
   getRoutePoints() {
     return this.lastRoutePoints.map(clonePoint);
+  }
+
+  private getRoutingObstacles(): RoutingBounds[] {
+    const obstacles: RoutingBounds[] = [];
+    const visit = (nodes: IUI[]) => {
+      for (const node of nodes) {
+        if (node === this || node === this.fromNode || node === this.toNode
+          || node instanceof Connector || node.visible === false || node.name === "连接线标签") continue;
+        if (containsNode(node, this) || containsNode(node, this.fromNode) || containsNode(node, this.toNode)) {
+          const children = (node as IUI & { children?: IUI[] }).children;
+          if (children) visit(children);
+          continue;
+        }
+        try {
+          const bounds = node.getBounds("box", this.rootApp.tree);
+          if (bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
+            && bounds.width > 0 && bounds.height > 0) {
+            obstacles.push({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
+          }
+        } catch {
+          const bounds = readLocalBoundsBox(node);
+          if (bounds && bounds.width > 0 && bounds.height > 0) obstacles.push(bounds);
+        }
+      }
+    };
+    visit((this.rootApp.tree.children as IUI[] | undefined) ?? []);
+    return obstacles;
   }
 
   private scheduleUpdate() {
@@ -892,13 +943,20 @@ export class Connector extends Group {
 }
 
 export function syncConnectors(app: App) {
-  app.tree.children?.forEach((child) => {
-    if (child instanceof Connector) child.update();
-  });
+  visitConnectors(app.tree.children as IUI[] | undefined, (connector) => connector.update());
 }
 
 export function hasConnectors(app: App) {
-  return Boolean(app.tree.children?.some((child) => child instanceof Connector));
+  let found = false;
+  visitConnectors(app.tree.children as IUI[] | undefined, () => { found = true; });
+  return found;
+}
+
+function visitConnectors(nodes: IUI[] | undefined, visit: (connector: Connector) => void) {
+  for (const node of nodes ?? []) {
+    if (node instanceof Connector) visit(node);
+    else visitConnectors((node as IUI & { children?: IUI[] }).children, visit);
+  }
 }
 
 export function createConnector(app: App, onEndpointEditEnd?: () => void) {
@@ -992,9 +1050,12 @@ function resolveNodeEndpoint(
   }
 
   const bounds = getNodeBoundsBox(node) ?? { x: 0, y: 0, width: 0, height: 0 };
-  const side =
-    option?.side && option.side !== "auto" ? option.side : inferSideFromBounds(bounds, toward);
-  const percent = clamp(option?.percent ?? 0.5, 0, 1);
+  const auto = !option?.side || option.side === "auto";
+  const resolved = auto
+    ? chooseAutoPort(bounds, toward)
+    : { side: option.side as ConnectorSide, percent: clamp(option?.percent ?? 0.5, 0, 1) };
+  const side = resolved.side;
+  const percent = resolved.percent;
   const margin = option?.margin ?? globalMargin;
   const padding = option?.padding ?? globalPadding;
   const linkPoint = getSidePoint(bounds, side, percent, margin);
@@ -1013,19 +1074,28 @@ function resolveNodeEndpoint(
 
 type BoundsBox = { x: number; y: number; width: number; height: number };
 
-/** Page-space box; prefer local geometry to avoid Leafer Layouter races. */
-function getNodeBoundsBox(node: IUI): BoundsBox | null {
-  const local = readLocalBoundsBox(node);
-  if (local && local.width > 0 && local.height > 0) return local;
+function containsNode(parent: IUI, node: IUI | undefined): boolean {
+  for (let current = node; current; current = current.parent as IUI | undefined) {
+    if (current === parent) return true;
+  }
+  return false;
+}
 
+function routeIntersectsObstacles(points: IPointData[], obstacles: RoutingBounds[]): boolean {
+  return points.some((point, index) => index > 0
+    && obstacles.some((bounds) => intersectsBounds(points[index - 1], point, bounds)));
+}
+
+function getNodeBoundsBox(node: IUI): BoundsBox | null {
   try {
-    const bounds = node.getBounds("box", "page");
+    const bounds = node.getBounds("box", node.app?.tree ?? "page");
     if (
       bounds &&
       Number.isFinite(bounds.x) &&
       Number.isFinite(bounds.y) &&
       Number.isFinite(bounds.width) &&
-      Number.isFinite(bounds.height)
+      Number.isFinite(bounds.height) &&
+      bounds.width > 0 && bounds.height > 0
     ) {
       return bounds;
     }
@@ -1033,7 +1103,7 @@ function getNodeBoundsBox(node: IUI): BoundsBox | null {
     // Layouter may throw before the first layout pass.
   }
 
-  return local;
+  return readLocalBoundsBox(node);
 }
 
 function readLocalBoundsBox(node: IUI): BoundsBox | null {
@@ -1090,7 +1160,7 @@ function pointEndpoint(point: IPointData, side: ConnectorSide): ConnectorPoint {
 
 function toLinkerPoint(linker: Linker, endpoint: ConnectorPoint) {
   if (!endpoint.node) {
-    return linker.createLinkerPoint(endpoint.linkPoint);
+    return { point: toLinkerLocalPoint(linker, endpoint.linkPoint), direction: endpoint.side };
   }
 
   const point = endpoint.side === "left"
@@ -1110,6 +1180,14 @@ function toLinkerPoint(linker: Linker, endpoint: ConnectorPoint) {
   return { id: endpoint.node, direction: endpoint.side, point, offset };
 }
 
+function toLinkerLocalPoint(linker: Linker, pagePoint: IPointData): IPointData {
+  return linker.getLocalPoint(pagePoint, linker.app?.tree);
+}
+
+function linkerLocalToPage(linker: Linker, point: IPointData): IPointData {
+  return linker.getWorldPointByLocal(point, linker.app?.tree);
+}
+
 function readLinkerRoutePoints(linker: Linker): IPointData[] {
   const path = linker.__.path ?? [];
   const points: IPointData[] = [];
@@ -1120,20 +1198,20 @@ function readLinkerRoutePoints(linker: Linker): IPointData[] {
     const command = path[index++];
     if (command === 1 || command === 2) {
       current = { x: path[index++], y: path[index++] };
-      points.push(linker.getWorldPointByLocal(current));
+      points.push(linkerLocalToPage(linker, current));
     } else if (command === 5 && current) {
       const control1 = { x: path[index++], y: path[index++] };
       const control2 = { x: path[index++], y: path[index++] };
       const end = { x: path[index++], y: path[index++] };
       for (let step = 1; step <= 8; step++) {
-        points.push(linker.getWorldPointByLocal(cubicBezierPoint(current, control1, control2, end, step / 8)));
+        points.push(linkerLocalToPage(linker, cubicBezierPoint(current, control1, control2, end, step / 8)));
       }
       current = end;
     } else if (command === 7 && current) {
       const control = { x: path[index++], y: path[index++] };
       const end = { x: path[index++], y: path[index++] };
       for (let step = 1; step <= 8; step++) {
-        points.push(linker.getWorldPointByLocal(quadraticBezierPoint(current, control, end, step / 8)));
+        points.push(linkerLocalToPage(linker, quadraticBezierPoint(current, control, end, step / 8)));
       }
       current = end;
     } else if (command === 11) {
@@ -1300,14 +1378,6 @@ function getSidePoint(
   return { x: x + w + margin, y: y + h * percent };
 }
 
-function inferSideFromBounds(
-  bounds: { x: number; y: number; width: number; height: number },
-  toward: IPointData,
-): ConnectorSide {
-  const center = getBoundsCenter(bounds);
-  return inferSideByVector(center, toward);
-}
-
 function inferSideByBounds(node: IUI, point: IPointData): ConnectorSide {
   const bounds = getNodeBoundsBox(node);
   if (!bounds) return "right";
@@ -1320,13 +1390,6 @@ function inferSideByBounds(node: IUI, point: IPointData): ConnectorSide {
   if (min === right) return "right";
   if (min === top) return "top";
   return "bottom";
-}
-
-function inferSideByVector(from: IPointData, to: IPointData): ConnectorSide {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? "right" : "left";
-  return dy >= 0 ? "bottom" : "top";
 }
 
 function sideDirection(side: ConnectorSide) {

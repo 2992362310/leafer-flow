@@ -39,11 +39,18 @@ const selectTool: ToolItem = {
   shortcut: "V",
 };
 
+const viewTools = computed(() => {
+  const viewGroup = (props.groups ?? []).find((group) => group.id === "view");
+  return viewGroup ? toToolItems(viewGroup.items) : [];
+});
+
 const visibleGroups = computed(() =>
-  (props.groups ?? []).map((group) => ({
-    ...group,
-    items: toToolItems(group.items),
-  })),
+  (props.groups ?? [])
+    .filter((group) => group.id !== "view")
+    .map((group) => ({
+      ...group,
+      items: toToolItems(group.items),
+    })),
 );
 
 function toToolItems(items: ToolToolbarItem[]): ToolItem[] {
@@ -130,6 +137,14 @@ defineExpose({
         <span class="absolute bottom-0.5 right-1 text-[9px] opacity-60 font-mono">
           {{ selectTool.shortcut }}
         </span>
+      </button>
+    </div>
+
+    <div v-for="item in viewTools" :key="item.tool" class="tooltip tooltip-bottom" :data-tip="item.tip">
+      <button @click.prevent="handleClick(item.tool)" :class="getButtonClass(item.tool)">
+        <Icon :name="item.icon" class="h-5 w-5" />
+        <span v-if="item.shortcut" class="absolute bottom-0.5 right-1 text-[9px] opacity-60 font-mono">{{
+          item.shortcut }}</span>
       </button>
     </div>
 

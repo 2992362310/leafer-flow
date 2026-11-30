@@ -39,8 +39,11 @@ export interface CompressResult {
   message?: string;
 }
 
+export type AgentRunPhase = "thinking" | "acting";
+
 export interface StreamCallbacks {
   onToken?: (token: string) => void;
+  onPhase?: (phase: AgentRunPhase) => void;
   onToolCall?: (toolCall: { name: string; arguments: Record<string, unknown> }) => void;
   onToolResult?: (result: ToolCallResult) => void;
   onHistoryUpdate?: (messages: ChatMessage[]) => void;
@@ -294,6 +297,7 @@ export class AgentService {
     try {
       while (true) {
         operation.signal.throwIfAborted();
+        callbacks.onPhase?.("thinking");
         const messages: ChatMessage[] = [
           { role: "system", content: SYSTEM_PROMPT + this.getCanvasContext() },
           ...this.history,
@@ -324,30 +328,33 @@ export class AgentService {
         if (!toolCalls.length) return { content: replyContent, toolCalls: allToolCalls, warning };
 
         toolRoundCount++;
+        callbacks.onPhase?.("acting");
         const invalidInteractionBatch = toolCalls.length > 1 && toolCalls.some((call) => {
           const tool = this.tools.get(call.function.name);
           return call.function.name === "ask_user" || Boolean(tool?.confirmation);
         });
         for (const toolCall of toolCalls) {
           operation.signal.throwIfAborted();
+          const preview = previewToolCall(toolCall);
+          callbacks.onToolCall?.(preview);
           let result: ToolCallResult = {
-            name: toolCall.function.name,
-            arguments: {},
+            name: preview.name,
+            arguments: preview.arguments,
             success: false,
             result: "操作未执行。",
           };
           if (toolCallCount >= MAX_TOOL_CALLS) {
             result = {
-              name: toolCall.function.name,
-              arguments: {},
+              name: preview.name,
+              arguments: preview.arguments,
               success: false,
               result: "已达到工具调用上限，此操作未执行。",
             };
           } else if (invalidInteractionBatch) {
             toolCallCount++;
             result = {
-              name: toolCall.function.name,
-              arguments: {},
+              name: preview.name,
+              arguments: preview.arguments,
               success: false,
               result: "需要用户确认或回答的工具必须单独调用。此批次所有操作均未执行，请先逐项询问并等待用户回答。",
             };
@@ -360,8 +367,8 @@ export class AgentService {
             if (tool?.confirmation) {
               if (!onQuestion) {
                 result = {
-                  name: toolCall.function.name,
-                  arguments: {},
+                  name: preview.name,
+                  arguments: preview.arguments,
                   success: false,
                   result: "当前环境无法确认此操作，未执行。",
                 };
@@ -376,8 +383,8 @@ export class AgentService {
                     );
                     if (!answer.selected.includes(tool.confirmationAction ?? "继续执行")) {
                       result = {
-                        name: toolCall.function.name,
-                        arguments: {},
+                        name: preview.name,
+                        arguments: preview.arguments,
                         success: false,
                         result: "用户取消了操作，未执行。不要重试。",
                       };
@@ -387,8 +394,8 @@ export class AgentService {
                 } catch (error) {
                   operation.signal.throwIfAborted();
                   result = {
-                    name: toolCall.function.name,
-                    arguments: {},
+                    name: preview.name,
+                    arguments: preview.arguments,
                     success: false,
                     result: `确认失败，未执行: ${error instanceof Error ? error.message : "未知错误"}`,
                   };
@@ -403,7 +410,7 @@ export class AgentService {
               const ownsTransaction = !isQuestion && tool?.transaction !== false;
               if (ownsTransaction) this.editor.beginTransaction();
               try {
-                result = await this.executeToolCall(toolCall, callbacks.onToolCall, context);
+                result = await this.executeToolCall(toolCall, context);
               } finally {
                 if (ownsTransaction) this.editor.endTransaction();
               }
@@ -440,53 +447,62 @@ export class AgentService {
 
   private async executeToolCall(
     toolCall: ToolCall,
-    onStart?: StreamCallbacks["onToolCall"],
     context?: AgentToolContext,
   ): Promise<ToolCallResult> {
-    const { name, arguments: argsStr } = toolCall.function;
-
-    let args: Record<string, unknown> = {};
-    try {
-      args = JSON.parse(argsStr);
-      if (!args || typeof args !== "object" || Array.isArray(args))
-        throw new Error("参数必须为对象");
-    } catch {
+    const preview = previewToolCall(toolCall);
+    if (preview.error) {
       return {
-        name,
+        name: preview.name,
         arguments: {},
         success: false,
-        result: `参数解析失败: ${argsStr}`,
+        result: preview.error,
       };
     }
 
-    const tool = this.tools.get(name);
+    const tool = this.tools.get(preview.name);
     if (!tool) {
       return {
-        name,
-        arguments: args,
+        name: preview.name,
+        arguments: preview.arguments,
         success: false,
-        result: `未知工具: ${name}`,
+        result: `未知工具: ${preview.name}`,
       };
     }
 
     try {
-      validateToolArguments(tool, args);
-      onStart?.({ name, arguments: args });
-      const result = await tool.execute(this.editor, args, context);
+      validateToolArguments(tool, preview.arguments);
+      const result = await tool.execute(this.editor, preview.arguments, context);
       return {
-        name,
-        arguments: args,
+        name: preview.name,
+        arguments: preview.arguments,
         success: true,
         result,
       };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "未知错误";
       return {
-        name,
-        arguments: args,
+        name: preview.name,
+        arguments: preview.arguments,
         success: false,
         result: `执行失败: ${errorMessage}`,
       };
     }
+  }
+}
+
+function previewToolCall(toolCall: ToolCall): {
+  name: string;
+  arguments: Record<string, unknown>;
+  error?: string;
+} {
+  const name = toolCall.function.name;
+  try {
+    const args = JSON.parse(toolCall.function.arguments);
+    if (!args || typeof args !== "object" || Array.isArray(args)) {
+      return { name, arguments: {}, error: `参数解析失败: ${toolCall.function.arguments}` };
+    }
+    return { name, arguments: args as Record<string, unknown> };
+  } catch {
+    return { name, arguments: {}, error: `参数解析失败: ${toolCall.function.arguments}` };
   }
 }

@@ -3,6 +3,8 @@ import { TOOL_NAME } from "../constants";
 /** Default tool id → key (lowercase, no modifiers). */
 export const DEFAULT_TOOL_SHORTCUT_BY_ID: Partial<Record<string, string>> = {
   [TOOL_NAME.SELECT]: "v",
+  [TOOL_NAME.PAN]: "h",
+  [TOOL_NAME.ZOOM]: "z",
   [TOOL_NAME.DRAW_RECT]: "r",
   [TOOL_NAME.DRAW_CIRCLE]: "c",
   [TOOL_NAME.DRAW_DIAMOND]: "d",

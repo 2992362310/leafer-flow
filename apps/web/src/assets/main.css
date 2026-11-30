@@ -23,3 +23,13 @@
 .cursor-grab-force canvas {
   cursor: grab !important;
 }
+
+.cursor-grab-force:active,
+.cursor-grab-force:active canvas {
+  cursor: grabbing !important;
+}
+
+.cursor-zoom-force,
+.cursor-zoom-force canvas {
+  cursor: zoom-in !important;
+}

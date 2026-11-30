@@ -242,8 +242,8 @@ export function useEditorPanelState(options: EditorPanelStateOptions) {
     else toSide.value = value;
 
     updateSelected({
-      from_side: fromSide.value === "auto" ? "right" : fromSide.value,
-      to_side: toSide.value === "auto" ? "left" : toSide.value,
+      from_side: fromSide.value,
+      to_side: toSide.value,
     });
   }
 
