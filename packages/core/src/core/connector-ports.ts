@@ -12,13 +12,16 @@ export type PortPoint = {
   y: number;
 };
 
-/** Pick the side facing `toward`, and project that point onto the side as a percent. */
+/**
+ * Pick the side facing `toward`.
+ * Keep percent centered so orthogonal routes stay clean (edge percents cause corner hits and mid-segment jogs).
+ */
 export function chooseAutoPort(bounds: PortBounds, toward: PortPoint): {
   side: ConnectorSide;
   percent: number;
 } {
   const side = inferSideFromBounds(bounds, toward);
-  return { side, percent: projectPercentOntoSide(bounds, side, toward) };
+  return { side, percent: 0.5 };
 }
 
 export function inferSideFromBounds(bounds: PortBounds, toward: PortPoint): ConnectorSide {

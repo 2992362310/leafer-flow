@@ -113,6 +113,10 @@ defineExpose({
   <FloatingPanelShell v-if="mode === 'float'" title="事件日志" icon="activity" :position="position" :width="384"
     max-height="min(50vh, 24rem)" @drag-start="startDrag">
     <template #actions>
+      <button type="button" @click.stop="handleClear" class="btn btn-xs btn-ghost btn-square"
+        title="清空日志" aria-label="清空日志">
+        <Icon name="clear" class="h-3.5 w-3.5" />
+      </button>
       <button type="button" @click.stop="togglePanelDock('event-log')" class="btn btn-xs btn-ghost btn-square"
         title="收纳到右侧槽" aria-label="收纳事件日志到右侧槽">
         <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
@@ -121,10 +125,6 @@ defineExpose({
         :title="isCollapsed ? '展开日志' : '折叠日志'" :aria-label="isCollapsed ? '展开日志' : '折叠日志'"
         :aria-expanded="!isCollapsed">
         <Icon :name="isCollapsed ? 'arrow-up' : 'arrow-down'" class="h-3 w-3" />
-      </button>
-      <button type="button" @click.stop="handleClear" class="btn btn-xs btn-ghost" title="清空日志" aria-label="清空日志">
-        <Icon name="clear" class="h-3 w-3" />
-        <span class="ml-1">清空</span>
       </button>
     </template>
     <div v-show="!isCollapsed" class="event-log-container max-h-60 overflow-y-auto p-3 pt-2 text-xs" @click.stop>
@@ -145,9 +145,11 @@ defineExpose({
 
   <PanelFlyoutWrapper v-else-if="mode === 'flyout'" panel-id="event-log" title="事件日志" icon="activity" :width="384">
     <div class="p-3">
-      <div class="flex justify-end mb-2">
-        <button class="btn btn-xs btn-ghost" @click="handleClear">
-          <Icon name="clear" class="h-3 w-3" /><span class="ml-1">清空</span>
+      <div class="mb-2 flex items-center justify-between gap-2">
+        <span class="text-[11px] font-medium opacity-60">最近事件</span>
+        <button type="button" class="btn btn-xs btn-ghost btn-square" title="清空日志" aria-label="清空日志"
+          @click="handleClear">
+          <Icon name="clear" class="h-3.5 w-3.5" />
         </button>
       </div>
       <div class="text-xs space-y-1 max-h-80 overflow-y-auto">

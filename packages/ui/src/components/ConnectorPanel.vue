@@ -6,6 +6,7 @@ import { useDraggable } from "../composables/useDraggable";
 import { usePanelDock, usePanelMode } from "../composables/usePanelDock";
 import { useInjectedPageCommands } from "../context";
 import PanelFlyoutWrapper from "./PanelFlyoutWrapper.vue";
+import FloatingPanelShell from "./FloatingPanelShell.vue";
 import { getConnectorRouteType, type ConnectorRouteType } from "@leafer-flow/core/core/drawing-settings";
 
 const props = defineProps<{
@@ -83,6 +84,7 @@ function onToolChanged(event: Event) {
 }
 
 async function useArrowTool() {
+  if (isArrowToolActive.value) return;
   currentTool.value = TOOL_NAME.DRAW_ARROW;
   activateTool(TOOL_NAME.DRAW_ARROW);
 }
@@ -154,38 +156,31 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div
+  <FloatingPanelShell
     v-if="open && mode === 'float'"
-    class="card shadow-xl border border-base-200 backdrop-blur-sm bg-base-100/90 fixed overflow-hidden z-20 w-80"
-    :style="{ left: `${position.x}px`, top: `${position.y}px` }"
-    @click.stop
+    title="连线中心"
+    icon="draw_arrow"
+    :position="position"
+    :width="320"
+    max-height="min(72vh, 32rem)"
+    @drag-start="startDrag"
   >
-    <div
-      class="flex justify-between items-center p-2 bg-base-200/50 cursor-move select-none border-b border-base-200"
-      @mousedown="startDrag"
-    >
-      <div class="flex items-center gap-2">
-        <Icon name="draw_arrow" class="h-4 w-4" />
-        <span class="text-xs font-bold">连线中心</span>
-      </div>
-      <div class="flex gap-1">
-        <button
-          class="btn btn-ghost btn-xs btn-square"
-          title="收纳到右侧槽"
-          @click.stop="togglePanelDock('connector-panel')"
-          @mousedown.stop
-        >
-          <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
-        </button>
-        <button class="btn btn-ghost btn-xs btn-square" title="关闭" @click.stop="emit('close')" @mousedown.stop>
-          ✕
-        </button>
-      </div>
-    </div>
+    <template #actions>
+      <button
+        class="btn btn-ghost btn-xs btn-square"
+        title="收纳到右侧槽"
+        @click.stop="togglePanelDock('connector-panel')"
+      >
+        <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
+      </button>
+      <button class="btn btn-ghost btn-xs btn-square" title="关闭" @click.stop="emit('close')">
+        ✕
+      </button>
+    </template>
 
-    <div class="p-3 space-y-4 max-h-[min(72vh,32rem)] overflow-y-auto">
+    <div class="space-y-4 overflow-y-auto p-3">
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
-        <div class="text-[11px] font-semibold tracking-wide text-base-content/55 mb-2">工具</div>
+        <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">工具</div>
         <div class="grid grid-cols-2 gap-2">
           <button
             class="btn btn-sm justify-start"
@@ -207,7 +202,7 @@ onUnmounted(() => {
       </section>
 
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
-        <div class="text-[11px] font-semibold tracking-wide text-base-content/55 mb-2">连线样式</div>
+        <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">连线样式</div>
         <div class="join w-full">
           <button
             v-for="option in routeOptions"
@@ -221,7 +216,7 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <section class="rounded-xl border border-base-200/80 bg-base-100 p-3 space-y-3">
+      <section class="space-y-3 rounded-xl border border-base-200/80 bg-base-100 p-3">
         <div class="text-[11px] font-semibold tracking-wide text-base-content/55">流动动画</div>
         <div class="join w-full">
           <button
@@ -241,7 +236,7 @@ onUnmounted(() => {
         </div>
 
         <div>
-          <div class="text-[11px] text-base-content/65 mb-1">作用范围</div>
+          <div class="mb-1 text-[11px] text-base-content/65">作用范围</div>
           <div class="join w-full">
             <button
               class="btn btn-xs join-item flex-1"
@@ -261,7 +256,7 @@ onUnmounted(() => {
         </div>
 
         <div>
-          <div class="text-[11px] text-base-content/65 mb-1">流动方向</div>
+          <div class="mb-1 text-[11px] text-base-content/65">流动方向</div>
           <div class="join w-full">
             <button
               class="btn btn-xs join-item flex-1"
@@ -281,7 +276,7 @@ onUnmounted(() => {
         </div>
 
         <div>
-          <div class="flex items-center justify-between text-[11px] text-base-content/65 mb-1">
+          <div class="mb-1 flex items-center justify-between text-[11px] text-base-content/65">
             <span>速度</span>
             <span class="tabular-nums">{{ animationSpeed.toFixed(1) }}</span>
           </div>
@@ -303,7 +298,7 @@ onUnmounted(() => {
       </section>
 
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
-        <div class="text-[11px] font-semibold tracking-wide text-base-content/55 mb-2">连线编辑</div>
+        <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">连线编辑</div>
         <div class="grid grid-cols-2 gap-2">
           <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start" @click="run('addConnectorLabel')">
             <Icon name="connector_label" class="h-4 w-4" /> 标签
@@ -320,12 +315,12 @@ onUnmounted(() => {
         </div>
       </section>
     </div>
-  </div>
+  </FloatingPanelShell>
 
-  <PanelFlyoutWrapper v-else-if="mode === 'flyout'" panel-id="connector-panel" title="连线中心" icon="draw_arrow" :width="320">
-    <div class="p-3 space-y-4">
+  <PanelFlyoutWrapper v-else-if="open && mode === 'flyout'" panel-id="connector-panel" title="连线中心" icon="draw_arrow" :width="320">
+    <div class="space-y-4 p-3">
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
-        <div class="text-[11px] font-semibold tracking-wide text-base-content/55 mb-2">工具</div>
+        <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">工具</div>
         <div class="grid grid-cols-2 gap-2">
           <button
             class="btn btn-sm justify-start"
@@ -347,7 +342,7 @@ onUnmounted(() => {
       </section>
 
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
-        <div class="text-[11px] font-semibold tracking-wide text-base-content/55 mb-2">连线样式</div>
+        <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">连线样式</div>
         <div class="join w-full">
           <button
             v-for="option in routeOptions"
@@ -361,7 +356,7 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <section class="rounded-xl border border-base-200/80 bg-base-100 p-3 space-y-3">
+      <section class="space-y-3 rounded-xl border border-base-200/80 bg-base-100 p-3">
         <div class="text-[11px] font-semibold tracking-wide text-base-content/55">流动动画</div>
         <div class="join w-full">
           <button
@@ -381,7 +376,7 @@ onUnmounted(() => {
         </div>
 
         <div>
-          <div class="text-[11px] text-base-content/65 mb-1">作用范围</div>
+          <div class="mb-1 text-[11px] text-base-content/65">作用范围</div>
           <div class="join w-full">
             <button
               class="btn btn-xs join-item flex-1"
@@ -401,7 +396,7 @@ onUnmounted(() => {
         </div>
 
         <div>
-          <div class="text-[11px] text-base-content/65 mb-1">流动方向</div>
+          <div class="mb-1 text-[11px] text-base-content/65">流动方向</div>
           <div class="join w-full">
             <button
               class="btn btn-xs join-item flex-1"
@@ -421,7 +416,7 @@ onUnmounted(() => {
         </div>
 
         <div>
-          <div class="flex items-center justify-between text-[11px] text-base-content/65 mb-1">
+          <div class="mb-1 flex items-center justify-between text-[11px] text-base-content/65">
             <span>速度</span>
             <span class="tabular-nums">{{ animationSpeed.toFixed(1) }}</span>
           </div>
@@ -438,7 +433,7 @@ onUnmounted(() => {
       </section>
 
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
-        <div class="text-[11px] font-semibold tracking-wide text-base-content/55 mb-2">连线编辑</div>
+        <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">连线编辑</div>
         <div class="grid grid-cols-2 gap-2">
           <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start" @click="run('addConnectorLabel')">
             <Icon name="connector_label" class="h-4 w-4" /> 标签

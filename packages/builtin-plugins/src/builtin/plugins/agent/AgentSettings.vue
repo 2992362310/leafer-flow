@@ -40,10 +40,14 @@ function handleProviderChange(event: Event) {
   localConfig.value = {
     ...localConfig.value,
     provider: provider.id,
-    apiUrl: provider.apiUrl,
-    model: provider.model,
-    apiKey: "",
+    apiUrl: provider.apiUrl || localConfig.value.apiUrl,
+    model: provider.model || localConfig.value.model,
+    // Keep the current key when switching providers so users don't re-paste it every time.
   };
+}
+
+function clearApiKey() {
+  localConfig.value = { ...localConfig.value, apiKey: "" };
 }
 
 function handleSave() {
@@ -115,15 +119,46 @@ async function handleTest() {
         <span class="label-text text-xs">API Key{{ localConfig.provider === 'ollama' ? '（可选）' : '' }}</span>
       </div>
       <div class="settings-key">
-        <input v-model="localConfig.apiKey" :type="showApiKey ? 'text' : 'password'" placeholder="sk-..."
-          class="input input-bordered input-xs w-full" />
-        <button class="settings-key-toggle" :title="showApiKey ? '隐藏密钥' : '显示密钥'"
-          :aria-label="showApiKey ? '隐藏密钥' : '显示密钥'" @click="showApiKey = !showApiKey">
+        <input
+          v-model="localConfig.apiKey"
+          :type="showApiKey ? 'text' : 'password'"
+          placeholder="粘贴 sk-... 后保存即可"
+          autocomplete="off"
+          spellcheck="false"
+          class="input input-bordered input-xs w-full"
+        />
+        <button
+          v-if="localConfig.apiKey"
+          type="button"
+          class="settings-key-clear"
+          title="清除密钥"
+          aria-label="清除密钥"
+          @click="clearApiKey"
+        >
+          <Icon name="clear" class="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="settings-key-toggle"
+          :title="showApiKey ? '隐藏密钥' : '显示密钥'"
+          :aria-label="showApiKey ? '隐藏密钥' : '显示密钥'"
+          @click="showApiKey = !showApiKey"
+        >
           <Icon :name="showApiKey ? 'hidden' : 'visible'" class="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
+      <label class="settings-remember">
+        <input v-model="localConfig.rememberApiKey" type="checkbox" class="checkbox checkbox-xs" />
+        <span>记住 API Key（保存在本机浏览器）</span>
+      </label>
       <div class="label p-1">
-        <span class="label-text-alt text-[10px] opacity-70">API Key 仅保存在当前标签页会话，关闭标签页后需重新输入</span>
+        <span class="label-text-alt text-[10px] opacity-70">
+          {{
+            localConfig.rememberApiKey
+              ? '密钥会留在本机，刷新或重开标签页后仍可直接使用；仅保存在当前浏览器。'
+              : '关闭“记住”后，密钥只保存在当前标签页会话，关闭标签页需重新输入。'
+          }}
+        </span>
       </div>
     </label>
 
@@ -286,12 +321,12 @@ async function handleTest() {
 }
 
 .settings-key input {
-  padding-right: 38px;
+  padding-right: 66px;
 }
 
-.settings-key-toggle {
+.settings-key-toggle,
+.settings-key-clear {
   position: absolute;
-  right: 3px;
   top: 3px;
   display: grid;
   place-items: center;
@@ -304,9 +339,28 @@ async function handleTest() {
   cursor: pointer;
 }
 
-.settings-key-toggle:hover {
+.settings-key-toggle {
+  right: 3px;
+}
+
+.settings-key-clear {
+  right: 32px;
+}
+
+.settings-key-toggle:hover,
+.settings-key-clear:hover {
   background: var(--color-base-200);
   color: var(--agent-accent, #087b6b);
+}
+
+.settings-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+  font-size: 11px;
+  cursor: pointer;
 }
 
 .settings-actions {

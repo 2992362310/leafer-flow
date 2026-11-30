@@ -20,6 +20,8 @@ export interface AgentConfig {
   model: string;
   temperature: number;
   maxHistoryMessages: number;
+  /** Persist API Key in localStorage across tabs/reloads. */
+  rememberApiKey: boolean;
 }
 
 const DEFAULT_CONFIG: AgentConfig = {
@@ -29,6 +31,7 @@ const DEFAULT_CONFIG: AgentConfig = {
   model: "gpt-4o-mini",
   temperature: 0.7,
   maxHistoryMessages: 20,
+  rememberApiKey: true,
 };
 
 const STORAGE_KEY = "leafer-flow.plugin.agent.config";
@@ -67,8 +70,16 @@ function isStoredConfig(value: unknown): value is AgentConfig {
     typeof config.maxHistoryMessages === "number" &&
     Number.isInteger(config.maxHistoryMessages) &&
     config.maxHistoryMessages >= 10 &&
-    config.maxHistoryMessages <= 50
+    config.maxHistoryMessages <= 50 &&
+    (config.rememberApiKey === undefined || typeof config.rememberApiKey === "boolean")
   );
+}
+
+function normalizeConfig(config: AgentConfig): AgentConfig {
+  return {
+    ...config,
+    rememberApiKey: config.rememberApiKey !== false,
+  };
 }
 
 export function loadAgentConfig(): AgentConfig {
@@ -77,31 +88,53 @@ export function loadAgentConfig(): AgentConfig {
     const saved: unknown = raw ? JSON.parse(raw) : null;
     if (!isStoredConfig(saved)) return { ...DEFAULT_CONFIG };
 
+    const normalized = normalizeConfig(saved);
     const sessionApiKey = readSessionApiKey();
+    if (normalized.rememberApiKey) {
+      return { ...normalized, apiKey: normalized.apiKey || sessionApiKey };
+    }
+
+    // Session-only mode: migrate any legacy local key into the tab session once.
     const migratedApiKey = !sessionApiKey && saved.apiKey && writeSessionApiKey(saved.apiKey)
       ? saved.apiKey
       : "";
     if (saved.apiKey) {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, apiKey: "" }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...normalized, apiKey: "" }));
       } catch {
         // Keep a valid session config even when the legacy key cannot be rewritten.
       }
     }
-    return { ...saved, apiKey: sessionApiKey || migratedApiKey };
+    return { ...normalized, apiKey: sessionApiKey || migratedApiKey };
   } catch {
     return { ...DEFAULT_CONFIG };
   }
 }
 
 export function saveAgentConfig(config: AgentConfig): void {
-  if (!isStoredConfig(config)) throw new Error("无效的 AI 助手配置");
-  if (config.apiKey && !writeSessionApiKey(config.apiKey)) {
+  const normalized = normalizeConfig(config);
+  if (!isStoredConfig(normalized)) throw new Error("无效的 AI 助手配置");
+
+  if (normalized.rememberApiKey) {
+    writeSessionApiKey("");
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+    } catch (error) {
+      throw new Error(
+        error instanceof Error
+          ? `无法保存 API Key：${error.message}`
+          : "无法保存 API Key，请检查浏览器存储设置",
+      );
+    }
+    return;
+  }
+
+  if (normalized.apiKey && !writeSessionApiKey(normalized.apiKey)) {
     throw new Error("无法安全保存 API Key 到当前标签页会话，请检查浏览器存储设置");
   }
-  if (!config.apiKey) writeSessionApiKey("");
+  if (!normalized.apiKey) writeSessionApiKey("");
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...config, apiKey: "" }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...normalized, apiKey: "" }));
   } catch (error) {
     console.warn("保存 Agent 配置失败", error);
   }

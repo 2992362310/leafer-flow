@@ -155,7 +155,7 @@ function handleKeydown(e: KeyboardEvent) {
               <Icon name="arrow-up" class="h-4 w-4 rotate-90" />
             </button>
             <button v-if="mode === 'float'" class="agent-icon-button" title="折叠" aria-label="折叠"
-              @click="toggleCollapse(hasMoved)">
+              @click.stop="toggleCollapse()">
               <Icon name="arrow-down" class="h-4 w-4" />
             </button>
           </nav>

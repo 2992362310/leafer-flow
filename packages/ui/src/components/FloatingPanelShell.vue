@@ -9,10 +9,13 @@ const props = withDefaults(
         width: number;
         maxHeight?: string;
         zIndex?: number;
+        /** Allow tooltips / popovers to escape the card (e.g. horizontal toolbars). */
+        overflowVisible?: boolean;
     }>(),
     {
         maxHeight: "calc(100vh - 2rem)",
         zIndex: 20,
+        overflowVisible: false,
     },
 );
 
@@ -23,7 +26,8 @@ const emit = defineEmits<{
 
 <template>
     <section
-        class="card fixed z-20 flex flex-col overflow-hidden border border-base-200 bg-base-100/90 shadow-xl backdrop-blur-sm"
+        class="card fixed z-20 flex flex-col border border-base-200 bg-base-100/90 shadow-xl backdrop-blur-sm"
+        :class="props.overflowVisible ? 'overflow-visible' : 'overflow-hidden'"
         :style="{
             left: `${props.position.x}px`,
             top: `${props.position.y}px`,

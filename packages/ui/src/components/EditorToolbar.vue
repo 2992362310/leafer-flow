@@ -44,13 +44,23 @@ const viewTools = computed(() => {
   return viewGroup ? toToolItems(viewGroup.items) : [];
 });
 
+/** Keep connector as a first-class primary tool, not buried in shape groups. */
+const connectorTool = computed(() => {
+  for (const group of props.groups ?? []) {
+    const item = group.items.find((entry) => entry.tool === TOOL_NAME.DRAW_ARROW);
+    if (item) return toToolItems([item])[0];
+  }
+  return undefined;
+});
+
 const visibleGroups = computed(() =>
   (props.groups ?? [])
     .filter((group) => group.id !== "view")
     .map((group) => ({
       ...group,
-      items: toToolItems(group.items),
-    })),
+      items: toToolItems(group.items.filter((item) => item.tool !== TOOL_NAME.DRAW_ARROW)),
+    }))
+    .filter((group) => group.items.length > 0),
 );
 
 function toToolItems(items: ToolToolbarItem[]): ToolItem[] {
@@ -78,6 +88,18 @@ function handleClick(tool: string) {
     pre: currentTool.value,
   });
   changeTool(tool);
+}
+
+/** Connector: click again while active re-opens/focuses the connector panel without tool churn. */
+function handleConnectorClick() {
+  if (!connectorTool.value) return;
+  emit("tool", {
+    command: TOOL_NAME.DRAW_ARROW,
+    pre: currentTool.value,
+  });
+  if (currentTool.value !== TOOL_NAME.DRAW_ARROW) {
+    changeTool(TOOL_NAME.DRAW_ARROW);
+  }
 }
 
 function changeTool(tool: string) {
@@ -147,6 +169,21 @@ defineExpose({
           item.shortcut }}</span>
       </button>
     </div>
+
+    <template v-if="connectorTool">
+      <span class="divider divider-horizontal mx-0 my-1"></span>
+      <div class="tooltip tooltip-bottom" :data-tip="connectorTool.tip">
+        <button
+          @click.prevent="handleConnectorClick"
+          :class="getButtonClass(connectorTool.tool)"
+          aria-label="连接线工具，打开连线中心"
+        >
+          <Icon :name="connectorTool.icon" class="h-5 w-5" />
+          <span v-if="connectorTool.shortcut" class="absolute bottom-0.5 right-1 text-[9px] opacity-60 font-mono">{{
+            connectorTool.shortcut }}</span>
+        </button>
+      </div>
+    </template>
 
     <template v-for="group in visibleGroups" :key="group.id">
       <template v-if="group.items.length > 0">

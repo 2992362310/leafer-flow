@@ -973,18 +973,18 @@ test('new node connectors use dynamic side ports by default', () => {
   assert.equal(targetOption.percent, 0.5);
 });
 
-test('auto connector ports update side and percent from relative node positions', () => {
+test('auto connector ports update side and keep centered percent', () => {
   const { chooseAutoPort } = loadModule('packages/core/src/core/connector-ports.ts');
   const from = { x: 0, y: 0, width: 100, height: 80 };
   const right = chooseAutoPort(from, { x: 220, y: 20 });
   assert.equal(right.side, 'right');
-  assert.equal(right.percent, 0.25);
+  assert.equal(right.percent, 0.5);
   const below = chooseAutoPort(from, { x: 20, y: 200 });
   assert.equal(below.side, 'bottom');
-  assert.equal(below.percent, 0.2);
+  assert.equal(below.percent, 0.5);
   const left = chooseAutoPort(from, { x: -80, y: 60 });
   assert.equal(left.side, 'left');
-  assert.equal(left.percent, 0.75);
+  assert.equal(left.percent, 0.5);
 });
 
 test('node projection preserves unknown node data and logical children through placeholder interactions', () => {
@@ -2027,9 +2027,10 @@ test('agent configuration accepts only the current complete format and bounded s
       removeItem() { sessionKey = undefined; },
     },
   });
-  const config = { ...configModule.loadAgentConfig(), apiKey: 'example' };
+  const config = { ...configModule.loadAgentConfig(), apiKey: 'example', rememberApiKey: true };
   assert.equal(configModule.isConfigValid(config), true);
   assert.equal(config.provider, 'openai');
+  assert.equal(config.rememberApiKey, true);
   assert.equal(configModule.AGENT_PROVIDERS.length, 10);
   assert.equal(configModule.getApiEndpoint({ ...config, provider: 'anthropic', apiUrl: 'https://api.anthropic.com/v1/' }), 'https://api.anthropic.com/v1/messages');
   assert.equal(configModule.getApiEndpoint({ ...config, provider: 'anthropic', apiUrl: 'https://example.test/v1/messages' }), 'https://example.test/v1/messages');
@@ -2038,14 +2039,18 @@ test('agent configuration accepts only the current complete format and bounded s
   assert.equal(configModule.isConfigValid({ ...config, provider: 'custom', apiKey: '' }), false);
   configModule.saveAgentConfig(config);
   assert.equal(configModule.loadAgentConfig().apiKey, 'example');
+  assert.equal(JSON.parse(stored).apiKey, 'example');
+  assert.equal(sessionKey, undefined);
+  configModule.saveAgentConfig({ ...config, rememberApiKey: false });
+  assert.equal(configModule.loadAgentConfig().apiKey, 'example');
   assert.equal(sessionKey, 'example');
   assert.equal(JSON.parse(stored).apiKey, '');
-  stored = JSON.stringify({ ...config, apiKey: 'legacy-key' });
+  stored = JSON.stringify({ ...config, rememberApiKey: false, apiKey: 'legacy-key' });
   sessionKey = 'current-session-key';
   assert.equal(configModule.loadAgentConfig().apiKey, 'current-session-key');
   assert.equal(sessionKey, 'current-session-key');
   sessionKey = undefined;
-  stored = JSON.stringify({ ...config, apiKey: 'legacy-key' });
+  stored = JSON.stringify({ ...config, rememberApiKey: false, apiKey: 'legacy-key' });
   assert.equal(configModule.loadAgentConfig().apiKey, 'legacy-key');
   assert.equal(JSON.parse(stored).apiKey, '');
   assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'javascript:example' }), false);

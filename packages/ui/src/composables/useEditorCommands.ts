@@ -63,6 +63,11 @@ export function useEditorCommands({
     if (!editor.value) return;
     if (evt.command === TOOL_NAME.DRAW_ARROW) {
       editor.value.overlayPanels.request("connector-panel", "open");
+      // Already drawing: only surface the connector panel, don't restart the tool.
+      if (activeTool.value === TOOL_NAME.DRAW_ARROW) {
+        logRef.value?.addLog({ message: "连线中心已打开", level: "info" });
+        return;
+      }
     }
     setCurrentTool(evt.command);
     editor.value.execute(evt, executeCallback);

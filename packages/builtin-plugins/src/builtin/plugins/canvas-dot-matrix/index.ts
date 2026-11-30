@@ -18,7 +18,11 @@ export const canvasDotMatrixPlugin: EditorPluginModule = {
     canvasOverlays: ["点阵背景"],
   },
   activate(ctx) {
-    const dotMatrix = new DotMatrix(ctx.editor.app);
+    // Gap steps grow with zoom-out so screen spacing stays near targetDotMatrixPixel.
+    const dotMatrix = new DotMatrix(ctx.editor.app, {
+      targetDotMatrixPixel: 48,
+      dotMatrixGapMap: [12, 24, 48, 96, 192, 384, 768, 1536, 3072],
+    });
     dotMatrix.enableDotMatrix(true);
     instances.set(ctx.editor, dotMatrix);
   },

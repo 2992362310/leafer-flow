@@ -492,25 +492,40 @@ export class Connector extends Group {
           : "polyline";
       this.wire.startPoint = toLinkerPoint(this.wire, endpoints.from);
       this.wire.endPoint = toLinkerPoint(this.wire, endpoints.to);
-      this.wire.points = this.waypoints.length
-        ? this.waypoints.map((point) => toLinkerLocalPoint(this.wire, point))
-        : undefined;
-      this.wire.__updatePath();
-      this.lastRoutePoints = readLinkerRoutePoints(this.wire);
+      const simpleMiddle = !this.waypoints.length && this.routeType === "orthogonal" && !this.options.onDraw
+        ? buildOrthogonalPoints(
+          endpoints.from.paddingPoint,
+          endpoints.to.paddingPoint,
+          endpoints.from.side,
+          endpoints.to.side,
+        ).slice(1, -1)
+        : [];
+      let middlePoints = this.waypoints.length ? this.waypoints.map(clonePoint) : simpleMiddle;
+      const applyMiddlePoints = (points: IPointData[]) => {
+        this.wire.points = points.length
+          ? points.map((point) => toLinkerLocalPoint(this.wire, point))
+          : undefined;
+        this.wire.__updatePath();
+        this.lastRoutePoints = readLinkerRoutePoints(this.wire);
+      };
+      applyMiddlePoints(middlePoints);
       if (this.routeType === "orthogonal" && !this.waypoints.length && !this.options.onDraw) {
         const obstacles = this.getRoutingObstacles();
         if (routeIntersectsObstacles(this.lastRoutePoints, obstacles)) {
           const route = routeAroundObstacles(endpoints.from.paddingPoint, endpoints.to.paddingPoint, obstacles);
-          if (route && route.length > 1) {
-            this.wire.points = route.map((point) => toLinkerLocalPoint(this.wire, point));
-            this.wire.__updatePath();
-            const rerouted = readLinkerRoutePoints(this.wire);
-            if (rerouted.length > 1 && !routeIntersectsObstacles(rerouted, obstacles)) {
-              this.lastRoutePoints = rerouted;
-            } else {
-              this.wire.points = undefined;
-              this.wire.__updatePath();
-              this.lastRoutePoints = readLinkerRoutePoints(this.wire);
+          // Reject noisy detours: too many bends usually look worse than a simple crossing.
+          if (route && route.length > 1 && route.length <= 6) {
+            const simpleLength = polylineLength(this.lastRoutePoints);
+            const detourLength = polylineLength([
+              endpoints.from.linkPoint,
+              ...route,
+              endpoints.to.linkPoint,
+            ]);
+            if (simpleLength <= 0 || detourLength <= simpleLength * 2.2) {
+              applyMiddlePoints(route);
+              if (this.lastRoutePoints.length < 2 || routeIntersectsObstacles(this.lastRoutePoints, obstacles)) {
+                applyMiddlePoints(simpleMiddle);
+              }
             }
           }
         }
@@ -1084,6 +1099,14 @@ function containsNode(parent: IUI, node: IUI | undefined): boolean {
 function routeIntersectsObstacles(points: IPointData[], obstacles: RoutingBounds[]): boolean {
   return points.some((point, index) => index > 0
     && obstacles.some((bounds) => intersectsBounds(points[index - 1], point, bounds)));
+}
+
+function polylineLength(points: IPointData[]): number {
+  let length = 0;
+  for (let index = 1; index < points.length; index++) {
+    length += Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y);
+  }
+  return length;
 }
 
 function getNodeBoundsBox(node: IUI): BoundsBox | null {

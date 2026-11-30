@@ -8,8 +8,8 @@ export interface RoutingBounds {
 }
 
 const MAX_OBSTACLES = 40;
-const CLEARANCE = 12;
-const TURN_COST = 24;
+const CLEARANCE = 16;
+const TURN_COST = 48;
 
 export function intersectsBounds(start: IPointData, end: IPointData, bounds: RoutingBounds): boolean {
   const left = bounds.x;

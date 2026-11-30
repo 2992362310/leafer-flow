@@ -99,7 +99,7 @@ function savePosition(next: { x: number; y: number }) {
         <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanelDock('action-bar')">
           <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
         </button>
-        <button class="btn btn-ghost btn-xs btn-square" title="折叠" @click.stop="toggleCollapse(isDragging || hasMoved)">
+        <button class="btn btn-ghost btn-xs btn-square" title="折叠" @click.stop="toggleCollapse()">
           <Icon name="arrow-down" class="h-3.5 w-3.5" />
         </button>
       </template>
