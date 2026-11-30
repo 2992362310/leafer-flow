@@ -52,6 +52,15 @@ export class AutoSave {
     return task;
   }
 
+  /** Cancel debounce and persist immediately (e.g. after Agent/MCP mutations). */
+  flush(): Promise<boolean> {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    return this.save();
+  }
+
   private async persist(json: string): Promise<boolean> {
     try {
       const sizeBytes = json.length * 2; // UTF-16

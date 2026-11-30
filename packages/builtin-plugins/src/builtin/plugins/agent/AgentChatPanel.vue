@@ -102,10 +102,10 @@ function handleKeydown(e: KeyboardEvent) {
   <Transition name="slide-fade">
     <component :is="mode === 'flyout' ? PanelFlyoutWrapper : 'div'"
       v-if="mode === 'flyout' || (!isCollapsed && mode === 'float')"
-      v-bind="mode === 'flyout' ? { panelId: 'agent-chat', title: 'AI 助手', icon: 'agent', width: 400 } : {}"
+      v-bind="mode === 'flyout' ? { panelId: 'agent-chat', title: 'AI 助手', icon: 'agent', width: 400, fillHeight: true } : {}"
       :class="{ 'agent-floating': mode === 'float' }" :style="mode === 'float' ? {
         left: `clamp(8px, ${position.x}px, calc(100vw - min(25rem, calc(100vw - 1rem)) - 8px))`,
-        top: `clamp(8px, ${position.y}px, max(8px, calc(100dvh - min(42rem, calc(100dvh - 6rem)) - 8px)))`,
+        top: `clamp(8px, ${position.y}px, max(8px, calc(100dvh - min(42rem, calc(100dvh - 16px)) - 8px)))`,
       } : {}">
       <section class="agent-shell" aria-label="AI 助手对话">
         <header class="agent-header" :class="{ 'agent-header--draggable': mode === 'float' }"
@@ -234,7 +234,11 @@ function handleKeydown(e: KeyboardEvent) {
 .agent-floating {
   position: fixed;
   z-index: 20;
+  display: flex;
+  flex-direction: column;
   width: min(25rem, calc(100vw - 1rem));
+  height: min(42rem, calc(100dvh - 16px));
+  max-height: calc(100dvh - 16px);
   overflow: hidden;
   border: 1px solid color-mix(in oklab, var(--color-base-content) 13%, var(--color-base-100));
   border-radius: 8px;
@@ -246,8 +250,12 @@ function handleKeydown(e: KeyboardEvent) {
   --agent-muted: color-mix(in oklab, var(--color-base-content) 48%, transparent);
   display: flex;
   flex-direction: column;
-  height: min(42rem, calc(100dvh - 6rem));
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
   min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
   color: var(--color-base-content);
   background: var(--color-base-100);
   font-size: 13px;
@@ -440,6 +448,7 @@ function handleKeydown(e: KeyboardEvent) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
   gap: 10px;
   padding: 8px 20px;
   border-bottom: 1px solid var(--color-base-200);
@@ -485,6 +494,7 @@ function handleKeydown(e: KeyboardEvent) {
 .agent-composer-area {
   flex-shrink: 0;
   padding: 0 14px 14px;
+  background: var(--color-base-100);
 }
 
 .agent-composer {
@@ -508,9 +518,10 @@ function handleKeydown(e: KeyboardEvent) {
   display: block;
   width: 100%;
   min-height: 66px;
-  max-height: 140px;
+  max-height: 120px;
   padding: 13px 13px 4px;
-  resize: vertical;
+  resize: none;
+  overflow-y: auto;
   outline: none;
   border: 0;
   background: transparent;

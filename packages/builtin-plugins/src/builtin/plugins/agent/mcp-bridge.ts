@@ -49,7 +49,10 @@ export async function executeMcpRequest(
             signal.throwIfAborted();
             return result(true, await tool.execute(editor, request.arguments));
         } finally {
-            if (modifiesDocument) editor.endTransaction();
+            if (modifiesDocument) {
+                editor.endTransaction();
+                void editor.autoSave.flush();
+            }
         }
     } catch (error) {
         return result(false, signal.aborted ? "MCP 请求已取消，部分修改可能已完成，请先查询文档确认。" : error instanceof Error ? error.message : "MCP 执行失败");

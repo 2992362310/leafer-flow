@@ -14,7 +14,6 @@ const hostPanelMeta: Record<DockPanelId, DockPanelMeta> = {
   "shape-library": { id: "shape-library", label: "图形库", icon: "shapes" },
   "property-panel": { id: "property-panel", label: "属性", icon: "sliders" },
   "layer-panel": { id: "layer-panel", label: "图层", icon: "layer" },
-  "tool-bar": { id: "tool-bar", label: "工具栏", icon: "select" },
   "action-bar": { id: "action-bar", label: "操作工具", icon: "toolbar" },
   "event-log": { id: "event-log", label: "事件日志", icon: "activity" },
   "status-bar": { id: "status-bar", label: "状态信息", icon: "info" },

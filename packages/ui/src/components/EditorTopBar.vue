@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import EditorToolbar from "./EditorToolbar.vue";
-import PanelFlyoutWrapper from "./PanelFlyoutWrapper.vue";
-import FloatingPanelShell from "./FloatingPanelShell.vue";
 import type { Editor } from "@leafer-flow/core";
-import { useDraggable } from "../composables/useDraggable";
-import { usePanelDock, usePanelMode } from "../composables/usePanelDock";
+import { useCollapsible, useDraggable } from "../composables/useDraggable";
 import { useInjectedPageCommands } from "../context";
 
 const TOOL_BAR_POSITION_KEY = "leafer-flow-tool-bar-position";
-const TOOL_BAR_WIDTH = 560;
+const TOOL_BAR_COLLAPSED_KEY = "leafer-flow-tool-bar-collapsed";
 
 const props = defineProps<{
   editor?: Editor;
@@ -17,23 +14,17 @@ const props = defineProps<{
 }>();
 
 const { handleTool } = useInjectedPageCommands();
-const { togglePanelDock } = usePanelDock();
-const mode = usePanelMode("tool-bar");
 const registryRevision = ref(0);
-const isCollapsed = ref(false);
 
-const { position, startDrag } = useDraggable({
-  initialX: Math.max(16, Math.round((window.innerWidth - TOOL_BAR_WIDTH) / 2)),
+const { position, hasMoved, startDrag } = useDraggable({
+  initialX: Math.max(16, Math.round(window.innerWidth / 2 - 220)),
   initialY: 48,
   onDragEnd: savePosition,
 });
+const { isCollapsed, toggleCollapse } = useCollapsible(false);
 
 function refreshRegistry() {
   registryRevision.value++;
-}
-
-function toggleCollapse() {
-  isCollapsed.value = !isCollapsed.value;
 }
 
 function savePosition(next: { x: number; y: number }) {
@@ -44,17 +35,32 @@ function savePosition(next: { x: number; y: number }) {
   }
 }
 
+function persistCollapsed() {
+  try {
+    localStorage.setItem(TOOL_BAR_COLLAPSED_KEY, isCollapsed.value ? "1" : "0");
+  } catch (error) {
+    console.warn("保存工具栏折叠状态失败", error);
+  }
+}
+
+function onToggleCollapse() {
+  toggleCollapse(hasMoved.value);
+  persistCollapsed();
+}
+
 onMounted(() => {
   window.addEventListener("leafer-flow:plugin-market-changed", refreshRegistry);
   try {
     const raw = localStorage.getItem(TOOL_BAR_POSITION_KEY);
-    if (!raw) return;
-    const saved = JSON.parse(raw) as { x?: number; y?: number };
-    if (typeof saved.x === "number" && typeof saved.y === "number") {
-      position.value = { x: saved.x, y: saved.y };
+    if (raw) {
+      const saved = JSON.parse(raw) as { x?: number; y?: number };
+      if (typeof saved.x === "number" && typeof saved.y === "number") {
+        position.value = { x: saved.x, y: saved.y };
+      }
     }
+    isCollapsed.value = localStorage.getItem(TOOL_BAR_COLLAPSED_KEY) === "1";
   } catch (error) {
-    console.warn("读取工具栏位置失败", error);
+    console.warn("读取工具栏状态失败", error);
   }
 });
 
@@ -74,46 +80,51 @@ const selectedToolModel = defineModel<string>("selectedTool");
 </script>
 
 <template>
-  <FloatingPanelShell
-    v-if="mode === 'float'"
-    title="工具栏"
-    icon="select"
-    :position="position"
-    :width="TOOL_BAR_WIDTH"
-    max-height="min(40vh, 16rem)"
-    overflow-visible
-    @drag-start="startDrag"
+  <!-- 折叠：小胶囊，可拖动，点击展开 -->
+  <button
+    v-if="isCollapsed"
+    type="button"
+    class="btn btn-sm fixed z-20 cursor-move gap-1.5 shadow-lg"
+    :style="{ left: `${position.x}px`, top: `${position.y}px` }"
+    title="展开工具栏"
+    @mousedown="startDrag"
+    @click="onToggleCollapse"
   >
-    <template #actions>
-      <button
-        type="button"
-        class="btn btn-xs btn-ghost btn-square"
-        title="收纳到右侧槽"
-        aria-label="收纳工具栏到右侧槽"
-        @click.stop="togglePanelDock('tool-bar')"
-      >
-        <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
-      </button>
-      <button
-        type="button"
-        class="btn btn-xs btn-ghost btn-square"
-        :title="isCollapsed ? '展开工具' : '折叠工具'"
-        :aria-label="isCollapsed ? '展开工具' : '折叠工具'"
-        :aria-expanded="!isCollapsed"
-        @click.stop="toggleCollapse()"
-      >
-        <Icon :name="isCollapsed ? 'arrow-up' : 'arrow-down'" class="h-3 w-3" />
-      </button>
-    </template>
+    <Icon name="select" class="h-4 w-4" />
+    工具栏
+  </button>
 
-    <div v-show="!isCollapsed" class="overflow-x-auto px-2 py-1.5" @click.stop>
-      <EditorToolbar v-model:selected-tool="selectedToolModel" :groups="toolbarGroups" @tool="handleTool" />
-    </div>
-  </FloatingPanelShell>
+  <!-- 展开：紧凑横条，左侧拖动手柄，右侧折叠 -->
+  <div
+    v-else
+    class="fixed z-20 flex w-max max-w-[calc(100vw-1.5rem)] items-center gap-1 overflow-visible rounded-xl border border-base-200 bg-base-100/95 px-1.5 py-1 shadow-lg backdrop-blur"
+    :style="{ left: `${position.x}px`, top: `${position.y}px` }"
+    @pointerdown.stop
+  >
+    <button
+      type="button"
+      class="btn btn-ghost btn-xs btn-square cursor-move shrink-0 opacity-55 hover:opacity-100"
+      title="拖动工具栏"
+      aria-label="拖动工具栏"
+      @mousedown="startDrag"
+    >
+      <span class="flex h-3.5 w-2.5 flex-col items-center justify-center gap-[3px]" aria-hidden="true">
+        <span class="h-0.5 w-full rounded-full bg-current"></span>
+        <span class="h-0.5 w-full rounded-full bg-current"></span>
+        <span class="h-0.5 w-full rounded-full bg-current"></span>
+      </span>
+    </button>
 
-  <PanelFlyoutWrapper v-else-if="mode === 'flyout'" panel-id="tool-bar" title="工具栏" icon="select" :width="TOOL_BAR_WIDTH">
-    <div class="overflow-x-auto p-2">
-      <EditorToolbar v-model:selected-tool="selectedToolModel" :groups="toolbarGroups" @tool="handleTool" />
-    </div>
-  </PanelFlyoutWrapper>
+    <EditorToolbar v-model:selected-tool="selectedToolModel" :groups="toolbarGroups" @tool="handleTool" />
+
+    <button
+      type="button"
+      class="btn btn-ghost btn-xs btn-square shrink-0"
+      title="折叠工具栏"
+      aria-label="折叠工具栏"
+      @click.stop="onToggleCollapse"
+    >
+      <Icon name="arrow-up" class="h-3 w-3" />
+    </button>
+  </div>
 </template>

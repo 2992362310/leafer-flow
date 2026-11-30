@@ -412,7 +412,11 @@ export class AgentService {
               try {
                 result = await this.executeToolCall(toolCall, context);
               } finally {
-                if (ownsTransaction) this.editor.endTransaction();
+                if (ownsTransaction) {
+                  this.editor.endTransaction();
+                  // Agent mutations only debounce via document subscribe; flush so refresh keeps them.
+                  void this.editor.autoSave.flush();
+                }
               }
             }
           }

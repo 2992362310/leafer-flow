@@ -1028,7 +1028,8 @@ function createHandle() {
     strokeWidth: 1,
     visible: false,
     editable: false,
-    hittable: true,
+    // Hidden until selected; must not steal hits from the connector wire.
+    hittable: false,
     draggable: true,
   });
 }

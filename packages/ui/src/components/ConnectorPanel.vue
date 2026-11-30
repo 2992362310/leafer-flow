@@ -317,7 +317,7 @@ onUnmounted(() => {
     </div>
   </FloatingPanelShell>
 
-  <PanelFlyoutWrapper v-else-if="open && mode === 'flyout'" panel-id="connector-panel" title="连线中心" icon="draw_arrow" :width="320">
+  <PanelFlyoutWrapper v-else-if="mode === 'flyout'" panel-id="connector-panel" title="连线中心" icon="draw_arrow" :width="320">
     <div class="space-y-4 p-3">
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
         <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">工具</div>
