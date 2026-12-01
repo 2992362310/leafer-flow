@@ -1,6 +1,6 @@
 import { PointerEvent, type IPointData, type IUI } from "leafer";
 import { Connector } from "../core/connector";
-import type { ConnectorSide } from "../core/connector";
+import type { ConnectorRouteType, ConnectorSide } from "../core/connector";
 import { chooseAutoPort } from "../core/connector-ports";
 import type { IDrawOptions, IDrawResult } from "../types";
 import { DrawBase } from "./draw-base";
@@ -34,9 +34,10 @@ export class DrawArrow extends DrawBase {
 
   private getRouteType() {
     const routeType = this.editor?.document.snapshot().settings.connectorRouteType;
-    if (routeType === "orthogonal" || routeType === "bezier" || routeType === "straight") {
-      return routeType;
-    }
+    const allowed: ConnectorRouteType[] = [
+      "orthogonal", "bezier", "straight", "elbow", "arc", "smooth", "custom",
+    ];
+    if (allowed.some((type) => type === routeType)) return routeType as ConnectorRouteType;
     return getConnectorRouteType();
   }
 

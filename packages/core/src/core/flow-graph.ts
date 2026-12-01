@@ -1,4 +1,4 @@
-import type { ConnectorSide } from "./connector";
+import type { ConnectorRouteType, ConnectorSide } from "./connector";
 import type { FlowNodeKind } from "./flow-node-shape";
 
 export type FlowConnectorState = {
@@ -9,7 +9,7 @@ export type FlowConnectorState = {
   toPoint: { x: number; y: number };
   opt1: { side: ConnectorSide; percent: number };
   opt2: { side: ConnectorSide; percent: number };
-  routeType: "orthogonal" | "bezier" | "straight" | "custom";
+  routeType: ConnectorRouteType;
   padding: number;
   margin: number;
   cornerRadius: number;
@@ -48,7 +48,7 @@ export type FlowGraphEdge = {
   fromSide: ConnectorSide;
   toSide: ConnectorSide;
   label?: string;
-  routeType?: "orthogonal" | "bezier" | "straight" | "custom";
+  routeType?: ConnectorRouteType;
 };
 
 export type FlowGraph = {

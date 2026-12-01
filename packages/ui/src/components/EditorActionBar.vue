@@ -60,7 +60,7 @@ const activePanelIds = computed(() => {
   return ids;
 });
 
-const { position, isDragging, hasMoved, startDrag } = useDraggable({
+const { position, isDragging, startDrag, consumeDrag } = useDraggable({
   initialX: Math.max(16, window.innerWidth - 368),
   initialY: 72,
   onDragEnd: savePosition,
@@ -80,6 +80,12 @@ onMounted(() => {
     console.warn("读取操作工具条位置失败", error);
   }
 });
+
+/** 折叠态按钮自身可拖拽：拖拽松手后的 click 不应展开，且标记必须消费掉 */
+function onCollapsedClick() {
+  if (consumeDrag()) return;
+  toggleCollapse();
+}
 
 function savePosition(next: { x: number; y: number }) {
   try {
@@ -115,7 +121,7 @@ function savePosition(next: { x: number; y: number }) {
   <Transition name="slide-fade">
     <button v-if="isCollapsed && mode === 'float'" class="btn btn-sm fixed z-20 shadow-lg cursor-move"
       :style="{ left: `${position.x}px`, top: `${position.y}px` }" @mousedown="startDrag"
-      @click="toggleCollapse(hasMoved)">
+      @click="onCollapsedClick">
       <Icon name="toolbar" class="h-4 w-4" />
       操作工具
     </button>

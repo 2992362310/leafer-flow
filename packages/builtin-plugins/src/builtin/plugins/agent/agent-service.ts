@@ -33,10 +33,27 @@ export function parseToolResult(content: string): ToolCallResult {
   return result;
 }
 
+export interface SemanticVerification {
+  status: "passed" | "issues" | "unavailable";
+  issues: string[];
+}
+
+export interface RefinementReport {
+  refinedCount: number;
+  keptCount: number;
+  documentIds: string[];
+  missingIds: string[];
+  pendingCount: number;
+  usedFallback: boolean;
+  verified: boolean;
+  verification?: SemanticVerification;
+}
+
 export interface CompressResult {
   success: boolean;
   summary?: string;
   message?: string;
+  report?: RefinementReport;
 }
 
 export type AgentRunPhase = "thinking" | "acting";
@@ -76,16 +93,226 @@ const SYSTEM_PROMPT = `你是 Leafer Flow 编辑器的 AI 助手，使用工具�
 - ask_user 必须单独调用，等待真实用户回答后再继续，不得代替用户回答或与画布修改放在同一批。
 - 不要通过 ask_user 索取 API Key、密码、令牌等秘密信息；密钥仅由用户在设置中配置。`;
 
-const SUMMARY_PROMPT = `请对以下对话历史进行简洁的摘要，保留关键信息：
-- 用户创建了哪些图形
-- 执行了哪些重要操作
-- 当前画布的状态
-- 用户的偏好或习惯
+const REFINEMENT_PROMPT = `把旧对话精炼成结构化上下文，供后续继续编辑画布时使用。
+只输出 JSON，不要输出解释或 Markdown。字段如下：
+{
+  "goals": ["用户要实现的目标，保留原始需求要点"],
+  "decisions": ["已确认的选项、分支条件、用户偏好"],
+  "entities": ["已创建/修改的画布对象及文档 ID、关系"],
+  "pending": ["尚未完成或需要继续核对的事项"],
+  "failures": ["失败、取消或需要避免重试的操作"],
+  "notes": ["其他需要保留的结论"]
+}
+规则：
+- 只写有证据的内容，不推测；数组为空时给 []。
+- 每条不超过 60 字，全部内容合计不超过 300 字。
+- 不要复述工具调用过程，不要包含 API Key 或密钥。`;
 
-摘要应该简洁明了，不超过 200 字。`;
+const VERIFY_PROMPT = `核对上下文精炼是否忠实于原始对话。只输出 JSON，不要输出解释或 Markdown。
+{
+  "accurate": true 或 false,
+  "issues": ["原文说取消创建，摘要却写成已创建"]
+}
+规则：
+- 只报告明确矛盾，以及被漏掉的关键决策、未完成事项、失败操作或文档 ID。
+- 措辞简化、细节省略不算问题；不要要求摘要复述工具调用过程。
+- issues 最多 5 条，每条不超过 60 字，合计不超过 300 字；没有问题就给 "issues": []。`;
 
 const MAX_TOOL_CALLS = 100;
 const MAX_TOOL_ROUNDS = 40;
+const SUMMARY_PREFIX = "[上下文精炼]";
+const LEGACY_SUMMARY_PREFIX = "[对话摘要]";
+const MAX_DIGEST_CHARS = 1800;
+const DEFAULT_CONTEXT_TOKEN_BUDGET = 12000;
+
+function shortenText(text: string, limit: number): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > limit ? `${clean.slice(0, limit)}…` : clean;
+}
+
+/** Cheap deterministic token estimate: CJK chars ~1 token, other chars ~0.35. */
+export function estimateTokens(text: string): number {
+  let tokens = 0;
+  for (const char of String(text ?? "")) {
+    if (/[\u3400-\u9fff\uf900-\ufaff]/.test(char)) tokens += 1;
+    else if (/[\s\p{P}\p{S}]/u.test(char)) tokens += 0;
+    else tokens += 0.35;
+  }
+  return Math.ceil(tokens);
+}
+
+export function estimateMessagesTokens(messages: ChatMessage[]): number {
+  return messages.reduce((sum, message) => sum + estimateTokens(JSON.stringify(message)) + 4, 0);
+}
+
+export function getContextTokenBudget(config?: { contextTokenBudget?: number }): number {
+  const value = config?.contextTokenBudget;
+  return typeof value === "number" && Number.isFinite(value) && value >= 4000 && value <= 60000
+    ? value
+    : DEFAULT_CONTEXT_TOKEN_BUDGET;
+}
+
+export interface RefinedContext {
+  goals: string[];
+  decisions: string[];
+  entities: string[];
+  pending: string[];
+  failures: string[];
+  notes: string[];
+}
+
+function emptyRefinedContext(): RefinedContext {
+  return { goals: [], decisions: [], entities: [], pending: [], failures: [], notes: [] };
+}
+
+const REFINEMENT_LABELS: Array<[keyof RefinedContext, string]> = [
+  ["goals", "目标"],
+  ["decisions", "已确认"],
+  ["entities", "画布对象"],
+  ["pending", "待完成"],
+  ["failures", "失败/取消"],
+  ["notes", "结论"],
+];
+
+export function formatStructuredContext(context: RefinedContext): string {
+  return REFINEMENT_LABELS.map(([key, label]) => {
+    const values = context[key].filter(Boolean).map((value) => shortenText(value, 80));
+    return values.length ? `${label}：${values.join("；")}` : "";
+  }).filter(Boolean).join("\n").slice(0, MAX_DIGEST_CHARS);
+}
+
+/** Rule-based refinement used when no model call is available or the model fails. */
+export function buildLocalStructuredDigest(messages: ChatMessage[]): string {
+  const context = emptyRefinedContext();
+  for (const message of messages) {
+    if (message.role === "user") {
+      context.goals.push(shortenText(message.content, 120));
+    } else if (message.role === "assistant") {
+      if (/继续|未完成|暂停|达到上限|中断|待确认|需要核对/.test(message.content)) {
+        context.pending.push(shortenText(message.content, 120));
+      } else if (/确认|决定|选择|采用|偏好/.test(message.content)) {
+        context.decisions.push(shortenText(message.content, 120));
+      } else if (message.content.trim()) {
+        context.notes.push(shortenText(message.content, 120));
+      }
+    } else if (message.role === "tool") {
+      try {
+        const result = parseToolResult(message.content);
+        if (!result.success) {
+          context.failures.push(`${result.name}: ${shortenText(result.result, 100)}`);
+        } else if (/create|connect|modify|insert|delete|style|text/i.test(result.name)) {
+          context.entities.push(`${result.name}: ${shortenText(result.result, 100)}`);
+        }
+      } catch {
+        // Malformed tool payloads are rejected by restoreHistory; skip them here.
+      }
+    }
+  }
+  return formatStructuredContext(context);
+}
+
+/** Kept for the count-based safety trim; structured sections are more useful than raw text. */
+export function buildContextDigest(messages: ChatMessage[]): string {
+  return buildLocalStructuredDigest(messages);
+}
+
+export function parseRefinement(content: string): RefinedContext {
+  const fallback = () => ({ ...emptyRefinedContext(), goals: [shortenText(content, 300)] });
+  try {
+    const parsed: unknown = JSON.parse(content);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fallback();
+    const result = emptyRefinedContext();
+    const record = parsed as Record<string, unknown>;
+    for (const key of Object.keys(result) as (keyof RefinedContext)[]) {
+      const value = record[key];
+      if (Array.isArray(value)) {
+        result[key] = value
+          .filter((item): item is string => typeof item === "string")
+          .map((item) => shortenText(item, 80));
+      }
+    }
+    return result;
+  } catch {
+    return fallback();
+  }
+}
+
+/** Parse the model's self-check. Unreadable output means "unavailable", never "passed". */
+export function parseVerification(content: string): SemanticVerification {
+  const unavailable: SemanticVerification = { status: "unavailable", issues: [] };
+  try {
+    const trimmed = content.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, "").trim();
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return unavailable;
+    const record = parsed as Record<string, unknown>;
+    const issues = Array.isArray(record.issues)
+      ? record.issues.filter((item): item is string => typeof item === "string").map((item) => shortenText(item, 80))
+      : [];
+    if (issues.length) return { status: "issues", issues: issues.slice(0, 5) };
+    if (record.accurate === true) return { status: "passed", issues: [] };
+    if (record.accurate === false) return { status: "issues", issues: ["模型认为摘要有偏差，但未说明具体问题"] };
+    return unavailable;
+  } catch {
+    return unavailable;
+  }
+}
+
+const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const SHORT_ID_PATTERN = /\b(?:node|edge|shape|text|image|video|audio)-\d+\b/gi;
+
+/** Collect document IDs from both tool results and tool-call arguments. */
+export function extractDocumentIds(messages: ChatMessage[]): string[] {
+  const found = new Set<string>();
+  for (const message of messages) {
+    const sources = [message.content, ...(message.tool_calls?.map((call) => call.function.arguments) ?? [])];
+    for (const source of sources) {
+      for (const id of source.match(UUID_PATTERN) ?? []) found.add(id.toLowerCase());
+      for (const id of source.match(SHORT_ID_PATTERN) ?? []) found.add(id);
+    }
+  }
+  return [...found].slice(0, 40);
+}
+
+function isSummaryMessage(message: ChatMessage): boolean {
+  return message.role === "system"
+    && (message.content.startsWith(SUMMARY_PREFIX) || message.content.startsWith(LEGACY_SUMMARY_PREFIX));
+}
+
+/** Pick the oldest turn boundary that still fits the token budget. */
+function findRefineSplit(history: ChatMessage[], tokenLimit: number): number {
+  let lastUser = -1;
+  for (let index = history.length - 1; index >= 0; index--) {
+    if (history[index].role === "user") { lastUser = index; break; }
+  }
+  if (lastUser < 0) return 0;
+  let used = estimateMessagesTokens(history.slice(lastUser));
+  let split = lastUser;
+  for (let index = lastUser - 1; index >= 0; index--) {
+    if (used + estimateMessagesTokens([history[index]]) > tokenLimit) break;
+    used += estimateMessagesTokens([history[index]]);
+    if (history[index].role === "user") split = index;
+  }
+  return split;
+}
+
+function mergeContextSummaries(preamble: ChatMessage[], digest: string): ChatMessage[] {
+  const combined = [
+    ...preamble.filter(isSummaryMessage).map((message) => {
+      const content = message.content.startsWith(SUMMARY_PREFIX)
+        ? message.content.slice(SUMMARY_PREFIX.length)
+        : message.content.slice(LEGACY_SUMMARY_PREFIX.length);
+      return content.trim();
+    }),
+    digest,
+  ].filter(Boolean).join("\n").slice(0, MAX_DIGEST_CHARS);
+  const rest = preamble.filter((message) => !isSummaryMessage(message));
+  const summary: ChatMessage = { role: "system", content: `${SUMMARY_PREFIX} ${combined}` };
+  return [
+    ...rest.filter((message) => message.role === "system"),
+    summary,
+    ...rest.filter((message) => message.role !== "system"),
+  ];
+}
 
 export class AgentService {
   private editor: Editor;
@@ -97,6 +324,7 @@ export class AgentService {
     function: { name, description, parameters: { ...parameters, additionalProperties: false } },
   }));
   private operation?: AbortController;
+  private lastRefinement?: RefinementReport;
 
   constructor(editor: Editor, config: AgentConfig) {
     this.editor = editor;
@@ -183,11 +411,17 @@ export class AgentService {
 
   private trimHistory() {
     while (this.history.length > this.config.maxHistoryMessages) {
+      const firstUser = this.history.findIndex((message) => message.role === "user");
+      const preambleEnd = firstUser < 0 ? this.history.length : firstUser;
       const nextTurn = this.history.findIndex(
-        (message, index) => index > 0 && message.role === "user",
+        (message, index) => index > preambleEnd && message.role === "user",
       );
       if (nextTurn < 0) break;
-      this.history = this.history.slice(nextTurn);
+      const digest = buildContextDigest(this.history.slice(preambleEnd, nextTurn));
+      this.history = [
+        ...mergeContextSummaries(this.history.slice(0, preambleEnd), digest),
+        ...this.history.slice(nextTurn),
+      ];
     }
   }
 
@@ -231,51 +465,119 @@ export class AgentService {
     return structuredClone(this.history);
   }
 
-  async compressHistory(): Promise<CompressResult> {
-    if (this.operation) return { success: false, message: "请等待当前请求结束" };
-    if (this.history.length === 0) {
-      return { success: true, message: "没有历史消息需要压缩" };
+  getLastRefinement(): RefinementReport | undefined {
+    return this.lastRefinement
+      ? { ...this.lastRefinement, documentIds: [...this.lastRefinement.documentIds], missingIds: [...this.lastRefinement.missingIds] }
+      : undefined;
+  }
+
+  getContextUsage(): { tokens: number; budget: number; count: number } {
+    return {
+      tokens: estimateTokens(SYSTEM_PROMPT) + estimateMessagesTokens(this.history),
+      budget: getContextTokenBudget(this.config),
+      count: this.history.length,
+    };
+  }
+
+  private async refineHistory(signal: AbortSignal, force = false, verify = false): Promise<CompressResult> {
+    if (this.history.length < 2) return { success: true, message: "上下文较短，无需精炼" };
+
+    let split: number;
+    if (force) {
+      // Manual refinement always compresses roughly the older half, even under budget.
+      const boundary = Math.floor(this.history.length / 2);
+      split = this.history.findIndex((message, index) => index >= boundary && message.role === "user");
+      if (split < 1) {
+        let lastUser = -1;
+        for (let index = this.history.length - 1; index >= 0; index--) {
+          if (this.history[index].role === "user") { lastUser = index; break; }
+        }
+        split = lastUser;
+      }
+    } else {
+      const reserve = estimateTokens(SYSTEM_PROMPT) + 1500;
+      const limit = Math.max(1000, getContextTokenBudget(this.config) - reserve);
+      split = findRefineSplit(this.history, limit);
+    }
+    if (split <= 0) return { success: true, message: "上下文已在预算内" };
+
+    const toRefine = this.history.slice(0, split);
+    const toKeep = this.history.slice(split);
+    let body: string;
+    let usedFallback = false;
+    let pendingCount = 0;
+    try {
+      const response = await requestChat(this.config, [
+        { role: "system", content: REFINEMENT_PROMPT },
+        { role: "user", content: JSON.stringify(toRefine) },
+      ], { signal });
+      signal.throwIfAborted();
+      usedFallback = !/^\s*\{[\s\S]*\}\s*$/.test(response.content);
+      const context = parseRefinement(response.content);
+      pendingCount = context.pending.length;
+      body = formatStructuredContext(context);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      // No model / failed call: still compact structurally instead of dropping the context.
+      usedFallback = true;
+      body = buildLocalStructuredDigest(toRefine);
+      pendingCount = body.match(/待完成：(.+)/)?.[1]?.split("；").length ?? 0;
     }
 
-    const keepCount = Math.max(1, Math.floor(this.config.maxHistoryMessages / 2));
-    const boundary = this.history.findIndex(
-      (message, index) => index >= this.history.length - keepCount && message.role === "user",
-    );
-    if (boundary < 1) return { success: true, message: "没有可压缩的完整旧对话" };
-    const toCompress = this.history.slice(0, boundary);
-    const toKeep = this.history.slice(boundary);
+    // Structural verification: every document ID seen in the refined messages must survive.
+    const documentIds = extractDocumentIds(toRefine);
+    const missingIds = documentIds.filter((id) => !body.includes(id));
+    if (missingIds.length) body += `\n补充ID：${missingIds.slice(0, 12).join("、")}`;
 
+    // Semantic self-check runs only for manual refinement; automatic refinement must stay cheap.
+    let verification: SemanticVerification | undefined;
+    if (verify) {
+      verification = { status: "unavailable", issues: [] };
+      try {
+        const response = await requestChat(this.config, [
+          { role: "system", content: VERIFY_PROMPT },
+          { role: "user", content: JSON.stringify({ original: toRefine, refined: body }) },
+        ], { signal });
+        signal.throwIfAborted();
+        verification = parseVerification(response.content);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        // A failed self-check must not block or invalidate the refinement itself.
+      }
+    }
+
+    const summary = `${SUMMARY_PREFIX} ${body}`;
+    this.lastRefinement = {
+      refinedCount: toRefine.length,
+      keptCount: toKeep.length,
+      documentIds,
+      missingIds,
+      pendingCount,
+      usedFallback,
+      verified: missingIds.length === 0,
+      verification,
+    };
+    this.history = [{ role: "system", content: summary }, ...toKeep];
+    this.trimHistory();
+    return { success: true, summary, message: `已精炼 ${toRefine.length} 条消息`, report: this.getLastRefinement() };
+  }
+
+  async refineContext(options: { verify?: boolean } = {}): Promise<CompressResult> {
+    if (this.operation) return { success: false, message: "请等待当前请求结束" };
+    if (this.history.length === 0) return { success: true, message: "没有历史需要精炼" };
     const operation = this.startOperation();
     try {
-      const summaryMessages: ChatMessage[] = [
-        { role: "system", content: SUMMARY_PROMPT },
-        { role: "user", content: JSON.stringify(toCompress) },
-      ];
-
-      const response = await requestChat(this.config, summaryMessages, {
-        signal: operation.signal,
-      });
-      operation.signal.throwIfAborted();
-
-      if (response.content.trim()) {
-        const summary = response.content;
-
-        this.history = [{ role: "system", content: `[对话摘要] ${summary}` }, ...toKeep];
-
-        return {
-          success: true,
-          summary,
-          message: `已压缩 ${toCompress.length} 条消息`,
-        };
-      }
-
-      return { success: false, message: "生成摘要失败" };
+      return await this.refineHistory(operation.signal, true, options.verify !== false);
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : "未知错误";
-      return { success: false, message: `压缩失败: ${errorMessage}` };
+      return { success: false, message: `精炼失败: ${error instanceof Error ? error.message : "未知错误"}` };
     } finally {
       this.operation = undefined;
     }
+  }
+
+  /** Backward-compatible alias for the old manual compression button. */
+  async compressHistory(): Promise<CompressResult> {
+    return this.refineContext();
   }
 
   async processMessage(
@@ -295,6 +597,11 @@ export class AgentService {
     let toolRoundCount = 0;
 
     try {
+      // Refine before the first request so the model always sees a bounded context.
+      if (this.getContextUsage().tokens > getContextTokenBudget(this.config)) {
+        const refined = await this.refineHistory(operation.signal);
+        if (refined.success && refined.summary) checkpointHistory();
+      }
       while (true) {
         operation.signal.throwIfAborted();
         callbacks.onPhase?.("thinking");

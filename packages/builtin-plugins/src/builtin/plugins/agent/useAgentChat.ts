@@ -4,6 +4,7 @@ import {
   AgentService,
   parseToolResult,
   type AgentRunPhase,
+  type RefinementReport,
   type ToolCallResult,
 } from "./agent-service";
 import { isConfigValid, loadAgentConfig, saveAgentConfig, type AgentConfig } from "./agent-config";
@@ -11,6 +12,42 @@ import type { ChatMessage } from "./agent-client";
 import { validateUserAnswer, type UserAnswer, type UserQuestion } from "./agent-question";
 
 const HISTORY_STORAGE_KEY = "leafer-flow.plugin.agent.history";
+const HISTORY_BACKUP_SUFFIX = ".backup";
+
+function getHistoryStorageKey(editor: Editor): string {
+  try {
+    const document = (editor as Editor & { document?: { snapshot?: () => { id?: unknown } } }).document;
+    const id = document?.snapshot?.()?.id;
+    if (typeof id === "string" && id) return `${HISTORY_STORAGE_KEY}.${id}`;
+  } catch {
+    // Test/mock editors may not expose a document; fall back to the legacy key.
+  }
+  return HISTORY_STORAGE_KEY;
+}
+
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // persist() reports quota/permission failures via the panel error state.
+  }
+}
+
+function removeStorage(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Ignore storages without removal support (e.g. minimal mocks).
+  }
+}
 
 export interface DisplayToolCall {
   name: string;
@@ -66,6 +103,8 @@ export function useAgentChat(editor: Editor) {
   const inputMessage = ref("");
   const activeTool = ref("");
   const error = ref("");
+  const restoreWarning = ref("");
+  const refinementReport = ref<RefinementReport | null>(service.getLastRefinement() ?? null);
   const pendingQuestion = shallowRef<UserQuestion>();
   let resolveQuestion: ((answer: UserAnswer) => void) | undefined;
   const history = shallowRef<ChatMessage[]>([]);
@@ -75,7 +114,14 @@ export function useAgentChat(editor: Editor) {
   const isBusy = computed(() => status.value !== "idle");
   const historyCount = computed(() => history.value.length);
   const maxHistory = computed(() => config.value.maxHistoryMessages);
-  const shouldCompress = computed(() => historyCount.value > maxHistory.value);
+  const contextUsage = computed(() => service.getContextUsage?.() ?? {
+    tokens: 0,
+    budget: config.value.contextTokenBudget ?? 12000,
+    count: historyCount.value,
+  });
+  const shouldRefine = computed(() =>
+    contextUsage.value.tokens > contextUsage.value.budget || historyCount.value > maxHistory.value);
+  const shouldCompress = shouldRefine;
   let disposed = false;
 
   function askQuestion(question: UserQuestion, signal: AbortSignal): Promise<UserAnswer> {
@@ -105,6 +151,8 @@ export function useAgentChat(editor: Editor) {
     }
   }
 
+  const storageKey = getHistoryStorageKey(editor);
+
   function sync() {
     history.value = service.getHistory();
     messages.value = displayHistory(history.value);
@@ -112,23 +160,76 @@ export function useAgentChat(editor: Editor) {
 
   function persist(messages = history.value) {
     try {
-      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(messages));
+      localStorage.setItem(storageKey, JSON.stringify(messages));
     } catch (cause) {
       error.value = `保存对话失败: ${cause instanceof Error ? cause.message : "未知错误"}`;
     }
   }
 
-  try {
-    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
-    if (raw) {
-      service.restoreHistory(JSON.parse(raw));
-      hasRestoredHistory.value = service.getHistory().length > 0;
+  function backupHistory(raw: string) {
+    writeStorage(`${storageKey}${HISTORY_BACKUP_SUFFIX}`, raw);
+  }
+
+  /** Restore a full transcript, or salvage the longest valid prefix instead of losing everything. */
+  function restoreFromStorage(raw: string | null): boolean {
+    if (!raw) return false;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
     }
-    sync();
-  } catch {
+    if (Array.isArray(parsed)) {
+      try {
+        service.restoreHistory(parsed);
+        restoreWarning.value = "";
+        return service.getHistory().length > 0;
+      } catch {
+        for (let end = parsed.length - 1; end > 0; end--) {
+          try {
+            service.restoreHistory(parsed.slice(0, end));
+            backupHistory(raw);
+            restoreWarning.value = `对话历史有 ${parsed.length - end} 条消息无法读取，已恢复前 ${end} 条，原始数据已备份。`;
+            return true;
+          } catch {
+            // Try a shorter prefix; restoreHistory validates before mutating state.
+          }
+        }
+      }
+    }
+    backupHistory(raw);
+    error.value = "对话历史读取失败，已开始新对话。原始数据已备份，可联系维护人员恢复。";
     service.clearHistory();
+    return false;
+  }
+
+  let raw = readStorage(storageKey);
+  if (!raw && storageKey !== HISTORY_STORAGE_KEY) {
+    const legacy = readStorage(HISTORY_STORAGE_KEY);
+    if (legacy) {
+      raw = legacy;
+      writeStorage(storageKey, legacy);
+      removeStorage(HISTORY_STORAGE_KEY);
+    }
+  }
+  hasRestoredHistory.value = restoreFromStorage(raw);
+  sync();
+
+  function onStorage(event: StorageEvent) {
+    if (event.key !== storageKey || disposed || isBusy.value) return;
+    if (event.newValue === null) {
+      service.clearHistory();
+      hasRestoredHistory.value = false;
+      restoreWarning.value = "";
+      error.value = "";
+      sync();
+      return;
+    }
+    hasRestoredHistory.value = restoreFromStorage(event.newValue);
     sync();
   }
+  const canListenStorage = typeof window !== "undefined" && typeof window.addEventListener === "function";
+  if (canListenStorage) window.addEventListener("storage", onStorage);
 
   async function send() {
     const text = inputMessage.value.trim();
@@ -189,30 +290,39 @@ export function useAgentChat(editor: Editor) {
         reply.isStreaming = false;
         sync();
         persist();
+        refinementReport.value = service.getLastRefinement() ?? refinementReport.value;
       }
     }
   }
 
-  async function compress() {
+  async function refine() {
     if (isBusy.value || !isReady.value) return;
     status.value = "compressing";
     error.value = "";
     try {
-      const result = await service.compressHistory();
-      if (!result.success) error.value = result.message ?? "压缩失败";
+      const result = await service.refineContext();
+      if (!result.success) error.value = result.message ?? "精炼失败";
     } finally {
       status.value = "idle";
       if (!disposed) {
         sync();
         persist();
+        refinementReport.value = service.getLastRefinement() ?? refinementReport.value;
       }
     }
+  }
+  const compress = refine;
+
+  function dismissRefinementReport() {
+    refinementReport.value = null;
   }
 
   function clear() {
     if (isBusy.value) return;
     service.clearHistory();
     hasRestoredHistory.value = false;
+    restoreWarning.value = "";
+    refinementReport.value = null;
     error.value = "";
     sync();
     persist();
@@ -237,6 +347,10 @@ export function useAgentChat(editor: Editor) {
   }
 
   onUnmounted(() => {
+    if (canListenStorage) window.removeEventListener("storage", onStorage);
+    // Flush the last checkpoint before the panel instance (and its refs) is gone.
+    sync();
+    persist();
     disposed = true;
     service.cancel();
   });
@@ -248,6 +362,9 @@ export function useAgentChat(editor: Editor) {
     activeTool,
     pendingQuestion,
     hasRestoredHistory,
+    restoreWarning,
+    refinementReport,
+    dismissRefinementReport,
     answerQuestion,
     error,
     messages,
@@ -255,8 +372,11 @@ export function useAgentChat(editor: Editor) {
     isBusy,
     historyCount,
     maxHistory,
+    contextUsage,
+    shouldRefine,
     shouldCompress,
     send,
+    refine,
     compress,
     clear,
     saveConfig,

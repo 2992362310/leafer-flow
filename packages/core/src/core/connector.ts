@@ -14,11 +14,27 @@ import {
   chooseAutoPort,
   inferSideByVector,
   type ConnectorSide,
+  type PortUsage,
 } from "./connector-ports";
 import { intersectsBounds, routeAroundObstacles, type RoutingBounds } from "./connector-routing";
+import {
+  arcControlPoint,
+  sampleCatmullRom,
+  sampleQuadratic,
+  sampleRoundedPolyline,
+} from "./connector-paths";
 
-export type ConnectorRouteType = "orthogonal" | "bezier" | "straight" | "custom";
+export type ConnectorRouteType =
+  | "orthogonal"
+  | "bezier"
+  | "straight"
+  | "elbow"
+  | "arc"
+  | "smooth"
+  | "custom";
 export type ConnectorScaleMode = "world" | "pixel";
+export const CONNECTOR_ARROW_SHAPES = ["arrow", "triangle", "circle", "diamond", "square", "angle", "mark"] as const;
+export type ConnectorArrowShape = (typeof CONNECTOR_ARROW_SHAPES)[number];
 export type { ConnectorSide };
 
 export interface TargetOption {
@@ -129,6 +145,7 @@ export class Connector extends Group {
   private targetPoint?: IPointData;
   private options: RuntimeOptions;
   private lastRoutePoints: IPointData[] = [];
+  private lastEndpoints: { from: ConnectorPoint; to: ConnectorPoint } | null = null;
   private cleanupEndpointListeners: (() => void)[] = [];
   private updateScheduled = false;
   private isUpdating = false;
@@ -449,12 +466,17 @@ export class Connector extends Group {
       syncConnectorStyle(this);
       const endpoints = this.resolveEndpoints();
       if (!endpoints?.from?.linkPoint || !endpoints?.to?.linkPoint) return;
+      this.lastEndpoints = endpoints;
 
-      let points: IPointData[];
+      let points: IPointData[] = [];
+      let routeMiddle: IPointData[] = [];
 
       if (this.waypoints.length > 0) {
         const allPoints = [endpoints.from.linkPoint, ...this.waypoints, endpoints.to.linkPoint];
         points = allPoints;
+        if (this.routeType === "custom" || this.routeType === "smooth") {
+          routeMiddle = sampleCatmullRom(allPoints, 10).slice(1, -1);
+        }
         this.waypoints.forEach((wp, i) => {
           const handle = this.waypointHandles[i];
           if (handle) {
@@ -483,6 +505,10 @@ export class Connector extends Group {
         if (override?.points && override.points.length > 2) {
           this.waypoints = override.points.slice(1, -1).map(clonePoint);
         }
+        if (this.routeType === "arc" || this.routeType === "elbow"
+          || this.routeType === "smooth" || this.routeType === "custom") {
+          routeMiddle = points.slice(1, -1);
+        }
       }
 
       this.wire.lineType = this.routeType === "straight" && !this.waypoints.length
@@ -492,7 +518,9 @@ export class Connector extends Group {
           : "polyline";
       this.wire.startPoint = toLinkerPoint(this.wire, endpoints.from);
       this.wire.endPoint = toLinkerPoint(this.wire, endpoints.to);
-      const simpleMiddle = !this.waypoints.length && this.routeType === "orthogonal" && !this.options.onDraw
+      const isPolylineRoute = this.routeType === "orthogonal" || this.routeType === "elbow"
+        || this.routeType === "smooth" || this.routeType === "custom";
+      const simpleMiddle = !this.waypoints.length && isPolylineRoute && !this.options.onDraw
         ? buildOrthogonalPoints(
           endpoints.from.paddingPoint,
           endpoints.to.paddingPoint,
@@ -500,30 +528,41 @@ export class Connector extends Group {
           endpoints.to.side,
         ).slice(1, -1)
         : [];
-      let middlePoints = this.waypoints.length ? this.waypoints.map(clonePoint) : simpleMiddle;
-      const applyMiddlePoints = (points: IPointData[]) => {
-        this.wire.points = points.length
-          ? points.map((point) => toLinkerLocalPoint(this.wire, point))
+      const middlePoints = routeMiddle.length
+        ? routeMiddle
+        : this.waypoints.length ? this.waypoints.map(clonePoint) : simpleMiddle;
+      const applyMiddlePoints = (middle: IPointData[]) => {
+        this.wire.points = middle.length
+          ? middle.map((point) => toLinkerLocalPoint(this.wire, point))
           : undefined;
         this.wire.__updatePath();
         this.lastRoutePoints = readLinkerRoutePoints(this.wire);
       };
       applyMiddlePoints(middlePoints);
-      if (this.routeType === "orthogonal" && !this.waypoints.length && !this.options.onDraw) {
+      if (isPolylineRoute && !this.waypoints.length && !this.options.onDraw) {
         const obstacles = this.getRoutingObstacles();
-        if (routeIntersectsObstacles(this.lastRoutePoints, obstacles)) {
-          const route = routeAroundObstacles(endpoints.from.paddingPoint, endpoints.to.paddingPoint, obstacles);
-          // Reject noisy detours: too many bends usually look worse than a simple crossing.
-          if (route && route.length > 1 && route.length <= 6) {
-            const simpleLength = polylineLength(this.lastRoutePoints);
+        const probe = [endpoints.from.paddingPoint, ...simpleMiddle, endpoints.to.paddingPoint];
+        if (routeIntersectsObstacles(probe, obstacles)) {
+          const route = routeAroundObstacles(
+            endpoints.from.paddingPoint,
+            endpoints.to.paddingPoint,
+            obstacles,
+            { avoidRoutes: this.getRoutingAvoidRoutes() },
+          );
+          if (route && route.length > 1 && route.length <= 12) {
+            const simpleLength = polylineLength(probe);
             const detourLength = polylineLength([
               endpoints.from.linkPoint,
               ...route,
               endpoints.to.linkPoint,
             ]);
-            if (simpleLength <= 0 || detourLength <= simpleLength * 2.2) {
-              applyMiddlePoints(route);
-              if (this.lastRoutePoints.length < 2 || routeIntersectsObstacles(this.lastRoutePoints, obstacles)) {
+            if (simpleLength <= 0 || detourLength <= simpleLength * 4) {
+              const smoothed = this.routeType === "smooth" || this.routeType === "custom"
+                ? sampleRoundedPolyline(route, Math.max(this.getRouteCornerRadius(), 24)).slice(1, -1)
+                : route;
+              applyMiddlePoints(smoothed);
+              const recheck = [endpoints.from.paddingPoint, ...smoothed, endpoints.to.paddingPoint];
+              if (recheck.length < 2 || routeIntersectsObstacles(recheck, obstacles)) {
                 applyMiddlePoints(simpleMiddle);
               }
             }
@@ -672,6 +711,46 @@ export class Connector extends Group {
     return obstacles;
   }
 
+  /** Existing connector routes, used as a soft avoidance cost during routing. */
+  private getRoutingAvoidRoutes(): IPointData[][] {
+    const routes: IPointData[][] = [];
+    const visit = (nodes: IUI[]) => {
+      for (const node of nodes) {
+        if (node === this) continue;
+        if (node instanceof Connector) {
+          const points = node.getRoutePoints();
+          if (points.length >= 2) routes.push(points);
+          continue;
+        }
+        const children = (node as IUI & { children?: IUI[] }).children;
+        if (children) visit(children);
+      }
+    };
+    visit((this.rootApp.tree.children as IUI[] | undefined) ?? []);
+    return routes.slice(0, 24);
+  }
+
+  /** Anchors already used by other connectors on the given node. */
+  private getOccupiedPorts(node: IUI): PortUsage[] {
+    const ports: PortUsage[] = [];
+    const visit = (nodes: IUI[]) => {
+      for (const item of nodes) {
+        if (item instanceof Connector) {
+          if (item === this) continue;
+          const ends = item.lastEndpoints;
+          if (!ends) continue;
+          if (item.fromNode === node) ports.push({ side: ends.from.side, percent: ends.from.percent });
+          if (item.toNode === node) ports.push({ side: ends.to.side, percent: ends.to.percent });
+          continue;
+        }
+        const children = (item as IUI & { children?: IUI[] }).children;
+        if (children) visit(children);
+      }
+    };
+    visit((this.rootApp.tree.children as IUI[] | undefined) ?? []);
+    return ports;
+  }
+
   private scheduleUpdate() {
     if (this.updateScheduled) return;
     this.updateScheduled = true;
@@ -733,6 +812,7 @@ export class Connector extends Group {
           toCenter,
           this.options.padding,
           this.options.margin,
+          this.getOccupiedPorts(this.fromNode),
         ),
         to: resolveNodeEndpoint(
           this.toNode,
@@ -740,6 +820,7 @@ export class Connector extends Group {
           fromCenter,
           this.options.padding,
           this.options.margin,
+          this.getOccupiedPorts(this.toNode),
         ),
       };
     }
@@ -766,6 +847,7 @@ export class Connector extends Group {
           toReference,
           this.options.padding,
           this.options.margin,
+          this.getOccupiedPorts(this.fromNode),
         )
         : this.fromPoint
           ? pointEndpoint(this.fromPoint, inferSideByVector(this.fromPoint, toReference))
@@ -777,6 +859,7 @@ export class Connector extends Group {
           fromReference,
           this.options.padding,
           this.options.margin,
+          this.getOccupiedPorts(this.toNode),
         )
         : this.targetPoint
           ? pointEndpoint(this.targetPoint, inferSideByVector(this.targetPoint, fromReference))
@@ -1056,6 +1139,7 @@ function resolveNodeEndpoint(
   toward: IPointData,
   globalPadding = DEFAULT_PADDING,
   globalMargin = DEFAULT_MARGIN,
+  usedPorts: PortUsage[] = [],
 ): ConnectorPoint {
   if (option?.linkPoint) {
     const side =
@@ -1068,7 +1152,7 @@ function resolveNodeEndpoint(
   const bounds = getNodeBoundsBox(node) ?? { x: 0, y: 0, width: 0, height: 0 };
   const auto = !option?.side || option.side === "auto";
   const resolved = auto
-    ? chooseAutoPort(bounds, toward)
+    ? chooseAutoPort(bounds, toward, usedPorts)
     : { side: option.side as ConnectorSide, percent: clamp(option?.percent ?? 0.5, 0, 1) };
   const side = resolved.side;
   const percent = resolved.percent;
@@ -1098,8 +1182,14 @@ function containsNode(parent: IUI, node: IUI | undefined): boolean {
 }
 
 function routeIntersectsObstacles(points: IPointData[], obstacles: RoutingBounds[]): boolean {
-  return points.some((point, index) => index > 0
-    && obstacles.some((bounds) => intersectsBounds(points[index - 1], point, bounds)));
+  return points.some((point, index) => {
+    if (index === 0) return false;
+    const previous = points[index - 1];
+    // Curved sample segments are not axis-aligned; intersectsBounds only
+    // defines collision for orthogonal segments.
+    if (previous.x !== point.x && previous.y !== point.y) return false;
+    return obstacles.some((bounds) => intersectsBounds(previous, point, bounds));
+  });
 }
 
 function polylineLength(points: IPointData[]): number {
@@ -1264,7 +1354,7 @@ function quadraticBezierPoint(start: IPointData, control: IPointData, end: IPoin
   };
 }
 
-function buildRoute(
+export function buildRoute(
   fromLink: IPointData,
   from: IPointData,
   to: IPointData,
@@ -1288,7 +1378,36 @@ function buildRoute(
     };
   }
 
+  if (routeType === "arc") {
+    const control = arcControlPoint(fromLink, toLink, sideDirection(fromSide));
+    const points = sampleQuadratic(fromLink, control, toLink, 32);
+    return {
+      points,
+      path: `M ${fromLink.x} ${fromLink.y} Q ${control.x} ${control.y} ${toLink.x} ${toLink.y}`,
+    };
+  }
+
+  if (routeType === "elbow") {
+    const fromHorizontal = fromSide === "left" || fromSide === "right";
+    const bend = fromHorizontal ? { x: to.x, y: from.y } : { x: from.x, y: to.y };
+    const points = normalizePolyline([fromLink, from, bend, to, toLink]);
+    return { points, path: buildRoundedPolylinePath(points, cornerRadius) };
+  }
+
   const routePoints = buildOrthogonalPoints(from, to, fromSide, toSide);
+  if (routeType === "smooth") {
+    const points = sampleRoundedPolyline(
+      normalizePolyline([fromLink, ...routePoints, toLink]),
+      Math.max(cornerRadius, 24),
+    );
+    return { points, path: buildRoundedPolylinePath(points, cornerRadius) };
+  }
+
+  if (routeType === "custom") {
+    const points = sampleCatmullRom(normalizePolyline([fromLink, ...routePoints, toLink]), 8);
+    return { points, path: buildRoundedPolylinePath(points, cornerRadius) };
+  }
+
   const points = normalizePolyline([fromLink, ...routePoints, toLink]);
   return { points, path: buildRoundedPolylinePath(points, cornerRadius) };
 }

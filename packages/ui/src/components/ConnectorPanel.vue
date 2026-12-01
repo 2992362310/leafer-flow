@@ -47,6 +47,10 @@ const routeOptions: Array<{ id: ConnectorRouteType; label: string }> = [
   { id: "orthogonal", label: "直角" },
   { id: "bezier", label: "曲线" },
   { id: "straight", label: "直线" },
+  { id: "elbow", label: "肘形" },
+  { id: "arc", label: "圆弧" },
+  { id: "smooth", label: "平滑" },
+  { id: "custom", label: "自定义" },
 ];
 
 function syncRouteType() {
@@ -89,14 +93,18 @@ async function useArrowTool() {
   activateTool(TOOL_NAME.DRAW_ARROW);
 }
 
+const ROUTE_ACTIONS: Record<ConnectorRouteType, string> = {
+  orthogonal: "connectorRouteOrthogonal",
+  bezier: "connectorRouteBezier",
+  straight: "connectorRouteStraight",
+  elbow: "connectorRouteElbow",
+  arc: "connectorRouteArc",
+  smooth: "connectorRouteSmooth",
+  custom: "connectorRouteCustom",
+};
+
 async function setRoute(type: ConnectorRouteType) {
-  if (type === "orthogonal") {
-    await handleAction("connectorRouteOrthogonal");
-  } else if (type === "bezier") {
-    await handleAction("connectorRouteBezier");
-  } else {
-    await handleAction("connectorRouteStraight");
-  }
+  await handleAction(ROUTE_ACTIONS[type]);
   routeType.value = type;
 }
 

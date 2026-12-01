@@ -20,6 +20,8 @@ export interface AgentConfig {
   model: string;
   temperature: number;
   maxHistoryMessages: number;
+  /** Approximate token budget for system prompt + history before auto refinement. */
+  contextTokenBudget: number;
   /** Persist API Key in localStorage across tabs/reloads. */
   rememberApiKey: boolean;
 }
@@ -30,7 +32,8 @@ const DEFAULT_CONFIG: AgentConfig = {
   apiKey: "",
   model: "gpt-4o-mini",
   temperature: 0.7,
-  maxHistoryMessages: 20,
+  maxHistoryMessages: 40,
+  contextTokenBudget: 12000,
   rememberApiKey: true,
 };
 
@@ -71,13 +74,22 @@ function isStoredConfig(value: unknown): value is AgentConfig {
     Number.isInteger(config.maxHistoryMessages) &&
     config.maxHistoryMessages >= 10 &&
     config.maxHistoryMessages <= 50 &&
+    (config.contextTokenBudget === undefined ||
+      (typeof config.contextTokenBudget === "number" &&
+        Number.isFinite(config.contextTokenBudget) &&
+        config.contextTokenBudget >= 4000 &&
+        config.contextTokenBudget <= 60000)) &&
     (config.rememberApiKey === undefined || typeof config.rememberApiKey === "boolean")
   );
 }
 
 function normalizeConfig(config: AgentConfig): AgentConfig {
+  const budget = config.contextTokenBudget;
   return {
     ...config,
+    contextTokenBudget: typeof budget === "number" && Number.isFinite(budget)
+      ? Math.min(60000, Math.max(4000, Math.round(budget)))
+      : DEFAULT_CONFIG.contextTokenBudget,
     rememberApiKey: config.rememberApiKey !== false,
   };
 }

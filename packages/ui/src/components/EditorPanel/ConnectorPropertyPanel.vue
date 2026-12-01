@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import type { ConnectorRouteType, ConnectorSide } from "@leafer-flow/core/core/connector";
+import {
+  CONNECTOR_ARROW_SHAPES,
+  type ConnectorArrowShape,
+  type ConnectorRouteType,
+  type ConnectorSide,
+} from "@leafer-flow/core/core/connector";
 
 defineProps<{
   routeType: ConnectorRouteType;
   arrowMode: "none" | "end" | "both";
+  arrowShape: ConnectorArrowShape;
   lineDashed: boolean;
   lineCornerRadius: number;
   fromSide: ConnectorSide | "auto";
@@ -14,9 +20,20 @@ defineProps<{
   connectorLabelText: string;
 }>();
 
+const ARROW_LABELS: Record<ConnectorArrowShape, string> = {
+  arrow: "箭头",
+  triangle: "实心三角",
+  circle: "圆点",
+  diamond: "菱形",
+  square: "方形",
+  angle: "折角",
+  mark: "标记",
+};
+
 const emit = defineEmits<{
   updateRouteType: [value: ConnectorRouteType];
   updateArrowMode: [value: "none" | "end" | "both"];
+  updateArrowShape: [value: ConnectorArrowShape];
   updateLineDashed: [value: boolean];
   updateLineCornerRadius: [value: number];
   updateConnectorSide: [which: "from" | "to", value: ConnectorSide | "auto"];
@@ -38,6 +55,10 @@ const emit = defineEmits<{
       <option value="orthogonal">折线</option>
       <option value="bezier">贝塞尔</option>
       <option value="straight">直线</option>
+      <option value="elbow">肘形</option>
+      <option value="arc">圆弧</option>
+      <option value="smooth">平滑</option>
+      <option value="custom">自定义曲线</option>
     </select>
   </label>
 
@@ -56,6 +77,21 @@ const emit = defineEmits<{
       <option value="none">无箭头</option>
       <option value="end">终点箭头</option>
       <option value="both">双向箭头</option>
+    </select>
+  </label>
+
+  <label class="form-control w-full">
+    <div class="label p-1"><span class="label-text text-xs">箭头形状</span></div>
+    <select
+      class="select select-bordered select-xs w-full"
+      :value="arrowShape"
+      @change="
+        emit('updateArrowShape', ($event.target as HTMLSelectElement).value as ConnectorArrowShape)
+      "
+    >
+      <option v-for="shape in CONNECTOR_ARROW_SHAPES" :key="shape" :value="shape">
+        {{ ARROW_LABELS[shape] }}
+      </option>
     </select>
   </label>
 

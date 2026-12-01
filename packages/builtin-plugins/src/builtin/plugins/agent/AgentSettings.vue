@@ -195,7 +195,20 @@ async function handleTest() {
       <input v-model.number="localConfig.maxHistoryMessages" type="range" min="10" max="50" step="5"
         class="range range-xs" />
       <div class="label p-1">
-        <span class="label-text-alt text-[10px] opacity-50">超过此数量会提示压缩，建议 15-30</span>
+        <span class="label-text-alt text-[10px] opacity-50">硬性安全上限，超过后自动结构化摘录</span>
+      </div>
+    </label>
+
+    <!-- 上下文 token 预算 -->
+    <label class="form-control w-full">
+      <div class="label p-1">
+        <span class="label-text text-xs">上下文 token 预算</span>
+        <span class="label-text-alt text-xs">{{ localConfig.contextTokenBudget }}</span>
+      </div>
+      <input v-model.number="localConfig.contextTokenBudget" type="range" min="4000" max="60000" step="2000"
+        class="range range-xs" />
+      <div class="label p-1">
+        <span class="label-text-alt text-[10px] opacity-50">超过预算自动精炼旧对话，建议 8000-20000</span>
       </div>
     </label>
 

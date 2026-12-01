@@ -13,6 +13,7 @@ defineProps<{
   <ConnectorPropertyPanel
     :route-type="panelState.routeType.value"
     :arrow-mode="panelState.arrowMode.value"
+    :arrow-shape="panelState.arrowShape.value"
     :line-dashed="panelState.lineDashed.value"
     :line-corner-radius="panelState.lineCornerRadius.value"
     :from-side="panelState.fromSide.value"
@@ -23,6 +24,7 @@ defineProps<{
     :connector-label-text="panelState.connectorLabelText.value"
     @update-route-type="panelState.updateRouteType"
     @update-arrow-mode="panelState.updateArrowMode"
+    @update-arrow-shape="panelState.updateArrowShape"
     @update-line-dashed="panelState.updateLineDashed"
     @update-line-corner-radius="panelState.updateLineCornerRadius"
     @update-connector-side="panelState.updateConnectorSide"

@@ -22,18 +22,17 @@ const PLUGIN_ID = "leafer-flow.templates";
  * Infer connector route type from template graph edges
  */
 function inferRouteTypeFromGraph(graph: FlowGraph): FlowDocumentSettings["connectorRouteType"] {
+  type RouteType = NonNullable<FlowDocumentSettings["connectorRouteType"]>;
   const routeTypes = graph.edges
     .map((edge) => edge.routeType)
-    .filter((type): type is "orthogonal" | "bezier" | "straight" => {
-      return type === "orthogonal" || type === "bezier" || type === "straight";
-    });
+    .filter((type): type is RouteType => Boolean(type));
 
   if (routeTypes.length === 0) return undefined;
 
-  const counts = new Map<"orthogonal" | "bezier" | "straight", number>();
+  const counts = new Map<RouteType, number>();
   routeTypes.forEach((type) => counts.set(type, (counts.get(type) ?? 0) + 1));
 
-  let picked: "orthogonal" | "bezier" | "straight" | undefined;
+  let picked: RouteType | undefined;
   let max = -1;
   counts.forEach((count, type) => {
     if (count > max) {

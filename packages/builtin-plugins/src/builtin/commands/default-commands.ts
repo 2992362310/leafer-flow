@@ -50,6 +50,37 @@ function applyRouteTypeToSelection(editor: Editor, routeType: ConnectorRouteType
   return selectedConnectors.length;
 }
 
+const ROUTE_COMMANDS: Array<{
+  id: string;
+  label: string;
+  type: ConnectorRouteType;
+  name: string;
+}> = [
+  { id: ACTION_NAME.CONNECTOR_ROUTE_ORTHOGONAL, label: "连线样式-直角", type: "orthogonal", name: "直角线" },
+  { id: ACTION_NAME.CONNECTOR_ROUTE_BEZIER, label: "连线样式-曲线", type: "bezier", name: "贝塞尔曲线" },
+  { id: ACTION_NAME.CONNECTOR_ROUTE_STRAIGHT, label: "连线样式-直线", type: "straight", name: "直线" },
+  { id: ACTION_NAME.CONNECTOR_ROUTE_ELBOW, label: "连线样式-肘形", type: "elbow", name: "肘形线" },
+  { id: ACTION_NAME.CONNECTOR_ROUTE_ARC, label: "连线样式-圆弧", type: "arc", name: "圆弧线" },
+  { id: ACTION_NAME.CONNECTOR_ROUTE_SMOOTH, label: "连线样式-平滑", type: "smooth", name: "平滑折线" },
+  { id: ACTION_NAME.CONNECTOR_ROUTE_CUSTOM, label: "连线样式-自定义", type: "custom", name: "自定义曲线" },
+];
+
+const ROUTE_COMMAND_CONTRIBUTIONS: CommandContribution[] = ROUTE_COMMANDS.map((entry) => ({
+  id: entry.id,
+  label: entry.label,
+  pluginId: BUILTIN_PLUGIN_ID,
+  warning: false,
+  run: (editor) => {
+    setConnectorRouteType(entry.type);
+    const affected = applyRouteTypeToSelection(editor, entry.type);
+    const base = `连线样式已切换为${entry.name}`;
+    return {
+      success: true,
+      message: affected > 0 ? `${base}（已应用 ${affected} 条选中连线）` : base,
+    };
+  },
+}));
+
 const CORE_COMMANDS: CommandContribution[] = [
   {
     id: ACTION_NAME.CLEAR_CANVAS,
@@ -214,57 +245,7 @@ const CORE_COMMANDS: CommandContribution[] = [
       return { success: true, message: "已切换图层与状态" };
     },
   },
-  {
-    id: ACTION_NAME.CONNECTOR_ROUTE_ORTHOGONAL,
-    label: "连线样式-直角",
-    pluginId: BUILTIN_PLUGIN_ID,
-    warning: false,
-    run: (editor) => {
-      setConnectorRouteType("orthogonal");
-      const affected = applyRouteTypeToSelection(editor, "orthogonal");
-      return {
-        success: true,
-        message:
-          affected > 0
-            ? `连线样式已切换为直角线（已应用 ${affected} 条选中连线）`
-            : "连线样式已切换为直角线",
-      };
-    },
-  },
-  {
-    id: ACTION_NAME.CONNECTOR_ROUTE_BEZIER,
-    label: "连线样式-曲线",
-    pluginId: BUILTIN_PLUGIN_ID,
-    warning: false,
-    run: (editor) => {
-      setConnectorRouteType("bezier");
-      const affected = applyRouteTypeToSelection(editor, "bezier");
-      return {
-        success: true,
-        message:
-          affected > 0
-            ? `连线样式已切换为曲线（已应用 ${affected} 条选中连线）`
-            : "连线样式已切换为曲线",
-      };
-    },
-  },
-  {
-    id: ACTION_NAME.CONNECTOR_ROUTE_STRAIGHT,
-    label: "连线样式-直线",
-    pluginId: BUILTIN_PLUGIN_ID,
-    warning: false,
-    run: (editor) => {
-      setConnectorRouteType("straight");
-      const affected = applyRouteTypeToSelection(editor, "straight");
-      return {
-        success: true,
-        message:
-          affected > 0
-            ? `连线样式已切换为直线（已应用 ${affected} 条选中连线）`
-            : "连线样式已切换为直线",
-      };
-    },
-  },
+  ...ROUTE_COMMAND_CONTRIBUTIONS,
   {
     id: ACTION_NAME.INSERT_IMAGE,
     label: "插入图片",

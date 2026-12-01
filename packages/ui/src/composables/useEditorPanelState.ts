@@ -1,7 +1,13 @@
 import { ref, watch, type Ref } from "vue";
 import { Text, type IUI } from "leafer";
 import { Connector } from "@leafer-flow/core/core/connector";
-import type { ConnectorRouteType, ConnectorSide, ConnectorState } from "@leafer-flow/core/core/connector";
+import {
+  CONNECTOR_ARROW_SHAPES,
+  type ConnectorArrowShape,
+  type ConnectorRouteType,
+  type ConnectorSide,
+  type ConnectorState,
+} from "@leafer-flow/core/core/connector";
 import type { Editor } from "@leafer-flow/core";
 import { applyStylePreset } from "@leafer-flow/core/core/style-presets";
 import type { StylePresetId } from "@leafer-flow/core/core/style-presets";
@@ -33,6 +39,7 @@ export function useEditorPanelState(options: EditorPanelStateOptions) {
   const lockAspectRatio = ref(false);
   const lineDashed = ref(false);
   const arrowMode = ref<"none" | "end" | "both">("end");
+  const arrowShape = ref<ConnectorArrowShape>("arrow");
   const routeType = ref<ConnectorRouteType>("orthogonal");
   const lineCornerRadius = ref(10);
   const fromSide = ref<ConnectorSide | "auto">("auto");
@@ -116,6 +123,14 @@ export function useEditorPanelState(options: EditorPanelStateOptions) {
       toSide.value = state.opt2?.side || "auto";
       const edge = options.editor.value?.document.snapshot().edges.find((item) => item.id === options.editor.value?.renderer.getId(connector));
       connectorDescription.value = String(edge?.data.customData ?? "");
+      const rawShape = typeof state.endArrow === "string"
+        ? state.endArrow
+        : state.endArrow && typeof state.endArrow === "object" && "type" in state.endArrow
+          ? String(state.endArrow.type)
+          : "arrow";
+      if (CONNECTOR_ARROW_SHAPES.some((candidate) => candidate === rawShape)) {
+        arrowShape.value = rawShape as ConnectorArrowShape;
+      }
       if (state.startArrow && state.endArrow) arrowMode.value = "both";
       else if (state.endArrow) arrowMode.value = "end";
       else arrowMode.value = "none";
@@ -222,8 +237,16 @@ export function useEditorPanelState(options: EditorPanelStateOptions) {
   function updateArrowMode(value: "none" | "end" | "both") {
     arrowMode.value = value;
     updateSelected({
-      start_arrow: value === "both" ? "arrow" : null,
-      end_arrow: value === "end" || value === "both" ? "arrow" : null,
+      start_arrow: value === "both" ? arrowShape.value : null,
+      end_arrow: value === "end" || value === "both" ? arrowShape.value : null,
+    });
+  }
+
+  function updateArrowShape(value: ConnectorArrowShape) {
+    arrowShape.value = value;
+    updateSelected({
+      start_arrow: arrowMode.value === "both" ? value : null,
+      end_arrow: arrowMode.value === "end" || arrowMode.value === "both" ? value : null,
     });
   }
 
@@ -307,6 +330,7 @@ export function useEditorPanelState(options: EditorPanelStateOptions) {
     lockAspectRatio,
     lineDashed,
     arrowMode,
+    arrowShape,
     routeType,
     lineCornerRadius,
     fromSide,
@@ -333,6 +357,7 @@ export function useEditorPanelState(options: EditorPanelStateOptions) {
     updateLockAspectRatio,
     updateLineDashed,
     updateArrowMode,
+    updateArrowShape,
     updateRouteType,
     updateLineCornerRadius,
     updateConnectorSide,

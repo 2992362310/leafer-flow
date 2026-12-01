@@ -7,9 +7,26 @@ export interface RoutingBounds {
   height: number;
 }
 
-const MAX_OBSTACLES = 40;
-const CLEARANCE = 16;
-const TURN_COST = 48;
+export interface RoutingOptions {
+  /** Padding around node obstacles. */
+  clearance?: number;
+  /** Hard cap on node obstacles; distant ones are dropped first. */
+  maxObstacles?: number;
+  /** Guard against an exploding sparse grid (xs * ys). */
+  maxGridNodes?: number;
+  /** Cost added for every direction change. */
+  turnCost?: number;
+  /** Other routes to avoid. Treated as a soft cost so a dense canvas stays solvable. */
+  avoidRoutes?: IPointData[][];
+  /** Cost added when a segment crosses an existing route. */
+  crossingCost?: number;
+}
+
+const DEFAULT_CLEARANCE = 16;
+const DEFAULT_MAX_OBSTACLES = 120;
+const DEFAULT_MAX_GRID_NODES = 20000;
+const DEFAULT_TURN_COST = 48;
+const DEFAULT_CROSSING_COST = 400;
 
 export function intersectsBounds(start: IPointData, end: IPointData, bounds: RoutingBounds): boolean {
   const left = bounds.x;
@@ -25,21 +42,124 @@ export function intersectsBounds(start: IPointData, end: IPointData, bounds: Rou
   return true;
 }
 
-export function routeAroundObstacles(start: IPointData, end: IPointData, obstacles: RoutingBounds[]): IPointData[] | null {
-  if (obstacles.length > MAX_OBSTACLES) return null;
-  const padded = obstacles.map((bounds) => ({
-    x: bounds.x - CLEARANCE,
-    y: bounds.y - CLEARANCE,
-    width: bounds.width + CLEARANCE * 2,
-    height: bounds.height + CLEARANCE * 2,
-  }));
-  const xs = [...new Set([start.x, end.x, ...padded.flatMap((bounds) => [bounds.x, bounds.x + bounds.width])])].sort((a, b) => a - b);
-  const ys = [...new Set([start.y, end.y, ...padded.flatMap((bounds) => [bounds.y, bounds.y + bounds.height])])].sort((a, b) => a - b);
+/** Distance from a point to the bounding box of the start/end span, inflated by margin. */
+function spanDistance(bounds: RoutingBounds, start: IPointData, end: IPointData): number {
+  const left = Math.min(start.x, end.x);
+  const right = Math.max(start.x, end.x);
+  const top = Math.min(start.y, end.y);
+  const bottom = Math.max(start.y, end.y);
+  const dx = Math.max(left - (bounds.x + bounds.width), bounds.x - right, 0);
+  const dy = Math.max(top - (bounds.y + bounds.height), bounds.y - bottom, 0);
+  return Math.hypot(dx, dy);
+}
+
+function axisAlignedSegments(route: IPointData[]): Array<[IPointData, IPointData]> {
+  const segments: Array<[IPointData, IPointData]> = [];
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1];
+    const b = route[i];
+    if (a.x === b.x || a.y === b.y) segments.push([a, b]);
+  }
+  return segments;
+}
+
+function segmentsCross(a: IPointData, b: IPointData, c: IPointData, d: IPointData): boolean {
+  const horizontal = a.y === b.y;
+  if (horizontal === (c.y === d.y)) return false;
+  const hStart = horizontal ? a : c;
+  const hEnd = horizontal ? b : d;
+  const vStart = horizontal ? c : a;
+  const vEnd = horizontal ? d : b;
+  const hx1 = Math.min(hStart.x, hEnd.x);
+  const hx2 = Math.max(hStart.x, hEnd.x);
+  const vy1 = Math.min(vStart.y, vEnd.y);
+  const vy2 = Math.max(vStart.y, vEnd.y);
+  return vStart.x > hx1 && vStart.x < hx2 && hStart.y > vy1 && hStart.y < vy2;
+}
+
+/**
+ * Orthogonal obstacle avoidance on a sparse grid built from obstacle edges.
+ * Returns world-space polyline points including start and end, or null when
+ * no path exists within the configured limits.
+ */
+export function routeAroundObstacles(
+  start: IPointData,
+  end: IPointData,
+  obstacles: RoutingBounds[],
+  options: RoutingOptions = {},
+): IPointData[] | null {
+  const clearance = options.clearance ?? DEFAULT_CLEARANCE;
+  const maxObstacles = options.maxObstacles ?? DEFAULT_MAX_OBSTACLES;
+  const maxGridNodes = options.maxGridNodes ?? DEFAULT_MAX_GRID_NODES;
+  const turnCost = options.turnCost ?? DEFAULT_TURN_COST;
+  const crossingCost = options.crossingCost ?? DEFAULT_CROSSING_COST;
+  const avoidSegments = (options.avoidRoutes ?? []).flatMap(axisAlignedSegments);
+
+  // Only nearby obstacles matter. Keep the closest ones so a crowded canvas
+  // cannot blow up the grid or silently disable routing.
+  const relevant = [...obstacles]
+    .sort((a, b) => spanDistance(a, start, end) - spanDistance(b, start, end))
+    .slice(0, maxObstacles);
+  // An obstacle covering an endpoint makes every outgoing segment illegal.
+  // Drop it so a connector can escape nodes that overlap its endpoints.
+  const padded = relevant
+    .filter((bounds) => {
+      const covers = (point: IPointData) =>
+        point.x > bounds.x - clearance
+        && point.x < bounds.x + bounds.width + clearance
+        && point.y > bounds.y - clearance
+        && point.y < bounds.y + bounds.height + clearance;
+      return !covers(start) && !covers(end);
+    })
+    .map((bounds) => ({
+      x: bounds.x - clearance,
+      y: bounds.y - clearance,
+      width: bounds.width + clearance * 2,
+      height: bounds.height + clearance * 2,
+    }));
+
+  // Include coordinates just outside the endpoints so the route can leave a
+  // tightly packed cluster instead of being trapped on the start/end axis.
+  const escape = clearance * 2;
+  const allX = [start.x, end.x, start.x - escape, start.x + escape, end.x - escape, end.x + escape];
+  const allY = [start.y, end.y, start.y - escape, start.y + escape, end.y - escape, end.y + escape];
+  for (const bounds of padded) {
+    allX.push(bounds.x, bounds.x + bounds.width);
+    allY.push(bounds.y, bounds.y + bounds.height);
+  }
+  const startX = start.x;
+  const startY = start.y;
+  const endX = end.x;
+  const endY = end.y;
+  let xs = [...new Set(allX)].sort((a, b) => a - b);
+  let ys = [...new Set(allY)].sort((a, b) => a - b);
+
+  const step = Math.ceil(Math.sqrt((xs.length * ys.length) / maxGridNodes));
+  if (step > 1) {
+    const keep = (values: number[], anchor: number) => values.filter(
+      (value, index) => index % step === 0 || value === anchor,
+    );
+    xs = keep(xs, startX);
+    ys = keep(ys, startY);
+    if (!xs.includes(endX)) xs.push(endX);
+    if (!ys.includes(endY)) ys.push(endY);
+    xs.sort((a, b) => a - b);
+    ys.sort((a, b) => a - b);
+  }
+
   const width = xs.length;
-  const startNode = ys.indexOf(start.y) * width + xs.indexOf(start.x);
-  const endNode = ys.indexOf(end.y) * width + xs.indexOf(end.x);
-  const distances = new Float64Array(width * ys.length * 3).fill(Infinity);
-  const previous = new Int32Array(distances.length).fill(-1);
+  const height = ys.length;
+  const startColumn = xs.indexOf(startX);
+  const startRow = ys.indexOf(startY);
+  const endColumn = xs.indexOf(endX);
+  const endRow = ys.indexOf(endY);
+  if (startColumn < 0 || startRow < 0 || endColumn < 0 || endRow < 0) return null;
+
+  const startNode = startRow * width + startColumn;
+  const endNode = endRow * width + endColumn;
+  const stateCount = width * height * 3;
+  const distances = new Float64Array(stateCount).fill(Infinity);
+  const previous = new Int32Array(stateCount).fill(-1);
   const queue: Array<{ state: number; score: number }> = [];
   const push = (state: number, score: number) => {
     queue.push({ state, score });
@@ -68,6 +188,7 @@ export function routeAroundObstacles(start: IPointData, end: IPointData, obstacl
     }
     return first;
   };
+
   const initial = startNode * 3;
   distances[initial] = 0;
   push(initial, 0);
@@ -81,13 +202,16 @@ export function routeAroundObstacles(start: IPointData, end: IPointData, obstacl
     const row = Math.floor(node / width);
     const point = { x: xs[column], y: ys[row] };
     for (const [nextColumn, nextRow, axis] of [[column - 1, row, 1], [column + 1, row, 1], [column, row - 1, 2], [column, row + 1, 2]]) {
-      if (nextColumn < 0 || nextColumn >= width || nextRow < 0 || nextRow >= ys.length) continue;
+      if (nextColumn < 0 || nextColumn >= width || nextRow < 0 || nextRow >= height) continue;
       const next = { x: xs[nextColumn], y: ys[nextRow] };
       if (padded.some((bounds) => intersectsBounds(point, next, bounds))) continue;
+      const crossing = avoidSegments.some(([a, b]) => segmentsCross(point, next, a, b)) ? crossingCost : 0;
       const nextState = (nextRow * width + nextColumn) * 3 + axis;
       const previousAxis = current.state % 3;
-      const score = current.score + Math.abs(point.x - next.x) + Math.abs(point.y - next.y)
-        + (previousAxis && previousAxis !== axis ? TURN_COST : 0);
+      const score = current.score
+        + Math.abs(point.x - next.x) + Math.abs(point.y - next.y)
+        + (previousAxis && previousAxis !== axis ? turnCost : 0)
+        + crossing;
       if (score >= distances[nextState]) continue;
       distances[nextState] = score;
       previous[nextState] = current.state;

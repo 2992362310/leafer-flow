@@ -31,7 +31,7 @@ export interface DocumentAsset {
 }
 
 export type FlowDocumentSettings = {
-  connectorRouteType?: "orthogonal" | "bezier" | "straight";
+  connectorRouteType?: "orthogonal" | "bezier" | "straight" | "elbow" | "arc" | "smooth" | "custom";
   connectorFlowAnimation?: {
     enabled?: boolean;
     speed?: number;

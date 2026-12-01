@@ -956,7 +956,10 @@ test('connector orthogonal routing avoids multiple obstacles and handles blocked
     assert.ok(points[index - 1].x === points[index].x || points[index - 1].y === points[index].y);
     assert.ok(obstacles.every(bounds => !intersectsBounds(points[index - 1], points[index], bounds)));
   }
-  assert.equal(routeAroundObstacles({ x: 80, y: 0 }, { x: 260, y: 0 }, obstacles), null);
+  assert.ok(
+    routeAroundObstacles({ x: 80, y: 0 }, { x: 260, y: 0 }, obstacles),
+    ' an endpoint overlapping an obstacle can still escape',
+  );
 });
 
 test('new node connectors use dynamic side ports by default', () => {
@@ -973,18 +976,18 @@ test('new node connectors use dynamic side ports by default', () => {
   assert.equal(targetOption.percent, 0.5);
 });
 
-test('auto connector ports update side and keep centered percent', () => {
+test('auto connector ports follow the target position along the chosen side', () => {
   const { chooseAutoPort } = loadModule('packages/core/src/core/connector-ports.ts');
   const from = { x: 0, y: 0, width: 100, height: 80 };
   const right = chooseAutoPort(from, { x: 220, y: 20 });
   assert.equal(right.side, 'right');
-  assert.equal(right.percent, 0.5);
+  assert.equal(right.percent, 0.25);
   const below = chooseAutoPort(from, { x: 20, y: 200 });
   assert.equal(below.side, 'bottom');
-  assert.equal(below.percent, 0.5);
+  assert.equal(below.percent, 0.25);
   const left = chooseAutoPort(from, { x: -80, y: 60 });
   assert.equal(left.side, 'left');
-  assert.equal(left.percent, 0.5);
+  assert.equal(left.percent, 0.75);
 });
 
 test('node projection preserves unknown node data and logical children through placeholder interactions', () => {
@@ -1431,10 +1434,12 @@ test('agent trims complete turns, repairs pending calls and compresses a valid t
     { role: 'assistant', content: '', tool_calls: [call] },
   ]);
   const history = service.getHistory();
-  assert.equal(history[0].content, 'new');
+  assert.match(history[0].content, /\[上下文精炼\][\s\S]*目标：old/);
+  assert.equal(history[1].content, 'new');
   assert.equal(history.at(-1).role, 'tool');
   history[0].content = 'changed';
-  assert.equal(service.getHistory()[0].content, 'new');
+  assert.match(service.getHistory()[0].content, /\[上下文精炼\]/);
+  assert.equal(service.getHistory()[1].content, 'new');
   service.restoreHistory([
     { role: 'user', content: 'old' }, { role: 'assistant', content: 'old done' },
     { role: 'user', content: 'new' }, { role: 'assistant', content: 'new done' },
@@ -1542,7 +1547,7 @@ test('agent panel checkpoints an in-flight turn and restores it after interrupti
   const { useAgentChat } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/useAgentChat.ts', {
     vue: { ...uiVue, onUnmounted() { } },
     './agent-config': { loadAgentConfig: () => config, isConfigValid: () => true },
-    './agent-service': { AgentService: class { constructor() { return service; } }, parseToolResult: content => service.parseToolResult(content) },
+    './agent-service': { AgentService: function AgentService() { return service; }, parseToolResult: content => service.parseToolResult(content) },
     './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
   }, {
     localStorage: {
@@ -1601,7 +1606,7 @@ test('agent panel validates answers, settles once and clears pending questions o
     const { useAgentChat } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/useAgentChat.ts', {
       vue: { ...uiVue, onUnmounted() { } },
       './agent-config': { loadAgentConfig: () => ({ maxHistoryMessages: 20 }), isConfigValid: () => true },
-      './agent-service': { AgentService: class { constructor() { return service; } }, parseToolResult: content => service.parseToolResult(content) },
+      './agent-service': { AgentService: function AgentService() { return service; }, parseToolResult: content => service.parseToolResult(content) },
       './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
     }, { localStorage: { getItem: () => null, setItem(_key, value) { writes++; saved = JSON.parse(value); } } });
     const panel = useAgentChat({});
@@ -2055,6 +2060,10 @@ test('agent configuration accepts only the current complete format and bounded s
   assert.equal(JSON.parse(stored).apiKey, '');
   assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'javascript:example' }), false);
   assert.throws(() => configModule.saveAgentConfig({ ...config, maxHistoryMessages: -1 }));
+  stored = JSON.stringify({ ...config, contextTokenBudget: undefined });
+  assert.equal(configModule.loadAgentConfig().contextTokenBudget, 12000);
+  stored = JSON.stringify({ ...config, contextTokenBudget: 99999 });
+  assert.equal(configModule.loadAgentConfig().contextTokenBudget, 12000);
   stored = JSON.stringify({ apiKey: 'old-format' });
   sessionKey = undefined;
   assert.equal(configModule.loadAgentConfig().apiKey, '');
@@ -2535,4 +2544,430 @@ test('page initialization waits for restore and releases the active editor on un
   assert.equal(tree.count(), 0);
   assert.equal(disposed, 1);
   assert.equal(editor.value, undefined);
+});
+
+test('collapsible toolbar keeps toggling after drags and small click jitter', () => {
+  const listeners = new Map();
+  const document = {
+    addEventListener(type, handler) { listeners.set(type, handler); },
+    removeEventListener(type) { listeners.delete(type); },
+  };
+  const window = {
+    innerWidth: 1200,
+    innerHeight: 800,
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() { },
+  };
+  const { useDraggable, useCollapsible } = loadModule('packages/ui/src/composables/useDraggable.ts', {
+    vue: { ...uiVue, onUnmounted() { } },
+  }, { window, document });
+  const { hasMoved, startDrag, consumeDrag } = useDraggable({ onDragEnd() { } });
+  const { isCollapsed, toggleCollapse } = useCollapsible(false);
+  const clickCollapsed = () => { if (!consumeDrag()) toggleCollapse(); };
+  const press = (x, y) => startDrag({ clientX: x, clientY: y, preventDefault() { } });
+  const move = (x, y) => listeners.get('mousemove')({ clientX: x, clientY: y });
+  const release = () => listeners.get('mouseup')();
+
+  toggleCollapse();
+  assert.equal(isCollapsed.value, true);
+
+  press(100, 100);
+  move(102, 101);
+  release();
+  assert.equal(hasMoved.value, false, '点击抖动不应触发拖拽');
+  clickCollapsed();
+  assert.equal(isCollapsed.value, false, '普通点击应展开');
+
+  toggleCollapse();
+  press(100, 100);
+  move(160, 140);
+  release();
+  assert.equal(hasMoved.value, true);
+  clickCollapsed();
+  assert.equal(isCollapsed.value, true, '拖拽松手不应展开');
+  clickCollapsed();
+  assert.equal(isCollapsed.value, false, '拖拽后的下一次点击仍应展开');
+});
+
+test('orthogonal routing avoids obstacles and scales past the old obstacle cap', () => {
+  const { routeAroundObstacles, intersectsBounds } = loadModule('packages/core/src/core/connector-routing.ts');
+  const start = { x: 0, y: 0 };
+  const end = { x: 400, y: 0 };
+  const obstacles = [{ x: 180, y: -40, width: 40, height: 80 }];
+  const route = routeAroundObstacles(start, end, obstacles);
+  assert.ok(route, ' finds a route around a blocking node');
+  assert.ok(route[0].x === start.x && route[0].y === start.y);
+  assert.ok(route.at(-1).x === end.x && route.at(-1).y === end.y);
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1];
+    const b = route[i];
+    assert.ok(a.x === b.x || a.y === b.y, ' every segment stays orthogonal');
+    assert.ok(!obstacles.some((bounds) => intersectsBounds(a, b, bounds)), ' no segment crosses an obstacle');
+  }
+  const many = Array.from({ length: 60 }, (_, i) => ({ x: 100 + i * 4, y: -20, width: 2, height: 40 }));
+  assert.ok(routeAroundObstacles(start, end, many), ' still routes with 60 obstacles');
+});
+
+test('routing escapes a tight cluster and avoids existing routes when possible', () => {
+  const { routeAroundObstacles, intersectsBounds } = loadModule('packages/core/src/core/connector-routing.ts');
+  const start = { x: 0, y: 0 };
+  const end = { x: 200, y: 0 };
+  const obstacles = [
+    { x: -20, y: -20, width: 40, height: 40 },
+    { x: 180, y: -20, width: 40, height: 40 },
+    { x: 80, y: -20, width: 40, height: 40 },
+  ];
+  const route = routeAroundObstacles(start, end, obstacles);
+  assert.ok(route, ' escapes obstacles overlapping the endpoints');
+  assert.ok(route.some((point) => point.y < -30 || point.y > 30), ' leaves the endpoint axis');
+
+  const plain = [{ x: 100, y: -8 }, { x: 100, y: 8 }];
+  const blocked = routeAroundObstacles(start, end, [], { avoidRoutes: [plain] });
+  assert.ok(blocked, ' line avoidance stays solvable');
+  const crossing = blocked.some((point, index) => index > 0
+    && intersectsBounds(blocked[index - 1], point, { x: 99, y: -10, width: 2, height: 20 }));
+  assert.equal(crossing, false, ' prefers a route that does not cross an existing connector');
+});
+
+test('auto port anchoring follows the target and backs off from occupied anchors', () => {
+  const { chooseAutoPort } = loadModule('packages/core/src/core/connector-ports.ts');
+  const bounds = { x: 0, y: 0, width: 100, height: 100 };
+  const first = chooseAutoPort(bounds, { x: 200, y: 90 });
+  assert.equal(first.side, 'right');
+  assert.ok(first.percent > 0.6, ' anchor follows the target position');
+  const second = chooseAutoPort(bounds, { x: 200, y: 90 }, [first]);
+  assert.ok(Math.abs(second.percent - first.percent) >= 0.1, ' second connector gets a distinct anchor');
+  const third = chooseAutoPort(bounds, { x: 200, y: 90 }, [first, second]);
+  assert.ok(Math.abs(third.percent - first.percent) >= 0.1);
+  assert.ok(Math.abs(third.percent - second.percent) >= 0.1);
+});
+
+test('connector path samplers generate dense arcs and splines', () => {
+  const paths = loadModule('packages/core/src/core/connector-paths.ts');
+  const quadratic = paths.sampleQuadratic({ x: 0, y: 0 }, { x: 50, y: 100 }, { x: 100, y: 0 }, 8);
+  assert.equal(quadratic.length, 9);
+  assert.ok(quadratic[0].x === 0 && quadratic[0].y === 0);
+  assert.ok(quadratic.at(-1).x === 100 && quadratic.at(-1).y === 0);
+
+  const spline = paths.sampleCatmullRom([{ x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 0 }], 4);
+  assert.equal(spline.length, 9);
+  assert.ok(spline[0].x === 0 && spline[0].y === 0);
+  assert.ok(spline.at(-1).x === 100 && spline.at(-1).y === 0);
+
+  const control = paths.arcControlPoint({ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: -1 });
+  assert.ok(control.y < 0, ' arc bulges toward the outgoing port');
+});
+
+test('agent keeps a reusable context digest when old turns are trimmed', async () => {
+  const service = createAgentService();
+  const turns = [];
+  for (let i = 0; i < 6; i++) {
+    turns.push({ role: 'user', content: `第${i}轮需求` }, { role: 'assistant', content: `第${i}轮完成` });
+  }
+  service.restoreHistory(turns);
+  const history = service.getHistory();
+  assert.ok(history.length <= 6);
+  const digest = history.find(message => message.role === 'system' && message.content.startsWith('[上下文精炼]'));
+  assert.ok(digest, ' trimming must keep a summary instead of deleting context');
+  assert.match(digest.content, /第0轮需求/);
+  assert.match(digest.content, /第1轮完成/);
+
+  service.restoreHistory(history);
+  const restored = service.getHistory();
+  assert.equal(restored.filter(message => message.role === 'system' && message.content.startsWith('[上下文精炼]')).length, 1);
+  assert.match(restored[0].content, /第0轮需求/);
+
+  service.requestChat = async (_config, messages) => {
+    assert.ok(messages.some(message => message.content.includes('第0轮需求')));
+    return { content: '继续完成', toolCalls: [] };
+  };
+  await service.processMessage('继续');
+  assert.match(service.getHistory()[0].content, /第0轮需求/);
+});
+
+test('agent panel salvages damaged history, backs it up and migrates legacy sessions per document', () => {
+  const cases = [
+    {
+      name: 'partial',
+      raw: JSON.stringify([
+        { role: 'user', content: '可用问题' },
+        { role: 'assistant', content: '可用回答' },
+        { role: 'unknown', content: '损坏' },
+      ]),
+      count: 2,
+      warning: /已恢复前 2 条/,
+    },
+    { name: 'total', raw: '{broken', count: 0, warning: null },
+  ];
+  for (const item of cases) {
+    const service = createAgentService();
+    const storage = new Map([['leafer-flow.plugin.agent.history.doc-1', item.raw]]);
+    const { useAgentChat } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/useAgentChat.ts', {
+      vue: { ...uiVue, onUnmounted() { } },
+      './agent-config': { loadAgentConfig: () => ({ maxHistoryMessages: 20 }), isConfigValid: () => true },
+      './agent-service': { AgentService: function AgentService() { return service; }, parseToolResult: content => service.parseToolResult(content) },
+      './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+    }, {
+      localStorage: {
+        getItem: key => storage.get(key) ?? null,
+        setItem(key, value) { storage.set(key, value); },
+        removeItem(key) { storage.delete(key); },
+      },
+    });
+    const panel = useAgentChat({ document: { snapshot: () => ({ id: 'doc-1' }) } });
+    assert.equal(panel.historyCount.value, item.count, `${item.name}: salvaged count`);
+    assert.equal(panel.hasRestoredHistory.value, item.count > 0);
+    assert.ok(storage.has('leafer-flow.plugin.agent.history.doc-1.backup'), `${item.name}: original backed up`);
+    if (item.warning) assert.match(panel.restoreWarning.value, item.warning);
+    else assert.match(panel.error.value, /历史读取失败/);
+  }
+
+  const service = createAgentService();
+  const storage = new Map([['leafer-flow.plugin.agent.history', JSON.stringify([
+    { role: 'user', content: '旧会话' },
+  ])]]);
+  const { useAgentChat } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/useAgentChat.ts', {
+    vue: { ...uiVue, onUnmounted() { } },
+    './agent-config': { loadAgentConfig: () => ({ maxHistoryMessages: 20 }), isConfigValid: () => true },
+    './agent-service': { AgentService: function AgentService() { return service; }, parseToolResult: content => service.parseToolResult(content) },
+    './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+  }, {
+    localStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem(key, value) { storage.set(key, value); },
+      removeItem(key) { storage.delete(key); },
+    },
+  });
+  const panel = useAgentChat({ document: { snapshot: () => ({ id: 'doc-2' }) } });
+  assert.equal(panel.historyCount.value, 1);
+  assert.ok(storage.has('leafer-flow.plugin.agent.history.doc-2'));
+  assert.equal(storage.has('leafer-flow.plugin.agent.history'), false);
+});
+
+test('agent panel flushes its last checkpoint when the panel unmounts mid-turn', async () => {
+  const service = createAgentService();
+  const storage = new Map();
+  let unmount;
+  const { useAgentChat } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/useAgentChat.ts', {
+    vue: { ...uiVue, onUnmounted(fn) { unmount = fn; } },
+    './agent-config': { loadAgentConfig: () => ({ maxHistoryMessages: 20 }), isConfigValid: () => true },
+    './agent-service': { AgentService: function AgentService() { return service; }, parseToolResult: content => service.parseToolResult(content) },
+    './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+  }, {
+    localStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem(key, value) { storage.set(key, value); },
+      removeItem(key) { storage.delete(key); },
+    },
+  });
+  useAgentChat({});
+  service.restoreHistory([{ role: 'user', content: '卸载前最后一句' }]);
+  unmount();
+  assert.deepEqual(JSON.parse(storage.get('leafer-flow.plugin.agent.history')), [
+    { role: 'user', content: '卸载前最后一句' },
+  ]);
+});
+
+test('agent token estimator and local refinement keep decisions and unfinished work', () => {
+  const module = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
+    './agent-config': { isConfigValid: () => true },
+    './agent-tools': { getAgentTools: () => [], validateToolArguments() { } },
+    './agent-client': { requestChat: async () => ({ content: '', toolCalls: [] }) },
+    './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+  });
+  assert.ok(module.estimateTokens('中文') > module.estimateTokens('a'));
+  assert.equal(module.getContextTokenBudget({}), 12000);
+  assert.equal(module.getContextTokenBudget({ contextTokenBudget: 8000 }), 8000);
+  assert.equal(module.getContextTokenBudget({ contextTokenBudget: 10 }), 12000);
+
+  const digest = module.buildLocalStructuredDigest([
+    { role: 'user', content: '画一个审批流程' },
+    { role: 'assistant', content: '已确认走右侧分支' },
+    { role: 'assistant', content: '连接尚未完成，需要继续核对' },
+    { role: 'tool', tool_call_id: 'a', content: JSON.stringify({ name: 'create_shape', arguments: {}, success: true, result: '节点 node-1 已创建' }) },
+    { role: 'tool', tool_call_id: 'b', content: JSON.stringify({ name: 'connect_elements', arguments: {}, success: false, result: '目标不存在' }) },
+  ]);
+  assert.match(digest, /目标：[\s\S]*画一个审批流程/);
+  assert.match(digest, /已确认：[\s\S]*右侧分支/);
+  assert.match(digest, /待完成：[\s\S]*连接尚未完成/);
+  assert.match(digest, /画布对象：[\s\S]*node-1/);
+  assert.match(digest, /失败\/取消：[\s\S]*目标不存在/);
+});
+
+test('agent manual refinement replaces older turns with a structured summary', async () => {
+  const service = createAgentService();
+  service.restoreHistory([
+    { role: 'user', content: '画一个审批流程' },
+    { role: 'assistant', content: '已确认走右侧分支' },
+    { role: 'user', content: '继续创建节点' },
+    { role: 'assistant', content: '节点 node-1 已创建' },
+    { role: 'user', content: '还有吗' },
+    { role: 'assistant', content: '最近回答' },
+  ]);
+  let refinementRequest;
+  service.requestChat = async (_config, messages) => {
+    refinementRequest = messages;
+    return {
+      content: JSON.stringify({
+        goals: ['画审批流程'],
+        decisions: ['走右侧分支'],
+        entities: ['node-1'],
+        pending: ['继续连接节点'],
+        failures: [],
+        notes: [],
+      }),
+      toolCalls: [],
+    };
+  };
+  const result = await service.refineContext();
+  assert.equal(result.success, true);
+  assert.equal(refinementRequest.length, 2);
+  assert.equal(refinementRequest[0].role, 'system');
+  assert.match(refinementRequest[1].content, /画一个审批流程/);
+
+  const history = service.getHistory();
+  assert.ok(history[0].content.startsWith('[上下文精炼]'));
+  assert.match(history[0].content, /目标：画审批流程/);
+  assert.match(history[0].content, /待完成：继续连接节点/);
+  assert.equal(history.at(-1).content, '最近回答');
+  assert.ok(history.length < 6, ' refinement reduces message count');
+});
+
+test('agent auto-refines over token budget and falls back locally when the model fails', async () => {
+  const service = createAgentService();
+  service.updateConfig({ maxHistoryMessages: 50, contextTokenBudget: 4000 });
+  const longTurn = '详细历史需求'.repeat(700);
+  service.restoreHistory([{ role: 'user', content: longTurn }]);
+  let calls = 0;
+  const prompts = [];
+  service.requestChat = async (_config, messages) => {
+    calls++;
+    prompts.push(messages);
+    if (calls === 1) {
+      assert.match(messages[1].content, /详细历史需求/);
+      throw new Error('模型暂不可用');
+    }
+    assert.ok(messages.some(message => message.content.includes('[上下文精炼]')));
+    return { content: '继续完成', toolCalls: [] };
+  };
+  await service.processMessage('继续');
+  assert.equal(calls, 2);
+  assert.ok(prompts.every(messages => !messages[0].content.includes('核对上下文精炼')), '自动精炼不做语义自校验');
+  const history = service.getHistory();
+  assert.ok(history[0].content.startsWith('[上下文精炼]'));
+  assert.match(history[0].content, /目标：[\s\S]*详细历史需求/);
+  assert.equal(history.at(-1).content.includes('继续完成'), true);
+});
+
+test('agent refinement verifies document IDs and reports what survived', async () => {
+  const service = createAgentService();
+  const id = '11111111-1111-4111-8111-111111111111';
+  service.restoreHistory([
+    { role: 'user', content: '创建节点' },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'a', type: 'function', function: { name: 'create_shape', arguments: JSON.stringify({ ids: [id] }) } }] },
+    { role: 'tool', tool_call_id: 'a', content: JSON.stringify({ name: 'create_shape', arguments: {}, success: true, result: `节点 ${id} 已创建` }) },
+    { role: 'assistant', content: '已创建' },
+    { role: 'user', content: '继续' },
+    { role: 'assistant', content: '最近回答' },
+  ]);
+  service.requestChat = async () => ({
+    content: JSON.stringify({
+      goals: ['创建节点'], decisions: [], entities: [], pending: ['继续核对'], failures: [], notes: [],
+    }),
+    toolCalls: [],
+  });
+  const result = await service.refineContext();
+  assert.ok(result.report);
+  assert.deepEqual([...result.report.documentIds], [id]);
+  assert.deepEqual([...result.report.missingIds], [id]);
+  assert.equal(result.report.verified, false);
+  assert.equal(result.report.pendingCount, 1);
+  assert.equal(result.report.usedFallback, false);
+  assert.match(result.summary, new RegExp(`补充ID：${id}`));
+  assert.deepEqual([...service.getLastRefinement().missingIds], [id]);
+});
+
+test('agent parses semantic verification conservatively', () => {
+  const { parseVerification } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
+    './agent-config': { isConfigValid: () => true },
+    './agent-tools': { getAgentTools: () => [], validateToolArguments() { } },
+    './agent-client': { requestChat: async () => ({ content: '', toolCalls: [] }) },
+    './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+  }, { AbortController, AbortSignal, structuredClone });
+  assert.equal(parseVerification('```json\n{"accurate": true, "issues": []}\n```').status, 'passed');
+  const issues = parseVerification('{"accurate": false, "issues": ["原文取消创建，摘要写成已完成"]}');
+  assert.equal(issues.status, 'issues');
+  assert.deepEqual([...issues.issues], ['原文取消创建，摘要写成已完成']);
+  assert.equal(parseVerification('{"accurate": false}').status, 'issues');
+  assert.equal(parseVerification('模型觉得不太对').status, 'unavailable');
+  assert.equal(parseVerification('{"accurate": true, "issues": ["矛盾"]}').status, 'issues');
+});
+
+test('agent manual refinement self-checks semantics and surfaces concrete discrepancies', async () => {
+  const service = createAgentService();
+  service.restoreHistory([
+    { role: 'user', content: '画一个审批流程，先不要创建节点' },
+    { role: 'assistant', content: '已确认走右侧分支' },
+    { role: 'user', content: '继续' },
+    { role: 'assistant', content: '最近回答' },
+  ]);
+  const prompts = [];
+  let call = 0;
+  service.requestChat = async (_config, messages) => {
+    prompts.push(messages);
+    call++;
+    if (call === 1) {
+      return {
+        content: JSON.stringify({
+          goals: ['画审批流程'], decisions: ['走右侧分支'], entities: ['node-1'],
+          pending: [], failures: [], notes: [],
+        }),
+        toolCalls: [],
+      };
+    }
+    assert.match(messages[0].content, /核对上下文精炼/);
+    assert.match(messages[1].content, /"refined"/);
+    assert.match(messages[1].content, /node-1/);
+    return {
+      content: JSON.stringify({ accurate: false, issues: ['原文说先不要创建节点，摘要写成了已创建 node-1'] }),
+      toolCalls: [],
+    };
+  };
+  const result = await service.refineContext();
+  assert.equal(call, 2);
+  assert.equal(result.success, true);
+  assert.equal(result.report.verification.status, 'issues');
+  assert.deepEqual([...result.report.verification.issues], ['原文说先不要创建节点，摘要写成了已创建 node-1']);
+  assert.deepEqual([...service.getLastRefinement().verification.issues], ['原文说先不要创建节点，摘要写成了已创建 node-1']);
+  assert.ok(result.summary.startsWith('[上下文精炼]'));
+});
+
+test('agent refinement keeps context when the semantic self-check fails', async () => {
+  const service = createAgentService();
+  service.restoreHistory([
+    { role: 'user', content: '画一个审批流程' },
+    { role: 'assistant', content: '已确认走右侧分支' },
+    { role: 'user', content: '继续' },
+    { role: 'assistant', content: '最近回答' },
+  ]);
+  let call = 0;
+  service.requestChat = async () => {
+    call++;
+    if (call === 1) {
+      return {
+        content: JSON.stringify({
+          goals: ['画审批流程'], decisions: [], entities: [], pending: [], failures: [], notes: [],
+        }),
+        toolCalls: [],
+      };
+    }
+    throw new Error('校验模型暂不可用');
+  };
+  const result = await service.refineContext();
+  assert.equal(call, 2);
+  assert.equal(result.success, true);
+  assert.equal(result.report.verification.status, 'unavailable');
+  assert.deepEqual([...result.report.verification.issues], []);
+  assert.ok(service.getHistory()[0].content.startsWith('[上下文精炼]'));
+  assert.match(service.getHistory()[0].content, /目标：画审批流程/);
 });

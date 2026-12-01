@@ -12,16 +12,40 @@ export type PortPoint = {
   y: number;
 };
 
-/**
- * Pick the side facing `toward`.
- * Keep percent centered so orthogonal routes stay clean (edge percents cause corner hits and mid-segment jogs).
- */
-export function chooseAutoPort(bounds: PortBounds, toward: PortPoint): {
+export type PortUsage = {
   side: ConnectorSide;
   percent: number;
-} {
+};
+
+/**
+ * Pick the side facing `toward` and an anchor position along that side.
+ * The percent follows the target position but stays away from corners, and
+ * backs off from anchors already used by other connectors on the same node.
+ */
+export function chooseAutoPort(
+  bounds: PortBounds,
+  toward: PortPoint,
+  usedPorts: PortUsage[] = [],
+): { side: ConnectorSide; percent: number } {
   const side = inferSideFromBounds(bounds, toward);
-  return { side, percent: 0.5 };
+  const preferred = clamp(projectPercentOntoSide(bounds, side, toward), 0.25, 0.75);
+  const occupied = usedPorts.filter((port) => port.side === side);
+  if (!occupied.length) return { side, percent: preferred };
+
+  const candidates = [
+    preferred,
+    preferred + 0.16,
+    preferred - 0.16,
+    preferred + 0.32,
+    preferred - 0.32,
+  ];
+  for (const candidate of candidates) {
+    const percent = clamp(candidate, 0.16, 0.84);
+    if (!occupied.some((port) => Math.abs(port.percent - percent) < 0.1)) {
+      return { side, percent };
+    }
+  }
+  return { side, percent: preferred };
 }
 
 export function inferSideFromBounds(bounds: PortBounds, toward: PortPoint): ConnectorSide {

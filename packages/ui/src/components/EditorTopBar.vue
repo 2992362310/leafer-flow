@@ -16,7 +16,7 @@ const props = defineProps<{
 const { handleTool } = useInjectedPageCommands();
 const registryRevision = ref(0);
 
-const { position, hasMoved, startDrag } = useDraggable({
+const { position, startDrag, consumeDrag } = useDraggable({
   initialX: Math.max(16, Math.round(window.innerWidth / 2 - 220)),
   initialY: 48,
   onDragEnd: savePosition,
@@ -44,8 +44,14 @@ function persistCollapsed() {
 }
 
 function onToggleCollapse() {
-  toggleCollapse(hasMoved.value);
+  toggleCollapse();
   persistCollapsed();
+}
+
+/** 折叠态胶囊自身可拖拽：拖拽松手后的 click 不应展开，且标记必须消费掉 */
+function onCollapsedClick() {
+  if (consumeDrag()) return;
+  onToggleCollapse();
 }
 
 onMounted(() => {
@@ -88,7 +94,7 @@ const selectedToolModel = defineModel<string>("selectedTool");
     :style="{ left: `${position.x}px`, top: `${position.y}px` }"
     title="展开工具栏"
     @mousedown="startDrag"
-    @click="onToggleCollapse"
+    @click="onCollapsedClick"
   >
     <Icon name="select" class="h-4 w-4" />
     工具栏

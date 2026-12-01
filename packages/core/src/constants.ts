@@ -125,6 +125,10 @@ export const ACTION_NAME = {
   CONNECTOR_ROUTE_ORTHOGONAL: "connectorRouteOrthogonal",
   CONNECTOR_ROUTE_BEZIER: "connectorRouteBezier",
   CONNECTOR_ROUTE_STRAIGHT: "connectorRouteStraight",
+  CONNECTOR_ROUTE_ELBOW: "connectorRouteElbow",
+  CONNECTOR_ROUTE_ARC: "connectorRouteArc",
+  CONNECTOR_ROUTE_SMOOTH: "connectorRouteSmooth",
+  CONNECTOR_ROUTE_CUSTOM: "connectorRouteCustom",
 } as const;
 
 export type ActionName = (typeof ACTION_NAME)[keyof typeof ACTION_NAME];

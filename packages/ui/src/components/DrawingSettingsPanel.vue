@@ -57,6 +57,10 @@ const routeOptions: { value: ConnectorRouteType; label: string }[] = [
   { value: "orthogonal", label: "直角线" },
   { value: "bezier", label: "曲线" },
   { value: "straight", label: "直线" },
+  { value: "elbow", label: "肘形线" },
+  { value: "arc", label: "圆弧线" },
+  { value: "smooth", label: "平滑线" },
+  { value: "custom", label: "自定义" },
 ];
 
 function updateRouteType(value: ConnectorRouteType) {
@@ -99,8 +103,8 @@ function updateSnap(value: boolean) {
     <div class="p-3 space-y-4">
       <div>
         <div class="text-xs font-medium mb-2">连线样式</div>
-        <div class="join w-full">
-          <button v-for="option in routeOptions" :key="option.value" class="btn btn-xs join-item flex-1"
+        <div class="grid grid-cols-2 gap-1">
+          <button v-for="option in routeOptions" :key="option.value" class="btn btn-xs"
             :class="{ 'btn-primary': routeType === option.value }" @click="updateRouteType(option.value)">
             {{ option.label }}
           </button>
@@ -136,8 +140,8 @@ function updateSnap(value: boolean) {
     <div class="p-3 space-y-4">
       <div>
         <div class="text-xs font-medium mb-2">连线样式</div>
-        <div class="join w-full">
-          <button v-for="option in routeOptions" :key="option.value" class="btn btn-xs join-item flex-1"
+        <div class="grid grid-cols-2 gap-1">
+          <button v-for="option in routeOptions" :key="option.value" class="btn btn-xs"
             :class="{ 'btn-primary': routeType === option.value }" @click="updateRouteType(option.value)">
             {{ option.label }}
           </button>

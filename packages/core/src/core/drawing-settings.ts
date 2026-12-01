@@ -1,4 +1,6 @@
-export type ConnectorRouteType = "orthogonal" | "bezier" | "straight";
+import type { ConnectorRouteType } from "./connector";
+
+export type { ConnectorRouteType };
 
 let connectorRouteType: ConnectorRouteType = "orthogonal";
 let freehandSmoothness = 1;

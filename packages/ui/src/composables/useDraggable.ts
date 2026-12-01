@@ -11,6 +11,9 @@ export interface DraggableOptions {
   onDragEnd?: (position: { x: number; y: number }) => void;
 }
 
+/** 小于这个位移视为点击抖动，不进入拖拽，避免误吞折叠按钮的点击 */
+const DRAG_THRESHOLD_PX = 4;
+
 /**
  * 可组合函数：为浮动面板提供拖拽功能
  */
@@ -28,6 +31,7 @@ export function useDraggable(options: DraggableOptions = {}) {
   const isDragging = ref(false);
   const hasMoved = ref(false);
   const dragOffset = ref({ x: 0, y: 0 });
+  let dragOrigin = { x: 0, y: 0 };
   let rafId: number | null = null;
   let pendingPosition: { x: number; y: number } | null = null;
 
@@ -40,7 +44,12 @@ export function useDraggable(options: DraggableOptions = {}) {
 
   const onDrag = (event: MouseEvent) => {
     if (!isDragging.value) return;
-    hasMoved.value = true;
+    if (!hasMoved.value) {
+      const dx = Math.abs(event.clientX - dragOrigin.x);
+      const dy = Math.abs(event.clientY - dragOrigin.y);
+      if (dx < DRAG_THRESHOLD_PX && dy < DRAG_THRESHOLD_PX) return;
+      hasMoved.value = true;
+    }
     pendingPosition = {
       x: event.clientX - dragOffset.value.x,
       y: event.clientY - dragOffset.value.y,
@@ -82,6 +91,7 @@ export function useDraggable(options: DraggableOptions = {}) {
   const startDrag = (event: MouseEvent) => {
     isDragging.value = true;
     hasMoved.value = false;
+    dragOrigin = { x: event.clientX, y: event.clientY };
     dragOffset.value = {
       x: event.clientX - position.value.x,
       y: event.clientY - position.value.y,
@@ -90,6 +100,13 @@ export function useDraggable(options: DraggableOptions = {}) {
     document.addEventListener("mousemove", onDrag);
     document.addEventListener("mouseup", stopDrag);
     event.preventDefault();
+  };
+
+  /** 在拖拽元素自身的 click 处理里调用：只消费本次拖拽标记，避免残留状态吞掉后续点击 */
+  const consumeDrag = () => {
+    const moved = hasMoved.value;
+    hasMoved.value = false;
+    return moved;
   };
 
   onUnmounted(() => {
@@ -106,6 +123,7 @@ export function useDraggable(options: DraggableOptions = {}) {
     hasMoved,
     startDrag,
     stopDrag,
+    consumeDrag,
   };
 }
 

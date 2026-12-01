@@ -22,7 +22,7 @@ interface Props {
 
 const props = defineProps<Props>();
 
-const { position, hasMoved, startDrag } = useDraggable({
+const { position, startDrag, consumeDrag } = useDraggable({
   initialX: Math.max(8, window.innerWidth - 424),
   initialY: 70,
 });
@@ -58,16 +58,19 @@ const {
   activeTool,
   pendingQuestion,
   hasRestoredHistory,
+  restoreWarning,
+  refinementReport,
+  dismissRefinementReport,
   answerQuestion,
   error,
   messages: displayMessages,
   isReady,
   isBusy,
   historyCount,
-  maxHistory,
-  shouldCompress,
+  contextUsage,
+  shouldRefine,
   send: handleSend,
-  compress: handleCompressHistory,
+  refine: handleRefineContext,
   clear: handleClearHistory,
   saveConfig,
   cancel,
@@ -75,6 +78,12 @@ const {
 const isLoading = computed(() => status.value === "sending");
 const isCompressing = computed(() => status.value === "compressing");
 const providerName = computed(() => AGENT_PROVIDERS.find((provider) => provider.id === config.value.provider)?.name ?? "自定义模型");
+
+/** 折叠态按钮自身可拖拽：拖拽松手后的 click 不应展开，且标记必须消费掉 */
+function onCollapsedClick() {
+  if (consumeDrag()) return;
+  toggleCollapse();
+}
 
 function handleSaveConfig(newConfig: AgentConfig) {
   if (saveConfig(newConfig)) showSettings.value = false;
@@ -133,8 +142,8 @@ function handleKeydown(e: KeyboardEvent) {
             </div>
           </div>
           <nav class="agent-actions" aria-label="对话操作" @mousedown.stop>
-            <button v-if="shouldCompress && isReady" class="agent-icon-button" title="压缩历史" aria-label="压缩历史"
-              :disabled="isBusy" @click="handleCompressHistory">
+            <button v-if="shouldRefine && isReady" class="agent-icon-button" title="精炼上下文" aria-label="精炼上下文"
+              :disabled="isBusy" @click="handleRefineContext">
               <Icon name="compress" class="h-4 w-4" />
             </button>
             <button class="agent-icon-button" :class="{ 'is-active': showSettings }" title="设置" aria-label="设置"
@@ -175,9 +184,30 @@ function handleKeydown(e: KeyboardEvent) {
           <div v-if="hasRestoredHistory" class="agent-resume-notice" role="status">
             已恢复本地对话。若上次中断，请先核对画布与工具执行结果再继续。
           </div>
-          <div v-if="shouldCompress && isReady" class="agent-history-notice">
-            <span>上下文 {{ historyCount }} / {{ maxHistory }}</span>
-            <button :disabled="isBusy" @click="handleCompressHistory">{{ isCompressing ? '压缩中...' : '压缩历史' }}</button>
+          <div v-if="restoreWarning" class="agent-resume-notice agent-resume-notice--warning" role="status">
+            {{ restoreWarning }}
+          </div>
+          <div v-if="refinementReport" class="agent-resume-notice agent-refine-report" role="status">
+            <div class="agent-refine-report-body">
+              <span>
+                已精炼 {{ refinementReport.refinedCount }} 条：保留 {{ refinementReport.documentIds.length }} 个文档 ID、
+                {{ refinementReport.pendingCount }} 项待完成
+                <template v-if="refinementReport.missingIds.length">，自动补齐 {{ refinementReport.missingIds.length }} 个遗漏 ID</template>
+                <template v-if="refinementReport.usedFallback">；模型不可用，已用本地规则</template>
+                <template v-else-if="!refinementReport.verified">；仍有信息未能核对</template>
+                <template v-if="refinementReport.verification?.status === 'passed'">；语义核对通过</template>
+                <template v-else-if="refinementReport.verification?.status === 'issues'">；语义核对发现 {{ refinementReport.verification.issues.length }} 处疑点</template>
+                <template v-else-if="refinementReport.verification">；语义核对不可用</template>
+              </span>
+              <div v-if="refinementReport.verification?.status === 'issues'" class="agent-refine-issues">
+                <div v-for="(issue, index) in refinementReport.verification.issues" :key="index">· {{ issue }}</div>
+              </div>
+            </div>
+            <button class="agent-refine-report-close" aria-label="关闭精炼报告" @click="dismissRefinementReport">×</button>
+          </div>
+          <div v-if="shouldRefine && isReady" class="agent-history-notice">
+            <span>上下文约 {{ contextUsage.tokens }} / {{ contextUsage.budget }} tokens · {{ historyCount }} 条</span>
+            <button :disabled="isBusy" @click="handleRefineContext">{{ isCompressing ? '精炼中...' : '精炼上下文' }}</button>
           </div>
           <div ref="messagesContainerRef" class="agent-messages" role="log" aria-label="对话消息">
             <div v-if="!displayMessages.length" class="agent-empty">
@@ -225,7 +255,7 @@ function handleKeydown(e: KeyboardEvent) {
   </Transition>
   <button v-if="isCollapsed && mode === 'float'" class="agent-collapsed" :style="{
     left: `clamp(8px, ${position.x}px, calc(100vw - 120px))`, top: `clamp(8px, ${position.y}px, calc(100dvh - 48px))`,
-  }" @mousedown="startDrag" @click="toggleCollapse(hasMoved)">
+  }" @mousedown="startDrag" @click="onCollapsedClick">
     <Icon name="agent" class="h-4 w-4" />AI 助手
   </button>
 </template>
@@ -464,6 +494,40 @@ function handleKeydown(e: KeyboardEvent) {
   background: color-mix(in oklab, var(--agent-accent) 6%, var(--color-base-100));
   font-size: 11px;
   line-height: 1.5;
+}
+
+.agent-resume-notice--warning {
+  border-bottom-color: color-mix(in oklab, var(--color-warning) 28%, transparent);
+  color: var(--color-warning);
+  background: color-mix(in oklab, var(--color-warning) 7%, var(--color-base-100));
+}
+
+.agent-refine-report {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.agent-refine-report-body {
+  min-width: 0;
+}
+
+.agent-refine-issues {
+  margin-top: 4px;
+  color: var(--color-warning);
+  overflow-wrap: anywhere;
+}
+
+.agent-refine-report-close {
+  flex-shrink: 0;
+  padding: 0 2px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1.2;
 }
 
 .agent-history-notice button {
