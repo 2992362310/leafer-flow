@@ -192,6 +192,8 @@ pnpm typecheck
 
 产物位于 `apps/web/dist`。`pnpm lint` 只检查代码；需要自动修复时执行 `pnpm lint:fix`。部署前执行包边界、lint 和完整类型检查。
 
+构建时会读取当前 git 提交生成 `dist/version.json` 并把构建 ID 注入页面。运行中的应用会定期（以及切回标签页时）对比远端 `version.json`，检测到新部署就弹出"发现新版本"提示，用户可一键刷新；正在使用旧页面的用户因此不会错过更新。发布面向用户的更新说明时，同步修改 `apps/web/src/release-notes.ts` 的 `id` 与要点列表。
+
 新增插件、工具和跨包接口的操作说明见 [monorepo 开发指南](docs/monorepo.md)。
 
 当前编辑器采用插件化结构：

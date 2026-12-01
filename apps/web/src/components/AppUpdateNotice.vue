@@ -1,13 +1,39 @@
 <script setup lang="ts">
 import { useAppUpdateNotice } from "../composables/useAppUpdateNotice";
 
-const { release, visible, dismiss } = useAppUpdateNotice();
+const {
+  release,
+  releaseVisible,
+  updateAvailable,
+  updateDismissed,
+  visible,
+  dismiss,
+  postponeUpdate,
+  reload,
+} = useAppUpdateNotice();
 </script>
 
 <template>
   <Transition name="update-notice">
     <aside
-      v-if="visible"
+      v-if="visible && updateAvailable && !updateDismissed"
+      class="update-notice"
+      role="status"
+      aria-live="polite"
+      aria-label="发现新版本"
+    >
+      <div class="update-notice__badge">新版本</div>
+      <div class="update-notice__body">
+        <h2>检测到新版本已发布</h2>
+        <p>刷新页面即可使用最新功能；当前未保存的画布内容会先自动恢复。</p>
+      </div>
+      <div class="update-notice__actions">
+        <button type="button" class="update-notice__close" @click="reload">立即刷新</button>
+        <button type="button" class="update-notice__postpone" @click="postponeUpdate">稍后</button>
+      </div>
+    </aside>
+    <aside
+      v-else-if="visible && releaseVisible"
       class="update-notice"
       role="status"
       aria-live="polite"
@@ -84,8 +110,13 @@ const { release, visible, dismiss } = useAppUpdateNotice();
   line-height: 1.55;
 }
 
+.update-notice__actions {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: stretch;
+}
+
 .update-notice__close {
-  align-self: start;
   padding: 0.3rem 0.65rem;
   border: 0;
   border-radius: 0.55rem;
@@ -94,18 +125,28 @@ const { release, visible, dismiss } = useAppUpdateNotice();
   font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .update-notice__close:hover {
   filter: brightness(1.05);
 }
 
-.update-notice-enter-active,
+.update-notice__postpone {
+  padding: 0.3rem 0.65rem;
+  border: 0;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: color-mix(in oklab, var(--color-base-content, #1f2937) 65%, transparent);
+  font-size: 0.75rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
 .update-notice-leave-active {
   transition: opacity 180ms ease, transform 180ms ease;
 }
 
-.update-notice-enter-from,
 .update-notice-leave-to {
   opacity: 0;
   transform: translateY(8px);
@@ -120,9 +161,10 @@ const { release, visible, dismiss } = useAppUpdateNotice();
     grid-template-columns: auto 1fr;
   }
 
-  .update-notice__close {
+  .update-notice__actions {
     grid-column: 1 / -1;
     justify-self: end;
+    grid-auto-flow: column;
   }
 }
 </style>
