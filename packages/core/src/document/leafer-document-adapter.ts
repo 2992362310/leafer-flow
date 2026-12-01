@@ -18,6 +18,20 @@ import { fromLeaferImageFilters } from "./image-filters";
 
 const TRANSFORM_KEYS = ["x", "y", "width", "height", "rotation", "scaleX", "scaleY", "skewX", "skewY", "opacity"] as const;
 
+/** Tag of the editor's internal multi-select helper element. */
+const INTERNAL_SIMULATE_TAG = "SimulateElement";
+
+/**
+ * The leafer editor adds its multi-select helper (SimulateElement) into the
+ * zoom layer whenever several elements are selected. Those runtime helpers
+ * must never enter (or stay in) the document — otherwise they come back as
+ * giant placeholder boxes after the next full render.
+ */
+function isInternalEditorElement(node: IUI): boolean {
+    return node.tag === INTERNAL_SIMULATE_TAG
+        || (node as IUI & { skipJSON?: boolean }).skipJSON === true;
+}
+
 export class LeaferDocumentAdapter {
     private ids = new WeakMap<IUI, string>();
     private models = new WeakMap<IUI, DocumentNode>();
@@ -38,6 +52,7 @@ export class LeaferDocumentAdapter {
         const runtime = new Map<string, IUI>();
         const collect = (items: IUI[]) => {
             for (const item of items) {
+                if (isInternalEditorElement(item)) continue;
                 runtime.set(this.getId(item), item);
                 if (!(item instanceof Connector)) collect(this.documentChildren(item));
             }
@@ -87,6 +102,7 @@ export class LeaferDocumentAdapter {
         const runtimeIds = new Map<string, string>();
         const register = (nodes: IUI[]) => {
             for (const node of nodes) {
+                if (isInternalEditorElement(node)) continue;
                 runtimeIds.set(String(node.innerId), this.getId(node));
                 if (!(node instanceof Connector)) register(this.documentChildren(node));
             }
@@ -102,6 +118,7 @@ export class LeaferDocumentAdapter {
         const visit = (nodes: IUI[], parentId: string | null): DocumentNode[] => {
             const output: DocumentNode[] = [];
             for (const node of nodes) {
+                if (isInternalEditorElement(node)) continue;
                 const id = this.getId(node);
                 if (node instanceof Connector) {
                     const state = this.json(node.getState());
@@ -196,6 +213,9 @@ export class LeaferDocumentAdapter {
                 this.nodeTypes.get(model.type, model.version)?.hydrate?.(runtime, model);
             };
             for (const node of document.nodes) {
+                // Legacy documents may contain a serialized editor helper; drop it
+                // (the next interaction readback removes it from the store too).
+                if (node.type === INTERNAL_SIMULATE_TAG) continue;
                 this.app.tree.add(encode(node));
                 bind(node, this.app.tree.children[this.app.tree.children.length - 1] as IUI);
             }

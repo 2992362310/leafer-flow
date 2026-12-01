@@ -12,40 +12,17 @@ export type PortPoint = {
   y: number;
 };
 
-export type PortUsage = {
-  side: ConnectorSide;
-  percent: number;
-};
-
 /**
  * Pick the side facing `toward` and an anchor position along that side.
- * The percent follows the target position but stays away from corners, and
- * backs off from anchors already used by other connectors on the same node.
+ * The percent follows the target position but stays away from corners.
+ * Connectors are allowed to share the same connection point.
  */
 export function chooseAutoPort(
   bounds: PortBounds,
   toward: PortPoint,
-  usedPorts: PortUsage[] = [],
 ): { side: ConnectorSide; percent: number } {
   const side = inferSideFromBounds(bounds, toward);
-  const preferred = clamp(projectPercentOntoSide(bounds, side, toward), 0.25, 0.75);
-  const occupied = usedPorts.filter((port) => port.side === side);
-  if (!occupied.length) return { side, percent: preferred };
-
-  const candidates = [
-    preferred,
-    preferred + 0.16,
-    preferred - 0.16,
-    preferred + 0.32,
-    preferred - 0.32,
-  ];
-  for (const candidate of candidates) {
-    const percent = clamp(candidate, 0.16, 0.84);
-    if (!occupied.some((port) => Math.abs(port.percent - percent) < 0.1)) {
-      return { side, percent };
-    }
-  }
-  return { side, percent: preferred };
+  return { side, percent: clamp(projectPercentOntoSide(bounds, side, toward), 0.25, 0.75) };
 }
 
 export function inferSideFromBounds(bounds: PortBounds, toward: PortPoint): ConnectorSide {

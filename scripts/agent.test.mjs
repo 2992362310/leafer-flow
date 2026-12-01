@@ -1,0 +1,737 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadModule, uiVue, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient } from './runtime-helpers.mjs';
+
+test('MCP browser exposes only granted tools and requires explicit document targets', async () => {
+  const { getMcpToolDescriptors, executeMcpRequest } = loadMcpBrowser();
+  assert.equal(getMcpToolDescriptors(false).length, 3);
+  assert.equal(getMcpToolDescriptors(true).length, 8);
+  assert.ok(getMcpToolDescriptors(true).find(tool => tool.name === 'set_style').inputSchema.required.includes('ids'));
+  assert.equal(getMcpToolDescriptors(true).some(tool => tool.name === 'clear_canvas'), false);
+  let depth = 0;
+  let mutations = 0;
+  const editor = {
+    app: { tree: { children: [], scaleX: 1 }, editor: { list: [] } },
+    document: { snapshot: () => ({ id: 'document', nodes: [], edges: [] }) },
+    beginTransaction() { depth++; }, endTransaction() { depth--; },
+    autoSave: { async flush() { } },
+    createElementFromTool() { mutations++; return {}; }, renderer: { getId: () => `created-${mutations}` },
+  };
+  const request = (name, args = {}) => ({ type: 'request', id: 'request', kind: 'tool', name, arguments: args });
+  const signal = new AbortController().signal;
+  assert.equal((await executeMcpRequest(editor, request('create_shape', { shape_type: 'rect' }), false, signal)).success, false);
+  assert.equal((await executeMcpRequest(editor, request('clear_canvas'), true, signal)).success, false);
+  assert.equal((await executeMcpRequest(editor, request('modify_text', { text: 'wrong target' }), true, signal)).success, false);
+  assert.equal((await executeMcpRequest(editor, request('batch_create_shapes', { shape_type: 'rect', count: -1 }), true, signal)).success, false);
+  assert.equal(mutations, 0);
+  const created = await executeMcpRequest(editor, request('batch_create_shapes', { shape_type: 'rect', count: 2 }), true, signal);
+  assert.equal(created.success, true);
+  assert.equal(mutations, 2);
+  assert.equal(depth, 0);
+  const cancelled = new AbortController(); cancelled.abort();
+  assert.equal((await executeMcpRequest(editor, request('create_shape', { shape_type: 'rect' }), true, cancelled.signal)).success, false);
+  assert.equal(mutations, 2);
+  const document = await executeMcpRequest(editor, { ...request('document'), kind: 'resource' }, false, signal);
+  assert.equal(JSON.parse(document.result).id, 'document');
+});
+
+test('MCP browser closes on document changes and discards queued edits after disconnect', async () => {
+  let socket;
+  class FakeSocket {
+    static OPEN = 1;
+    readyState = 1;
+    sent = [];
+    constructor() { socket = this; }
+    send(value) { this.sent.push(JSON.parse(value)); }
+    close() { this.readyState = 3; }
+  }
+  let documentId = 'original';
+  let listener;
+  let depth = 0;
+  let mutations = 0;
+  let release;
+  let started;
+  const began = new Promise(resolve => { started = resolve; });
+  const { EditorMcpBridge } = loadMcpBrowser({ WebSocket: FakeSocket }, {
+    getAgentTools: () => [{
+      name: 'create_shape', description: 'test', parameters: { type: 'object', properties: {} },
+      execute: async () => { mutations++; started(); await new Promise(resolve => { release = resolve; }); return 'created'; },
+    }], validateToolArguments() { },
+  });
+  const statuses = [];
+  const bridge = new EditorMcpBridge({
+    document: { snapshot: () => ({ id: documentId }), subscribe(callback) { listener = callback; return () => { listener = undefined; }; } },
+    beginTransaction() { depth++; }, endTransaction() { depth--; },
+  }, (...status) => statuses.push(status));
+  bridge.connect({ port: 4318, token: 'mcp-test-token-not-a-real-secret-123456', allowWrite: true });
+  socket.onopen();
+  socket.onmessage({ data: JSON.stringify({ type: 'ready', sessionId: socket.sent[0].session.id }) });
+  assert.equal(statuses.at(-1)[0], 'connected');
+  for (const id of ['first', 'second']) socket.onmessage({ data: JSON.stringify({ type: 'request', id, kind: 'tool', name: 'create_shape', arguments: {} }) });
+  await began;
+  documentId = 'another'; listener();
+  assert.equal(statuses.at(-1)[0], 'disconnected');
+  assert.equal(listener, undefined);
+  release(); await bridge.queue;
+  assert.equal(mutations, 1);
+  assert.equal(depth, 0);
+  assert.equal(socket.sent.filter(message => message.type === 'result').length, 0);
+});
+
+test('agent stream flushes final SSE data and rejects truncated or invalid responses', async () => {
+  for (const [body, valid] of [
+    ['data:{"choices":[{"delta":{"content":"ok"}}]}\r\n\r\ndata:[DONE]', true],
+    ['data: {"choices":[{"delta":{"content":"partial"}}]}\n', false],
+    ['data: invalid\ndata: [DONE]\n', false],
+  ]) {
+    let signal;
+    const { requestChat } = loadAgentClient({ AbortSignal, TextDecoder, fetch: async (_url, init) => { signal = init.signal; return new Response(body); } });
+    const response = requestChat({}, [], { signal: new AbortController().signal, onToken() { } });
+    if (valid) assert.equal((await response).content, 'ok');
+    else await assert.rejects(response);
+    assert.ok(signal instanceof AbortSignal);
+  }
+});
+
+test('agent capability probe requires a real schema-compliant tool call without editing the canvas', async () => {
+  for (const [toolCalls, valid] of [
+    [[], false],
+    [[{ id: 'probe', type: 'function', function: { name: 'verify_tool_call', arguments: '{}' } }], true],
+    [[{ id: 'probe', type: 'function', function: { name: 'other', arguments: '{}' } }], false],
+    [[{ id: 'probe', type: 'function', function: { name: 'verify_tool_call', arguments: '{' } }], false],
+    [[{ id: 'probe', type: 'function', function: { name: 'verify_tool_call', arguments: '{"unexpected":1}' } }], false],
+  ]) {
+    const { testToolCalling } = loadAgentClient({
+      AbortSignal, fetch: async (_url, init) => {
+        const request = JSON.parse(init.body);
+        assert.equal(request.tool_choice, 'required');
+        assert.equal(request.stream, false);
+        assert.equal(request.tools.length, 1);
+        assert.equal(request.tools[0].function.name, 'verify_tool_call');
+        return Response.json({ choices: [{ message: { content: '[工具执行] 成功', tool_calls: toolCalls } }] });
+      }
+    });
+    const probe = testToolCalling({}, new AbortController().signal);
+    if (valid) await probe;
+    else await assert.rejects(probe);
+  }
+});
+
+test('agent Claude translates history, tool errors and required choice into Messages API', async () => {
+  const { requestChat } = loadAgentClient({
+    AbortSignal, fetch: async (url, init) => {
+      assert.equal(url, 'https://example.test/messages');
+      assert.equal(init.headers['x-api-key'], 'test-key');
+      assert.equal(init.headers.Authorization, undefined);
+      assert.equal(init.headers['anthropic-version'], '2023-06-01');
+      const body = JSON.parse(init.body);
+      assert.equal(body.system, 'system');
+      assert.equal(body.tool_choice.type, 'any');
+      assert.equal(body.tools[0].input_schema.type, 'object');
+      assert.equal(body.messages.length, 3);
+      assert.equal(body.messages[1].content[0].type, 'tool_use');
+      assert.equal(body.messages[2].content.length, 2);
+      assert.equal(body.messages[2].content[0].is_error, true);
+      assert.equal(body.messages[2].content[1].is_error, false);
+      return Response.json({
+        stop_reason: 'tool_use', content: [
+          { type: 'text', text: '查询画布' },
+          { type: 'tool_use', id: 'next', name: 'get_canvas_info', input: {} },
+        ]
+      });
+    }
+  });
+  const reply = await requestChat({ provider: 'anthropic', apiKey: 'test-key', model: 'test' }, [
+    { role: 'system', content: 'system' }, { role: 'user', content: 'question' },
+    { role: 'assistant', content: '', tool_calls: ['a', 'b'].map(id => ({ id, type: 'function', function: { name: 'test', arguments: '{}' } })) },
+    { role: 'tool', tool_call_id: 'a', content: JSON.stringify({ success: false }) },
+    { role: 'tool', tool_call_id: 'b', content: JSON.stringify({ success: true }) },
+  ], { signal: new AbortController().signal, toolChoice: 'required', tools: [{ type: 'function', function: { name: 'test', description: 'test', parameters: { type: 'object', properties: {} } } }] });
+  assert.equal(reply.content, '查询画布');
+  assert.equal(reply.toolCalls[0].function.arguments, '{}');
+  assert.equal(reply.toolCalls[0].function.name, 'get_canvas_info');
+});
+
+test('agent cancellation prevents late tool execution and rejects concurrent operations', async () => {
+  const service = createAgentService();
+  let resolve;
+  let executed = 0;
+  service.requestChat = () => new Promise(done => { resolve = done; });
+  service.executeToolCall = async () => { executed++; };
+  const pending = service.processMessage('first');
+  assert.throws(() => service.clearHistory());
+  await assert.rejects(service.processMessage('second'));
+  service.cancel();
+  resolve({ content: '', toolCalls: [{ id: 'a', type: 'function', function: { name: 'test', arguments: '{}' } }] });
+  await pending;
+  assert.equal(executed, 0);
+  assert.equal(service.getHistory().some(message => message.content === 'second'), false);
+  service.clearHistory();
+  assert.equal(service.getHistory().length, 0);
+});
+
+test('agent rejects mixed question and mutation batches before any tool executes', async () => {
+  const service = createAgentService({}, loadAgentTools());
+  let executions = 0;
+  let requests = 0;
+  service.executeToolCall = async () => { executions++; };
+  service.requestChat = async () => ++requests === 1 ? {
+    content: '', toolCalls: ['delete', 'ask_user'].map(name => ({
+      id: name, type: 'function', function: { name, arguments: '{}' },
+    }))
+  } : { content: '请先确认', toolCalls: [] };
+  const response = await service.processMessage('删除？');
+  assert.equal(executions, 0);
+  assert.equal(response.toolCalls.length, 2);
+  assert.ok(response.toolCalls.every(result => !result.success));
+});
+
+test('agent panel checkpoints an in-flight turn and restores it after interruption', async () => {
+  const service = createAgentService();
+  const config = { maxHistoryMessages: 3 };
+  service.updateConfig(config);
+  let release;
+  service.requestChat = async (_config, messages) => {
+    assert.ok(messages.some(message => message.content === 'previous question'));
+    await new Promise(resolve => { release = resolve; });
+    return { content: 'new answer', toolCalls: [] };
+  };
+  const storage = new Map([['leafer-flow.plugin.agent.history', JSON.stringify([
+    { role: 'user', content: 'previous question' }, { role: 'assistant', content: 'previous answer' },
+  ])]]);
+  let writes = 0;
+  const { useAgentChat } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/useAgentChat.ts', {
+    vue: { ...uiVue, onUnmounted() { } },
+    './agent-config': { loadAgentConfig: () => config, isConfigValid: () => true },
+    './agent-service': { AgentService: function AgentService() { return service; }, parseToolResult: content => service.parseToolResult(content) },
+    './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+  }, {
+    localStorage: {
+      getItem: key => storage.get(key),
+      setItem(key, value) { writes++; storage.set(key, value); },
+    },
+  });
+  const panel = useAgentChat({});
+  assert.equal(panel.historyCount.value, 2);
+  assert.equal(panel.hasRestoredHistory.value, true);
+  panel.inputMessage.value = 'new question';
+  const pending = panel.send();
+  await uiVue.nextTick();
+  panel.clear();
+  await panel.compress();
+  assert.equal(panel.messages.value.length, 4);
+  assert.equal(writes, 1);
+  assert.deepEqual(JSON.parse(storage.get('leafer-flow.plugin.agent.history')).at(-1), {
+    role: 'user', content: 'new question',
+  });
+  release();
+  await pending;
+  assert.equal(panel.historyCount.value, 4);
+  assert.ok(writes >= 2);
+  const saved = JSON.parse(storage.get('leafer-flow.plugin.agent.history'));
+  assert.ok(saved.at(-1).content.endsWith('new answer'));
+  assert.match(saved.at(-1).content, /未执行画布操作/);
+  assert.match(panel.error.value, /未执行画布操作/);
+  assert.equal(panel.messages.value.at(-1).isStreaming, undefined);
+  assert.equal(panel.shouldCompress.value, true);
+  panel.clear();
+  assert.equal(panel.historyCount.value, 0);
+  assert.equal(panel.hasRestoredHistory.value, false);
+});
+
+test('agent panel validates answers, settles once and clears pending questions on cancel', async () => {
+  for (const cancel of [false, true]) {
+    const service = createAgentService({}, loadAgentTools());
+    let questionOpened;
+    const opened = new Promise(resolve => { questionOpened = resolve; });
+    const execute = service.executeToolCall.bind(service);
+    service.executeToolCall = async (...args) => {
+      const result = execute(...args);
+      await Promise.resolve();
+      questionOpened();
+      return result;
+    };
+    let requests = 0;
+    service.requestChat = async () => ++requests === 1 ? {
+      content: '', toolCalls: [{
+        id: 'question', type: 'function', function: { name: 'ask_user', arguments: JSON.stringify({ question: '方向？', options: ['横向', '纵向'] }) },
+      }]
+    } : { content: '已确认', toolCalls: [] };
+    let writes = 0;
+    let saved;
+    const { useAgentChat } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/useAgentChat.ts', {
+      vue: { ...uiVue, onUnmounted() { } },
+      './agent-config': { loadAgentConfig: () => ({ maxHistoryMessages: 20 }), isConfigValid: () => true },
+      './agent-service': { AgentService: function AgentService() { return service; }, parseToolResult: content => service.parseToolResult(content) },
+      './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+    }, { localStorage: { getItem: () => null, setItem(_key, value) { writes++; saved = JSON.parse(value); } } });
+    const panel = useAgentChat({});
+    panel.inputMessage.value = '创建流程';
+    const pending = panel.send();
+    await opened;
+    assert.equal(panel.pendingQuestion.value.question, '方向？');
+    assert.equal(panel.isBusy.value, true);
+    assert.ok(writes >= 1);
+    assert.equal(saved[0].role, 'user');
+    panel.answerQuestion({ selected: ['非法选项'], text: '' });
+    assert.ok(panel.pendingQuestion.value);
+    assert.ok(panel.error.value);
+    if (cancel) panel.cancel();
+    else {
+      panel.answerQuestion({ selected: ['纵向'], text: '分支在右侧' });
+      panel.answerQuestion({ selected: ['横向'], text: '' });
+    }
+    await pending;
+    assert.equal(panel.pendingQuestion.value, undefined);
+    assert.equal(panel.isBusy.value, false);
+    assert.ok(writes > 1);
+    assert.equal(saved[0].role, 'user');
+    assert.equal(requests, cancel ? 1 : 2);
+    const toolResult = JSON.parse(saved.find(message => message.role === 'tool').content);
+    assert.equal(toolResult.success, !cancel);
+    if (!cancel) assert.equal(JSON.parse(toolResult.result).selected[0], '纵向');
+  }
+});
+
+test('agent confirms destructive tools before opening a history transaction', async () => {
+  for (const proceed of [true, false]) {
+    let depth = 0;
+    let mutations = 0;
+    let question;
+    let requests = 0;
+    const tool = {
+      name: 'clear_canvas',
+      category: 'canvas',
+      description: 'clear',
+      parameters: { type: 'object', properties: {} },
+      confirmation: () => ({ question: '清空全部元素？', options: ['继续执行', '取消'], multiple: false }),
+      execute() { mutations++; return 'cleared'; },
+    };
+    const service = createAgentService({}, {
+      getAgentTools: () => [tool],
+      validateToolArguments() { },
+    });
+    assert.equal(service.tools.get('clear_canvas')?.confirmation, tool.confirmation);
+    service.editor = {
+      beginTransaction() { depth++; },
+      endTransaction() { depth--; },
+      autoSave: { async flush() { } },
+    };
+    service.requestChat = async () => ++requests === 1 ? {
+      content: '',
+      toolCalls: [{ id: 'clear', type: 'function', function: { name: 'clear_canvas', arguments: '{}' } }],
+    } : { content: '完成', toolCalls: [] };
+
+    const response = await service.processMessage('清空画布', {
+      onQuestion: async prompt => {
+        assert.equal(depth, 0);
+        question = prompt;
+        return { selected: [proceed ? '继续执行' : '取消'], text: '' };
+      },
+    });
+    assert.ok(question, JSON.stringify(response.toolCalls));
+    assert.equal(question.question, '清空全部元素？');
+    assert.equal(mutations, proceed ? 1 : 0);
+    assert.equal(response.toolCalls[0].success, proceed);
+    assert.equal(depth, 0);
+  }
+});
+
+test('agent media insertion uses local file actions and requires user confirmation', async () => {
+  const actionNames = { INSERT_IMAGE: 'insertImage', INSERT_VIDEO: 'insertVideo', INSERT_AUDIO: 'insertAudio' };
+  const tools = loadAgentTools(actionNames).getAgentTools();
+  for (const [name, action, mediaLabel] of [
+    ['insert_image', 'insertImage', '图片'],
+    ['insert_video', 'insertVideo', '视频'],
+    ['insert_audio', 'insertAudio', '音频'],
+  ]) {
+    const tool = tools.find(candidate => candidate.name === name);
+    assert.ok(tool);
+    assert.equal(tool.transaction, false);
+    assert.match(tool.confirmation({}).question, new RegExp(mediaLabel));
+    let executed;
+    await tool.execute({ commands: { async execute(command) { executed = command; return { success: true, message: '已插入' }; } } }, {});
+    assert.equal(executed, action);
+  }
+});
+
+test('agent drawing guidance inspects context and does not default to templates', async () => {
+  const service = createAgentService();
+  service.requestChat = async (_config, messages) => {
+    assert.match(messages[0].content, /开始绘制前先查询画布/);
+    assert.match(messages[0].content, /任何创建、修改、删除或连接操作后，都要用 get_canvas_info 复查/);
+    assert.match(messages[0].content, /只修复差异，不要重复执行整批操作/);
+    assert.match(messages[0].content, /模板不是默认绘制方式/);
+    assert.doesNotMatch(messages[0].content, /流程图优先使用 insert_template/);
+    return { content: '请确认业务步骤', toolCalls: [] };
+  };
+  await service.processMessage('画流程图');
+  const { getAgentSkills } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-skills.ts');
+  const workflow = getAgentSkills().find(skill => skill.name === 'create_flowchart');
+  assert.match(workflow.steps.join('\n'), /默认按用户的实际内容定制流程/);
+  assert.doesNotMatch(getAgentSkills().map(skill => skill.steps.join('\n')).join('\n'), /优先.*模板|优先 insert_template/);
+  const template = loadAgentTools().getAgentTools().find(tool => tool.name === 'insert_template');
+  assert.match(template.description, /不能代替定制绘制/);
+});
+
+test('agent allows more than ten tool calls and returns the model summary', async () => {
+  const service = createAgentService();
+  let requests = 0;
+  service.executeToolCall = async call => ({ name: call.function.name, arguments: {}, success: true, result: 'ok' });
+  service.requestChat = async () => ++requests === 1 ? {
+    content: '', toolCalls: Array.from({ length: 12 }, (_, index) => ({
+      id: `tool-${index}`, type: 'function', function: { name: 'test', arguments: '{}' },
+    })),
+  } : { content: '完成', toolCalls: [] };
+  const reply = await service.processMessage('many calls');
+  assert.equal(reply.toolCalls.length, 12);
+  assert.ok(reply.toolCalls.every(result => result.success));
+  assert.equal(reply.content, '完成');
+  assert.equal(reply.warning, undefined);
+});
+
+test('agent stops unbounded tool rounds and can continue in a new turn', async () => {
+  const service = createAgentService();
+  let requests = 0;
+  service.executeToolCall = async call => ({ name: call.function.name, arguments: {}, success: true, result: 'ok' });
+  service.requestChat = async () => ({
+    content: '', toolCalls: [{ id: `tool-${++requests}`, type: 'function', function: { name: 'test', arguments: '{}' } }],
+  });
+  const reply = await service.processMessage('many rounds');
+  assert.equal(requests, 40);
+  assert.equal(reply.toolCalls.length, 40);
+  assert.match(reply.warning, /安全上限/);
+  assert.match(reply.warning, /继续/);
+  service.requestChat = async () => ({ content: '完成剩余任务', toolCalls: [] });
+  const continued = await service.processMessage('继续');
+  assert.equal(continued.content.endsWith('完成剩余任务'), true);
+});
+
+test('agent distinguishes model claims from real tool execution and preserves failures', async () => {
+  const service = createAgentService();
+  service.requestChat = async () => ({ content: '[工具执行] 成功', toolCalls: [] });
+  const unexecuted = await service.processMessage('create a shape');
+  assert.match(unexecuted.content, /^本轮未调用编辑器工具/);
+  assert.match(unexecuted.warning, /未执行画布操作/);
+  assert.equal(unexecuted.toolCalls.length, 0);
+  let requests = 0;
+  service.requestChat = async () => ++requests === 1
+    ? { content: '', toolCalls: [{ id: 'a', type: 'function', function: { name: 'missing', arguments: '{}' } }] }
+    : { content: '全部完成', toolCalls: [] };
+  const failed = await service.processMessage('try again');
+  assert.match(failed.content, /^本轮有 1 次工具调用失败/);
+  assert.equal(failed.toolCalls[0].success, false);
+  assert.equal(service.getHistory().at(-1).content, failed.content);
+});
+
+test('agent batch creation balances its transaction on success and failure', () => {
+  const tool = loadAgentTools().getAgentTools().find(candidate => candidate.name === 'batch_create_shapes');
+  for (const fail of [false, true]) {
+    let depth = 1;
+    const execute = () => tool.execute({
+      beginTransaction() { depth++; },
+      endTransaction() { depth--; },
+      createElementFromTool() { if (fail) throw new Error('failed'); return {}; },
+      renderer: { getId: () => 'created-node' },
+    }, { shape_type: 'rect', count: 2 });
+    if (fail) assert.throws(execute);
+    else execute();
+    assert.equal(depth, 1);
+  }
+});
+
+test('agent catalog shares shape enums and exposes categories from the actual tools', () => {
+  const { getAgentTools } = loadAgentTools();
+  const tools = getAgentTools();
+  assert.equal(getAgentTools(), tools);
+  const single = tools.find(tool => tool.name === 'create_shape');
+  const batch = tools.find(tool => tool.name === 'batch_create_shapes');
+  assert.equal(JSON.stringify(single.parameters.properties.shape_type.enum), JSON.stringify(batch.parameters.properties.shape_type.enum));
+  const listing = JSON.parse(tools.find(tool => tool.name === 'list_tools').execute({}, { category: 'edit' }));
+  assert.ok(listing.some(tool => tool.name === 'delete'));
+  assert.ok(listing.every(tool => tool.category === 'edit'));
+  assert.equal(new Set(tools.map(tool => tool.name)).size, tools.length);
+  const details = JSON.parse(tools.find(tool => tool.name === 'get_tool_details').execute({}, { tool_name: 'modify_text' }));
+  assert.equal(details.category, 'text');
+  assert.ok(details.parameters.properties.ids);
+  const clearDetails = JSON.parse(tools.find(tool => tool.name === 'get_tool_details').execute({}, { tool_name: 'clear_canvas' }));
+  assert.equal(clearDetails.requires_confirmation, true);
+  const mediaDetails = JSON.parse(tools.find(tool => tool.name === 'get_tool_details').execute({}, { tool_name: 'insert_image' }));
+  assert.equal(mediaDetails.requires_confirmation, true);
+  const skills = JSON.parse(tools.find(tool => tool.name === 'list_skills').execute({}, {}));
+  assert.equal(skills.length, 5);
+  const skill = JSON.parse(tools.find(tool => tool.name === 'get_skill').execute({}, { name: 'create_flowchart' }));
+  assert.ok(skill.tools.includes('batch_create_shapes'));
+  assert.ok(skill.steps.length > 0);
+  assert.throws(() => tools.find(tool => tool.name === 'get_skill').execute({}, { name: 'missing' }));
+});
+
+test('agent validates tool arguments and rejects failed commands', async () => {
+  const { getAgentTools, validateToolArguments } = loadAgentTools();
+  const tools = getAgentTools();
+  const batch = tools.find(tool => tool.name === 'batch_create_shapes');
+  for (const args of [{ count: 2 }, { shape_type: 'rect', count: 1.5 }, { shape_type: 'rect', count: 21 }, { shape_type: 'missing', count: 2 }]) {
+    assert.throws(() => validateToolArguments(batch, args));
+  }
+  validateToolArguments(batch, { shape_type: 'rect', count: 2, columns: 0 });
+  assert.throws(() => validateToolArguments(batch, { shape_type: 'rect', count: 2, 制: 1 }), /允许参数:.*shape_type/);
+  assert.throws(() => validateToolArguments(batch, { shape_type: 'rect', count: 2, toString: 'invalid' }), /未知参数/);
+  assert.throws(() => validateToolArguments(batch, { shape_type: 'rect', count: 2, width: 0 }), /数值参数/);
+  await assert.rejects(tools.find(tool => tool.name === 'delete').execute({
+    commands: { execute: async () => ({ success: false, message: 'not selected' }) },
+  }, {}));
+});
+
+test('agent connects only existing document ids and never falls back to names or indices', () => {
+  const tools = loadAgentTools().getAgentTools();
+  const connect = tools.find(tool => tool.name === 'connect_elements');
+  const edges = [];
+  const editor = {
+    document: { getNode: id => ['node-a', 'node-b'].includes(id) ? { id } : undefined },
+    documentCommands: { insertEdge: edge => edges.push(edge) },
+    renderer: {
+      getNode: id => ['node-a', 'node-b'].includes(id)
+        ? { getBounds: () => ({ x: id === 'node-a' ? 0 : 200, y: 0, width: 120, height: 72 }) }
+        : undefined
+    },
+  };
+  assert.throws(() => connect.execute(editor, { from: '1', to: 'node-b' }));
+  assert.throws(() => connect.execute(editor, { from: 'node-a', to: 'node-a' }));
+  connect.execute(editor, { from: 'node-a', to: 'node-b' });
+  assert.equal(edges[0].from.nodeId, 'node-a');
+  assert.equal(edges[0].to.nodeId, 'node-b');
+});
+
+test('agent uses dynamic connector ports and rejects overlapping nodes', () => {
+  const connect = loadAgentTools().getAgentTools().find(tool => tool.name === 'connect_elements');
+  for (const [x, y] of [
+    [300, 0], [-300, 0], [0, 300], [0, -300],
+  ]) {
+    const edges = [];
+    const editor = {
+      document: { getNode: id => ({ id }) },
+      documentCommands: { insertEdge: edge => edges.push(edge) },
+      renderer: {
+        getNode: id => id === 'from' || id === 'to' ? {
+          getBounds(type, relative) {
+            assert.equal(type, 'box');
+            assert.equal(relative, 'page');
+            return { x: id === 'from' ? 0 : x, y: id === 'from' ? 0 : y, width: 120, height: 72 };
+          },
+        } : undefined
+      },
+    };
+    connect.execute(editor, { from: 'from', to: 'to' });
+    assert.equal(edges[0].from.port.side, 'auto');
+    assert.equal(edges[0].to.port.side, 'auto');
+    editor.renderer.getNode = () => ({ getBounds: () => ({ x: 0, y: 0, width: 120, height: 72 }) });
+    assert.throws(() => connect.execute(editor, { from: 'from', to: 'to' }), /重叠/);
+    assert.equal(edges.length, 1);
+  }
+});
+
+test('agent configuration accepts only the current complete format and bounded settings', () => {
+  let stored;
+  let sessionKey;
+  const configModule = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-config.ts', {}, {
+    URL, localStorage: { getItem: () => stored, setItem(_key, value) { stored = value; } },
+    sessionStorage: {
+      getItem: () => sessionKey ?? null,
+      setItem(_key, value) { sessionKey = value; },
+      removeItem() { sessionKey = undefined; },
+    },
+  });
+  const config = { ...configModule.loadAgentConfig(), apiKey: 'example', rememberApiKey: true };
+  assert.equal(configModule.isConfigValid(config), true);
+  assert.equal(config.provider, 'openai');
+  assert.equal(config.rememberApiKey, true);
+  assert.equal(configModule.AGENT_PROVIDERS.length, 10);
+  assert.equal(configModule.getApiEndpoint({ ...config, provider: 'anthropic', apiUrl: 'https://api.anthropic.com/v1/' }), 'https://api.anthropic.com/v1/messages');
+  assert.equal(configModule.getApiEndpoint({ ...config, provider: 'anthropic', apiUrl: 'https://example.test/v1/messages' }), 'https://example.test/v1/messages');
+  assert.equal(configModule.isConfigValid({ ...config, provider: 'missing' }), false);
+  assert.equal(configModule.isConfigValid({ ...config, provider: 'ollama', apiKey: '' }), true);
+  assert.equal(configModule.isConfigValid({ ...config, provider: 'custom', apiKey: '' }), false);
+  configModule.saveAgentConfig(config);
+  assert.equal(configModule.loadAgentConfig().apiKey, 'example');
+  assert.equal(JSON.parse(stored).apiKey, 'example');
+  assert.equal(sessionKey, undefined);
+  configModule.saveAgentConfig({ ...config, rememberApiKey: false });
+  assert.equal(configModule.loadAgentConfig().apiKey, 'example');
+  assert.equal(sessionKey, 'example');
+  assert.equal(JSON.parse(stored).apiKey, '');
+  stored = JSON.stringify({ ...config, rememberApiKey: false, apiKey: 'legacy-key' });
+  sessionKey = 'current-session-key';
+  assert.equal(configModule.loadAgentConfig().apiKey, 'current-session-key');
+  assert.equal(sessionKey, 'current-session-key');
+  sessionKey = undefined;
+  stored = JSON.stringify({ ...config, rememberApiKey: false, apiKey: 'legacy-key' });
+  assert.equal(configModule.loadAgentConfig().apiKey, 'legacy-key');
+  assert.equal(JSON.parse(stored).apiKey, '');
+  assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'javascript:example' }), false);
+  assert.throws(() => configModule.saveAgentConfig({ ...config, maxHistoryMessages: -1 }));
+  stored = JSON.stringify({ ...config, contextTokenBudget: undefined });
+  assert.equal(configModule.loadAgentConfig().contextTokenBudget, 12000);
+  stored = JSON.stringify({ ...config, contextTokenBudget: 99999 });
+  assert.equal(configModule.loadAgentConfig().contextTokenBudget, 12000);
+  stored = JSON.stringify({ apiKey: 'old-format' });
+  sessionKey = undefined;
+  assert.equal(configModule.loadAgentConfig().apiKey, '');
+});
+
+test('agent canvas info returns bounded logical nodes, text, connections and truncation metadata', () => {
+  const tool = loadAgentTools().getAgentTools().find(candidate => candidate.name === 'get_canvas_info');
+  const document = {
+    nodes: [
+      { id: 'start-id', type: 'Task', version: 1, data: { x: 10, y: 20, width: 120, height: 72, text: 'Start' }, children: [] },
+      {
+        id: 'end-id', type: 'Task', version: 1, data: { x: 300, y: 20, width: 120, height: 72 }, children: [
+          { id: 'end-text', type: 'Text', version: 1, data: { text: 'Finish' }, children: [] },
+        ]
+      },
+    ],
+    edges: [{
+      id: 'edge-id', parentId: null,
+      from: { nodeId: 'start-id', port: { side: 'right', percent: 0.5 } },
+      to: { nodeId: 'end-id', port: { side: 'left', percent: 0.5 } },
+      data: { routeType: 'orthogonal' },
+    }],
+  };
+  const editor = {
+    document: { snapshot: () => document },
+    app: { tree: { children: [{}, {}], scaleX: 1.25 }, editor: { list: [] } },
+    renderer: { getId: element => element.id },
+  };
+  const summary = JSON.parse(tool.execute(editor, {}));
+  assert.equal(summary.nodeCount, 3);
+  assert.equal(summary.edgeCount, 1);
+  assert.equal(summary.zoomPercent, 125);
+  assert.equal(summary.nodes.find(node => node.id === 'end-id').text, 'Finish');
+  assert.equal(summary.edges[0].from.nodeId, 'start-id');
+  assert.equal(summary.edges[0].to.port.side, 'left');
+  assert.equal(summary.truncated, false);
+
+  document.nodes = Array.from({ length: 130 }, (_, index) => ({
+    id: `node-${index}`, type: 'Task', version: 1, data: { x: index, y: 0 }, children: [],
+  }));
+  const large = JSON.parse(tool.execute(editor, {}));
+  assert.equal(large.nodeCount, 130);
+  assert.equal(large.nodes.length, 80);
+  assert.equal(large.truncated, true);
+});
+
+test('agent search returns document ids and style/text tools target them without changing selection', async () => {
+  const tools = loadAgentTools().getAgentTools();
+  const nodes = [{ id: '123-node', type: 'Task', data: { text: 'Approval', x: 50 }, children: [] }];
+  const calls = [];
+  const editor = {
+    document: { snapshot: () => ({ nodes, edges: [] }), getNode: id => nodes.find(node => node.id === id) },
+    app: { editor: { list: [] } },
+    commands: { async execute(name, payload) { calls.push({ name, payload }); return { success: true }; } },
+  };
+  const result = JSON.parse(tools.find(tool => tool.name === 'search_elements').execute(editor, { query: 'approval' }));
+  assert.equal(result.matches[0].id, '123-node');
+  await tools.find(tool => tool.name === 'set_style').execute(editor, { ids: ['123-node'], fill: 'red' });
+  await tools.find(tool => tool.name === 'modify_text').execute(editor, { ids: ['123-node'], text: 'Done' });
+  assert.equal(JSON.stringify(calls[0].payload), JSON.stringify({ ids: ['123-node'], patch: { fill: 'red' } }));
+  assert.equal(calls[1].payload.patch.text, 'Done');
+  assert.equal(editor.app.editor.list.length, 0);
+  assert.throws(() => tools.find(tool => tool.name === 'set_style').execute(editor, { ids: ['missing'], fill: 'red' }));
+  assert.equal(calls.length, 2);
+});
+
+test('agent clears selection and fits the view after a drawing turn', async () => {
+  const toolRuns = [];
+  const adjustments = [];
+  const toolModule = {
+    getAgentTools: () => [{
+      name: 'create_shape',
+      description: 'create',
+      category: 'shape',
+      parameters: { type: 'object', properties: {} },
+      execute: () => { toolRuns.push('create'); return JSON.stringify({ ok: true }); },
+    }],
+    validateToolArguments() { },
+  };
+  const service = createAgentService({ setTimeout }, toolModule);
+  service.editor = {
+    beginTransaction() { },
+    endTransaction() { },
+    app: { editor: { cancel: () => adjustments.push('cancel') } },
+    commands: { execute: (id) => adjustments.push(id) },
+  };
+  service.requestChat = async () => ({
+    content: '',
+    toolCalls: [{ id: 't1', type: 'function', function: { name: 'create_shape', arguments: '{}' } }],
+  });
+  // 第二轮请求返回纯文本，结束回合。
+  let round = 0;
+  const originalRequest = service.requestChat;
+  service.requestChat = async (...args) => {
+    round++;
+    if (round === 1) return originalRequest(...args);
+    return { content: '画好了', toolCalls: [] };
+  };
+  await service.processMessage('画一个节点');
+  assert.deepEqual(toolRuns, ['create']);
+  assert.deepEqual(adjustments, [], ' adjustment waits for the next frame');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(adjustments, ['cancel', 'viewFit']);
+
+  // 只聊天不画图：不应触发适应。
+  const chatOnly = createAgentService({}, toolModule);
+  chatOnly.editor = {
+    beginTransaction() { }, endTransaction() { },
+    app: { editor: { cancel: () => adjustments.push('cancel-should-not-run') } },
+    commands: { execute: (id) => adjustments.push(id) },
+  };
+  chatOnly.requestChat = async () => ({ content: '你好', toolCalls: [] });
+  await chatOnly.processMessage('你好');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(adjustments.length, 2, ' chat-only turns must not adjust the view');
+});
+
+for (const [mode, outcome] of [['standard', 'success'], ['stream', 'limit']]) {
+  {
+    test(`agent ${mode} closes its history batch on ${outcome}`, async () => {
+      const { AgentService } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
+        './agent-config': { isConfigValid: () => true },
+        './agent-tools': { getAgentTools: () => [] },
+        './agent-client': { requestChat: () => response() },
+        './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+      }, { AbortController, structuredClone });
+      let depth = 0;
+      let endings = 0;
+      let requests = 0;
+      const editor = {
+        beginTransaction() { depth++; },
+        endTransaction() { depth--; endings++; },
+        autoSave: { async flush() { } },
+      };
+      const service = new AgentService(editor, { maxHistoryMessages: 20 });
+      service.getCanvasContext = () => '';
+      service.executeToolCall = async () => {
+        if (outcome === 'tool failure') throw new Error('tool failed');
+        return { name: 'test', arguments: {}, success: true, result: 'ok' };
+      };
+      const toolCalls = [{ id: 'tool-1', type: 'function', function: { name: 'test', arguments: '{}' } }];
+      function response() {
+        assert.equal(depth, 0, 'network requests must not hold history transactions');
+        requests++;
+        if (outcome === 'request failure' && requests > 1) throw new Error('request failed');
+        return requests === 1 || outcome === 'limit'
+          ? { content: '', toolCalls }
+          : { content: 'done', toolCalls: [] };
+      }
+      await service.processMessage('test', mode === 'stream' ? { onToken() { } } : {});
+      assert.equal(depth, 0);
+      assert.equal(endings, outcome === 'limit' ? 40 : 1);
+      if (outcome === 'limit') assert.equal(requests, 40);
+      const history = service.getHistory();
+      for (const [index, message] of history.entries()) {
+        for (const call of message.tool_calls ?? []) {
+          assert.ok(history.slice(index + 1).some(result => result.role === 'tool' && result.tool_call_id === call.id));
+        }
+      }
+    });
+  }
+}

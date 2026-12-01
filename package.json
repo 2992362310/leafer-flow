@@ -8,7 +8,7 @@
     "node": "^20.19.0 || >=22.12.0"
   },
   "scripts": {
-    "test": "node --test scripts/runtime.test.mjs",
+    "test": "node --test scripts/document.test.mjs scripts/connector.test.mjs scripts/resources.test.mjs scripts/agent.test.mjs scripts/agent-context.test.mjs scripts/editor.test.mjs",
     "typecheck": "pnpm -r typecheck",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "dev": "pnpm --filter @leafer-flow/web dev",

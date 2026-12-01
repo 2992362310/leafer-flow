@@ -14,9 +14,13 @@ import {
   chooseAutoPort,
   inferSideByVector,
   type ConnectorSide,
-  type PortUsage,
 } from "./connector-ports";
-import { intersectsBounds, routeAroundObstacles, type RoutingBounds } from "./connector-routing";
+import {
+  intersectsBounds,
+  routeAroundObstacles,
+  routeCrossesObstacles,
+  type RoutingBounds,
+} from "./connector-routing";
 import {
   arcControlPoint,
   sampleCatmullRom,
@@ -127,6 +131,10 @@ const DEFAULT_MARGIN = 0;
 const DEFAULT_CORNER_RADIUS = 10;
 const DEFAULT_BEZIER_CURVATURE = 0.45;
 const HANDLE_SIZE = 8;
+/** Dash pattern applied when a route cannot avoid crossing an element. */
+const CROSSING_DASH_PATTERN = [6, 4];
+/** Skip crossing detection on extremely dense canvases to keep updates cheap. */
+const MAX_CROSSING_OBSTACLES = 160;
 /** Keep in sync with connector-labels.ts (avoid circular import). */
 const CONNECTOR_LABEL_OFFSET_X = "__connectorLabelOffsetX";
 const CONNECTOR_LABEL_OFFSET_Y = "__connectorLabelOffsetY";
@@ -151,13 +159,20 @@ export class Connector extends Group {
   private isUpdating = false;
   private waypoints: IPointData[] = [];
   private waypointHandles: Rect[] = [];
+  /** True when the current route cannot avoid passing through an element. */
+  private routeCrossing = false;
+  /** Dash pattern configured by the user; restored once the route stops crossing. */
+  private userDashPattern?: number[];
   /** Labels that should follow this connector's geometry on every update(). */
   private readonly attachedLabels = new Set<IUI>();
 
   constructor(app: App, options: ConnectorOptions) {
     super({
       name: "连接线",
-      editable: false,
+      // The editor selector only picks elements whose editable !== false
+      // (EditSelect.findOne walks the hit path for the first editable leaf),
+      // so the group itself must stay editable while children stay false.
+      editable: true,
       hittable: true,
       stroke: options.stroke || "#278bfe",
       strokeWidth: options.strokeWidth ?? 2,
@@ -193,8 +208,12 @@ export class Connector extends Group {
     this.fromHandle = createHandle();
     this.toHandle = createHandle();
     this.hittable = true;
-    this.editable = false;
+    this.editable = true;
     this.draggable = false;
+    // Connector geometry is fully derived from its endpoints, so direct
+    // canvas transforms must never be applied to the connector group
+    // (multi-select moves still translate it via the editor list).
+    this.editConfig = { moveable: false, resizeable: false, rotateable: false, skewable: false };
     this.add([this.hitArea, this.wire, this.fromHandle, this.toHandle]);
     this.bindEndpointHandle(this.fromHandle, "from");
     this.bindEndpointHandle(this.toHandle, "to");
@@ -538,9 +557,13 @@ export class Connector extends Group {
         this.wire.__updatePath();
         this.lastRoutePoints = readLinkerRoutePoints(this.wire);
       };
+      // Obstacles are shared by the detour attempt and the crossing check below;
+      // collecting them walks every node, so memoize per update.
+      let cachedObstacles: RoutingBounds[] | null = null;
+      const getObstacles = (): RoutingBounds[] => cachedObstacles ??= this.getRoutingObstacles();
       applyMiddlePoints(middlePoints);
       if (isPolylineRoute && !this.waypoints.length && !this.options.onDraw) {
-        const obstacles = this.getRoutingObstacles();
+        const obstacles = getObstacles();
         const probe = [endpoints.from.paddingPoint, ...simpleMiddle, endpoints.to.paddingPoint];
         if (routeIntersectsObstacles(probe, obstacles)) {
           const route = routeAroundObstacles(
@@ -570,6 +593,7 @@ export class Connector extends Group {
         }
       }
       if (this.lastRoutePoints.length < 2) this.lastRoutePoints = points.map(clonePoint);
+      this.updateCrossingMarker(getObstacles());
       this.hitArea.path = this.wire.__.path;
       this.hitArea.strokeWidth = Math.max(getNumericProperty(this.wire, "strokeWidth", 2) + 10, 12);
       this.positionHandles(endpoints.from.linkPoint, endpoints.to.linkPoint);
@@ -684,6 +708,23 @@ export class Connector extends Group {
     return this.lastRoutePoints.map(clonePoint);
   }
 
+  /** Whether the current route passes through an element it could not avoid. */
+  isCrossingObstacles() {
+    return this.routeCrossing;
+  }
+
+  /** Detect unavoidable element crossings and mark the wire with a dash pattern. */
+  private updateCrossingMarker(obstacles: RoutingBounds[]) {
+    const crossing = obstacles.length > 0
+      && obstacles.length <= MAX_CROSSING_OBSTACLES
+      && this.lastRoutePoints.length >= 2
+      && routeCrossesObstacles(this.lastRoutePoints, obstacles);
+    this.routeCrossing = crossing;
+    // syncConnectorStyle() resets the dash from user style on every update,
+    // so the marker has to be re-applied idempotently.
+    this.wire.dashPattern = crossing ? CROSSING_DASH_PATTERN : this.userDashPattern;
+  }
+
   private getRoutingObstacles(): RoutingBounds[] {
     const obstacles: RoutingBounds[] = [];
     const visit = (nodes: IUI[]) => {
@@ -728,27 +769,6 @@ export class Connector extends Group {
     };
     visit((this.rootApp.tree.children as IUI[] | undefined) ?? []);
     return routes.slice(0, 24);
-  }
-
-  /** Anchors already used by other connectors on the given node. */
-  private getOccupiedPorts(node: IUI): PortUsage[] {
-    const ports: PortUsage[] = [];
-    const visit = (nodes: IUI[]) => {
-      for (const item of nodes) {
-        if (item instanceof Connector) {
-          if (item === this) continue;
-          const ends = item.lastEndpoints;
-          if (!ends) continue;
-          if (item.fromNode === node) ports.push({ side: ends.from.side, percent: ends.from.percent });
-          if (item.toNode === node) ports.push({ side: ends.to.side, percent: ends.to.percent });
-          continue;
-        }
-        const children = (item as IUI & { children?: IUI[] }).children;
-        if (children) visit(children);
-      }
-    };
-    visit((this.rootApp.tree.children as IUI[] | undefined) ?? []);
-    return ports;
   }
 
   private scheduleUpdate() {
@@ -812,7 +832,6 @@ export class Connector extends Group {
           toCenter,
           this.options.padding,
           this.options.margin,
-          this.getOccupiedPorts(this.fromNode),
         ),
         to: resolveNodeEndpoint(
           this.toNode,
@@ -820,7 +839,6 @@ export class Connector extends Group {
           fromCenter,
           this.options.padding,
           this.options.margin,
-          this.getOccupiedPorts(this.toNode),
         ),
       };
     }
@@ -847,7 +865,6 @@ export class Connector extends Group {
           toReference,
           this.options.padding,
           this.options.margin,
-          this.getOccupiedPorts(this.fromNode),
         )
         : this.fromPoint
           ? pointEndpoint(this.fromPoint, inferSideByVector(this.fromPoint, toReference))
@@ -859,7 +876,6 @@ export class Connector extends Group {
           fromReference,
           this.options.padding,
           this.options.margin,
-          this.getOccupiedPorts(this.toNode),
         )
         : this.targetPoint
           ? pointEndpoint(this.targetPoint, inferSideByVector(this.targetPoint, fromReference))
@@ -902,7 +918,8 @@ export class Connector extends Group {
 
     this.wire.stroke = state.stroke ?? this.wire.stroke;
     this.wire.strokeWidth = state.strokeWidth ?? this.wire.strokeWidth;
-    this.wire.dashPattern = state.dashPattern;
+    this.userDashPattern = state.dashPattern;
+    this.wire.dashPattern = this.routeCrossing ? CROSSING_DASH_PATTERN : state.dashPattern;
     this.wire.startArrow = state.startArrow;
     this.wire.endArrow = state.endArrow;
     this.hitArea.strokeWidth = Math.max(getNumericProperty(this.wire, "strokeWidth", 2) + 10, 12);
@@ -1139,7 +1156,6 @@ function resolveNodeEndpoint(
   toward: IPointData,
   globalPadding = DEFAULT_PADDING,
   globalMargin = DEFAULT_MARGIN,
-  usedPorts: PortUsage[] = [],
 ): ConnectorPoint {
   if (option?.linkPoint) {
     const side =
@@ -1152,7 +1168,7 @@ function resolveNodeEndpoint(
   const bounds = getNodeBoundsBox(node) ?? { x: 0, y: 0, width: 0, height: 0 };
   const auto = !option?.side || option.side === "auto";
   const resolved = auto
-    ? chooseAutoPort(bounds, toward, usedPorts)
+    ? chooseAutoPort(bounds, toward)
     : { side: option.side as ConnectorSide, percent: clamp(option?.percent ?? 0.5, 0, 1) };
   const side = resolved.side;
   const percent = resolved.percent;

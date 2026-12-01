@@ -1,0 +1,418 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadModule, builtinRequire, createHistory, createDocumentRuntime, createNodeProjection } from './runtime-helpers.mjs';
+
+test('element commands move selected roots once and respect locked ancestors', () => {
+  const { document, commands } = createDocumentRuntime();
+  commands.insertNode({
+    id: 'group', type: 'Group', version: 1, data: { x: 10, y: 20 }, children: [
+      { id: 'child', type: 'Rect', version: 1, data: { x: 3, y: 4 }, children: [] },
+    ]
+  });
+  commands.insertNode({ id: 'locked', type: 'Rect', version: 1, data: { locked: true, x: 2 }, children: [] });
+  assert.equal(commands.moveElements(['child', 'group', 'group', 'locked'], 5, -2), 1);
+  assert.equal(document.getNode('group').data.x, 15);
+  assert.equal(document.getNode('child').data.x, 3);
+  assert.equal(document.getNode('locked').data.x, 2);
+  commands.setElementState(['group'], { locked: true });
+  const revision = document.revision;
+  assert.equal(commands.moveElements(['child'], 1, 1), 0);
+  assert.equal(document.revision, revision);
+  assert.throws(() => commands.moveElements(['child'], Infinity, 1), /finite/);
+  assert.equal(commands.unlockAll(), 2);
+  assert.equal(commands.moveElements(['child'], 1, 1), 1);
+});
+
+test('element commands move floating endpoints and label offsets without changing node bindings', () => {
+  const { document, commands } = createDocumentRuntime();
+  commands.insertNode({ id: 'node', type: 'Rect', version: 1, data: {}, children: [] });
+  commands.insertEdge({ id: 'edge', parentId: null, from: { nodeId: 'node', port: {} }, to: { x: 10, y: 20 }, data: { waypoints: [{ x: 5, y: 6 }] } });
+  commands.insertNode({ id: 'label', type: 'Text', version: 1, data: {}, children: [], label: { edgeId: 'edge', offsetX: 2, offsetY: 3 } });
+  assert.equal(commands.moveElements(['edge'], 3, 4), 1);
+  const edge = document.snapshot().edges[0];
+  assert.equal(edge.from.nodeId, 'node');
+  assert.equal(edge.to.x, 13);
+  assert.equal(edge.data.waypoints[0].y, 10);
+  assert.equal(commands.moveElements(['label'], -1, 2), 1);
+  assert.equal(document.getNode('label').label.offsetX, 1);
+  assert.equal(document.getNode('label').label.offsetY, 5);
+});
+
+test('element commands preserve relative order across nodes and edges and skip no-op history', () => {
+  const { document, commands } = createDocumentRuntime();
+  for (const id of ['a', 'b', 'c']) commands.insertNode({ id, type: 'Rect', version: 1, data: {}, children: [] });
+  commands.insertEdge({ id: 'edge', parentId: null, from: { x: 0, y: 0 }, to: { x: 10, y: 10 }, data: {} });
+  const order = () => [...document.snapshot().nodes, ...document.snapshot().edges]
+    .sort((left, right) => (left.data.zIndex ?? 0) - (right.data.zIndex ?? 0)).map(item => item.id).join(',');
+  assert.equal(commands.reorderElements(['b', 'a'], 'bringForward'), 2);
+  assert.equal(order(), 'c,a,b,edge');
+  commands.reorderElements(['b', 'a'], 'sendToBack');
+  assert.equal(order(), 'a,b,c,edge');
+  commands.reorderElements(['edge', 'a'], 'bringToFront');
+  assert.equal(order(), 'b,c,a,edge');
+  const revision = document.revision;
+  assert.equal(commands.reorderElements(['edge'], 'bringToFront'), 0);
+  assert.equal(document.revision, revision);
+  commands.setElementState(['a', 'edge'], { visible: false, locked: true });
+  assert.equal(document.getNode('a').data.visible, false);
+  assert.equal(document.snapshot().edges[0].data.locked, true);
+});
+
+test('auto layout calculates positions from document edges without mutating its input', () => {
+  const { document, commands } = createDocumentRuntime();
+  commands.insertNode({ id: 'start', type: 'Rect', version: 1, data: { x: 0, y: 0, width: 80, height: 40 }, children: [] });
+  commands.insertNode({ id: 'end', type: 'Rect', version: 1, data: { x: 10, y: 10, width: 80, height: 40 }, children: [] });
+  commands.insertEdge({ id: 'edge', parentId: null, from: { nodeId: 'start', port: {} }, to: { nodeId: 'end', port: {} }, data: {} });
+  const input = document.snapshot();
+  const layout = loadModule('packages/builtin-plugins/src/builtin/plugins/auto-layout/layout-engine.ts', {
+    dagre: builtinRequire('dagre'),
+  });
+  const result = layout.autoLayout(input, ['start', 'end'], { marginX: 0, marginY: 0 });
+  assert.equal(result.success, true);
+  assert.equal(result.movedCount >= 1, true);
+  assert.equal(result.positions.start.y < result.positions.end.y, true);
+  assert.equal(document.snapshot().nodes[1].data.y, 10);
+  assert.equal(layout.autoLayout(input, ['missing']).success, false);
+  const locked = structuredClone(input);
+  locked.nodes.forEach(node => { node.data.locked = true; });
+  assert.match(layout.autoLayout(locked, ['start', 'end']).message, /锁定/);
+});
+
+test('template flow graphs become one document transaction with mapped endpoints, labels and settings', () => {
+  const { document, commands } = createDocumentRuntime();
+  const graph = {
+    nodes: [
+      { id: 'template:start', kind: 'startEnd', text: 'Start', x: 10, y: 20, width: 100, height: 50 },
+      { id: 'template:task', kind: 'process', text: 'Task', x: 180, y: 20, width: 120, height: 60, style: { fill: '#abcdef', stroke: '#123456', strokeWidth: 3 } },
+    ],
+    edges: [{ id: 'template:edge', from: 'template:start', to: 'template:task', fromSide: 'right', toSide: 'left', label: 'Next', routeType: 'bezier' }],
+  };
+  const revision = document.revision;
+  const inserted = commands.insertFlowGraph(graph, kind => ({ fill: '#fff', stroke: '#000', strokeWidth: 2 }), { connectorRouteType: 'bezier' });
+  const snapshot = document.snapshot();
+  assert.equal(document.revision, revision + 1);
+  assert.equal(inserted.nodeIds.length, 2);
+  assert.equal(inserted.edgeCount, 1);
+  assert.equal(inserted.labelCount, 1);
+  assert.equal(snapshot.nodes[1].data.style.fill, '#abcdef');
+  assert.equal(snapshot.edges[0].from.nodeId, inserted.nodeIds[0]);
+  assert.equal(snapshot.edges[0].to.nodeId, inserted.nodeIds[1]);
+  assert.equal(snapshot.nodes[2].label.edgeId, snapshot.edges[0].id);
+  assert.equal(snapshot.settings.connectorRouteType, 'bezier');
+});
+
+test('element commands place nodes and edges within declared containers and reject cycles atomically', () => {
+  const { document, commands } = createDocumentRuntime();
+  commands.insertNode({ id: 'group', type: 'Group', version: 1, data: {}, children: [] });
+  commands.insertNode({ id: 'node', type: 'Rect', version: 1, data: { x: 10, y: 20 }, children: [] });
+  commands.insertEdge({ id: 'edge', parentId: null, from: { x: 0, y: 0 }, to: { x: 10, y: 10 }, data: {} });
+  assert.equal(commands.placeElement('node', 'group', 'inside'), true);
+  assert.equal(document.getNode('group').children[0].id, 'node');
+  assert.equal(document.getNode('node').data.x, 10);
+  commands.placeElement('edge', 'node', 'before');
+  assert.equal(document.snapshot().edges[0].parentId, 'group');
+  assert.equal(document.snapshot().edges[0].data.zIndex < document.getNode('node').data.zIndex, true);
+  const revision = document.revision;
+  assert.throws(() => commands.placeElement('group', 'node', 'before'), /descendant/);
+  assert.throws(() => commands.placeElement('node', 'node', 'after'), /itself/);
+  assert.throws(() => commands.placeElement('edge', 'node', 'inside'), /does not accept/);
+  assert.equal(document.revision, revision);
+  commands.placeElement('node', 'group', 'after');
+  assert.equal(document.getNode('group').children.length, 0);
+  assert.equal(document.snapshot().nodes.some(node => node.id === 'node'), true);
+});
+
+test('node types apply defaults and reject invalid creation without changing the document', () => {
+  const { document, nodeTypes, commands } = createDocumentRuntime();
+  const contribution = {
+    type: 'example.card', version: 3, label: 'Card', pluginId: 'example', defaults: { title: 'Untitled', width: 120 },
+    validate(data) { if (typeof data.title !== 'string') throw new Error('Invalid title'); },
+    render: () => ({ tag: 'Group' }),
+  };
+  let changes = 0;
+  nodeTypes.subscribe(() => changes++);
+  const release = nodeTypes.register(contribution);
+  const id = commands.createNode('example.card', { title: 'Created' });
+  assert.equal(document.getNode(id).version, 3);
+  assert.equal(document.getNode(id).data.width, 120);
+  assert.equal(document.getNode(id).data.title, 'Created');
+  const revision = document.revision;
+  assert.throws(() => commands.createNode('example.card', { title: 12 }), /Invalid title/);
+  assert.equal(document.revision, revision);
+  assert.throws(() => nodeTypes.register(contribution), /already registered/);
+  assert.equal(nodeTypes.get('example.card', 1), undefined);
+  nodeTypes.unregisterByPlugin('example');
+  assert.equal(changes, 2);
+  nodeTypes.register(contribution);
+  release();
+  assert.equal(nodeTypes.get('example.card'), contribution);
+  const stop = nodeTypes.subscribe(() => {
+    if (nodeTypes.get('example.failed')) throw new Error('Renderer rejected type');
+  });
+  assert.throws(() => nodeTypes.register({ ...contribution, type: 'example.failed' }), /Renderer rejected type/);
+  assert.equal(nodeTypes.get('example.failed'), undefined);
+  stop();
+});
+
+test('element state projects to custom nodes and survives connector interaction readback', () => {
+  const { document, adapter } = createNodeProjection();
+  const snapshot = document.snapshot();
+  snapshot.nodes = [{ id: 'custom', type: 'example.unknown', version: 2, data: { visible: false, locked: true, zIndex: 5 }, children: [] }];
+  snapshot.edges = [{ id: 'edge', parentId: null, from: { x: 1, y: 2 }, to: { x: 10, y: 20 }, data: { visible: false, locked: true, zIndex: 6 } }];
+  adapter.render(snapshot);
+  assert.equal(adapter.getNode('custom').visible, false);
+  assert.equal(adapter.getNode('custom').locked, true);
+  assert.equal(adapter.getNode('custom').zIndex, 5);
+  assert.equal(adapter.getNode('edge').locked, true);
+  const roundTrip = adapter.readInteraction(snapshot);
+  assert.equal(roundTrip.edges[0].data.visible, false);
+  assert.equal(roundTrip.edges[0].data.locked, true);
+  assert.equal(roundTrip.edges[0].data.zIndex, 6);
+});
+
+test('document grouping and ungrouping preserve positions, order and nested connector geometry', () => {
+  const { document, commands } = createDocumentRuntime();
+  commands.insertNode({ id: 'a', type: 'Rect', version: 1, data: { x: 100, y: 80, width: 40, height: 30, zIndex: 0 }, children: [] });
+  commands.insertNode({ id: 'b', type: 'Rect', version: 1, data: { x: 220, y: 160, width: 60, height: 40, zIndex: 1 }, children: [] });
+  commands.insertEdge({ id: 'wire', parentId: null, from: { nodeId: 'a', port: {} }, to: { nodeId: 'b', port: {} }, data: { waypoints: [{ x: 180, y: 120 }] } });
+  const grouped = commands.groupElements(['a', 'b']);
+  const group = document.getNode(grouped.id);
+  assert.equal(group.type, 'Group');
+  assert.equal(group.data.x, 100);
+  assert.equal(group.children[0].data.x, 0);
+  assert.equal(group.children[1].data.x, 120);
+  assert.equal(document.snapshot().edges[0].parentId, grouped.id);
+  assert.equal(document.snapshot().edges[0].data.waypoints[0].x, 80);
+  const ungrouped = commands.ungroupElements([grouped.id]);
+  assert.equal(ungrouped.ids.length, 2);
+  assert.equal(document.getNode('a').data.x, 100);
+  assert.equal(document.getNode('b').data.y, 160);
+  assert.equal(document.snapshot().edges[0].parentId, null);
+  assert.equal(document.snapshot().edges[0].data.waypoints[0].x, 180);
+});
+
+test('document clipboard remaps nested ids, connector bindings, labels and retained assets', async () => {
+  const { document, commands, resources, clipboard } = createDocumentRuntime();
+  const asset = await resources.prepare(new Blob(['copy image'], { type: 'image/png' }));
+  commands.insertNode({
+    id: 'group', type: 'Group', version: 1, data: { x: 10, y: 20 }, children: [
+      { id: 'image', type: 'Image', version: 1, data: { assetId: asset.id, x: 0, y: 0 }, children: [] },
+      { id: 'target', type: 'Rect', version: 1, data: { x: 100, y: 50 }, children: [] },
+      { id: 'label', type: 'Text', version: 1, data: { text: 'bind' }, children: [] },
+    ]
+  }, undefined, [asset]);
+  document.transact('Add edge and label binding', draft => {
+    draft.edges.push({ id: 'edge', parentId: 'group', from: { nodeId: 'image', port: {} }, to: { nodeId: 'target', port: {} }, data: {} });
+    draft.nodes[0].children.find(node => node.id === 'label').label = { edgeId: 'edge', offsetX: 3, offsetY: 4 };
+  });
+  assert.equal(clipboard.copy(['group']), 5);
+  commands.cutElements(['group']);
+  assert.equal(document.snapshot().nodes.length, 0);
+  const pasted = clipboard.paste();
+  assert.equal(pasted.length, 1);
+  const clone = document.getNode(pasted[0]);
+  assert.notEqual(clone.id, 'group');
+  const copiedImage = clone.children.find(node => node.type === 'Image');
+  const copiedTarget = clone.children.find(node => node.type === 'Rect');
+  const copiedLabel = clone.children.find(node => node.type === 'Text');
+  const copiedEdge = document.snapshot().edges[0];
+  assert.equal(copiedImage.data.assetId, asset.id);
+  assert.equal(copiedEdge.parentId, clone.id);
+  assert.equal(copiedEdge.from.nodeId, copiedImage.id);
+  assert.equal(copiedEdge.to.nodeId, copiedTarget.id);
+  assert.equal(copiedLabel.label.edgeId, copiedEdge.id);
+  assert.ok(resources.resolve(asset.id).startsWith('blob:'));
+});
+
+test('format painter reads and applies document styles instead of mutating Leafer nodes', () => {
+  const { document, commands, nodeTypes, resources, clipboard } = createDocumentRuntime();
+  commands.insertNode({
+    id: 'source', type: 'Group', version: 1, data: {}, children: [
+      { id: 'source-shape', type: 'Rect', version: 1, data: { fill: '#abcdef', stroke: '#111111', strokeWidth: 3 }, children: [] },
+      { id: 'source-text', type: 'Text', version: 1, data: { text: 'Source', fontSize: 16, fontWeight: 'bold', fill: '#222222' }, children: [] },
+    ]
+  });
+  commands.insertNode({
+    id: 'target', type: 'Group', version: 1, data: {}, children: [
+      { id: 'target-shape', type: 'Rect', version: 1, data: { fill: '#ffffff', stroke: '#000000' }, children: [] },
+      { id: 'target-text', type: 'Text', version: 1, data: { text: 'Target', fontSize: 12 }, children: [] },
+    ]
+  });
+  const runtime = new Map([['source', {}], ['target', {}]]);
+  const editor = {
+    app: { editor: { list: [] } },
+    document,
+    renderer: { getId: value => value === runtime.get('source') ? 'source' : 'target' },
+    documentCommands: commands,
+  };
+  const painter = loadModule('packages/core/src/action/do-format-painter.ts', {
+    '../document/model': {},
+    '../editor': {},
+    '../core/builtin-node-types': { FLOW_NODE_DOCUMENT_TYPE: 'leafer-flow.flow-node' },
+  });
+  editor.app.editor.list = [runtime.get('source')];
+  assert.equal(painter.doFormatPainterCopy(editor).success, true);
+  editor.app.editor.list = [runtime.get('target')];
+  assert.equal(painter.doFormatPainterApply(editor).success, true);
+  assert.equal(document.getNode('target-shape').data.fill, '#abcdef');
+  assert.equal(document.getNode('target-shape').data.stroke, '#111111');
+  assert.equal(document.getNode('target-text').data.text, 'Target');
+  assert.equal(document.getNode('target-text').data.fontSize, 16);
+});
+
+test('connector labels and waypoints are document data and undo as operations', () => {
+  const { document, commands } = createDocumentRuntime();
+  const { HistoryManager } = loadModule('packages/core/src/core/history.ts');
+  const history = new HistoryManager(document);
+  commands.insertNode({ id: 'from', type: 'Rect', version: 1, data: { x: 10, y: 20, width: 40, height: 20 }, children: [] });
+  commands.insertNode({ id: 'to', type: 'Rect', version: 1, data: { x: 100, y: 60, width: 30, height: 20 }, children: [] });
+  commands.insertEdge({ id: 'edge', parentId: null, from: { nodeId: 'from', port: { side: 'right', percent: 0.5 } }, to: { nodeId: 'to', port: { side: 'left', percent: 0.5 } }, data: {} });
+  const labelId = commands.addConnectorLabel('edge');
+  assert.equal(document.getNode(labelId).label.edgeId, 'edge');
+  assert.equal(document.getNode(labelId).data.x, 57);
+  assert.equal(commands.addConnectorLabel('edge'), labelId);
+  assert.equal(document.snapshot().nodes.length, 3);
+  commands.addConnectorWaypoint('edge', { x: 60, y: 45 });
+  assert.equal(document.snapshot().edges[0].data.waypoints[0].x, 60);
+  commands.removeConnectorWaypoints('edge');
+  assert.equal(document.snapshot().edges[0].data.waypoints, undefined);
+  history.undo();
+  assert.equal(document.snapshot().edges[0].data.waypoints[0].x, 60);
+  history.undo();
+  assert.equal(document.snapshot().edges[0].data.waypoints, undefined);
+  assert.equal(document.getNode(labelId).label.edgeId, 'edge');
+});
+
+test('node projection preserves unknown node data and logical children through placeholder interactions', () => {
+  const { document, adapter } = createNodeProjection();
+  const snapshot = document.snapshot();
+  snapshot.nodes = [{
+    id: 'custom', type: 'example.unknown', version: 4,
+    data: { x: 12, y: 18, metadata: { retained: true }, title: 'Original' },
+    children: [{ id: 'nested', type: 'Rect', version: 1, data: { width: 10, height: 12 }, children: [] }],
+  }];
+  adapter.render(snapshot);
+  const view = adapter.getNode('custom');
+  assert.equal(view.tag, 'Group');
+  assert.equal(view.children.length, 3);
+  assert.equal(adapter.getId(view.children[0]), 'custom');
+  assert.equal(adapter.getId(view.children[2]), 'nested');
+  assert.equal(JSON.stringify(adapter.readInteraction(snapshot).nodes), JSON.stringify(snapshot.nodes));
+  view.x = 35;
+  const moved = adapter.readInteraction(snapshot);
+  assert.equal(moved.nodes[0].data.x, 35);
+  adapter.acceptInteraction(moved);
+  view.x = 12;
+  const returned = adapter.readInteraction(moved);
+  assert.equal(returned.nodes[0].data.x, 12);
+  assert.equal(returned.nodes[0].data.title, 'Original');
+  assert.equal(returned.nodes[0].children.length, 1);
+});
+
+test('editor-internal simulate elements are neither rendered nor persisted as document nodes', () => {
+  const { document, adapter, app } = createNodeProjection();
+  const snapshot = document.snapshot();
+  snapshot.nodes = [
+    { id: 'rect', type: 'Rect', version: 1, data: { x: 0, y: 0, width: 40, height: 30 }, children: [] },
+    // Legacy phantom produced by a previous readback of the editor helper.
+    { id: 'phantom', type: 'SimulateElement', version: 1, data: { x: 0, y: 0, width: 400, height: 300 }, children: [] },
+  ];
+  snapshot.edges = [];
+  adapter.render(snapshot);
+  assert.ok(adapter.getNode('rect'));
+  assert.equal(adapter.getNode('phantom'), undefined, 'persisted simulate element must not render');
+
+  // The editor drops its multi-select helper into the zoom layer on multi-select.
+  const SimulateView = adapter.getNode('rect').constructor;
+  const helper = new SimulateView({ tag: 'SimulateElement', x: 0, y: 0, width: 400, height: 300 });
+  app.tree.add(helper);
+  const readback = adapter.readInteraction(snapshot);
+  assert.ok(readback.nodes.some(node => node.id === 'rect'), 'real elements survive readback');
+  assert.equal(
+    readback.nodes.some(node => node.type === 'SimulateElement' || node.id === 'phantom'),
+    false,
+    'editor helper must never become a document node',
+  );
+});
+
+test('document transactions validate references and discard failed edits', () => {
+  const { document, commands } = createDocumentRuntime();
+  commands.insertNode({ id: 'node', type: 'Rect', version: 1, data: { fill: 'red' }, children: [] });
+  const revision = document.revision;
+  const copy = document.snapshot();
+  copy.nodes[0].data.fill = 'blue';
+  assert.equal(document.snapshot().nodes[0].data.fill, 'red');
+  assert.throws(() => document.transact('invalid', draft => {
+    draft.nodes[0].data.fill = 'blue';
+    draft.edges.push({ id: 'edge', parentId: null, from: { nodeId: 'missing', port: {} }, to: { x: 1, y: 1 }, data: {} });
+  }), /Missing endpoint/);
+  assert.equal(document.revision, revision);
+  assert.equal(document.snapshot().nodes[0].data.fill, 'red');
+  assert.throws(() => document.replace({ schema: 'leafer-flow.document', version: 1 }, 'load', 'old format'), /Unsupported document/);
+  assert.throws(() => document.transact('async', async () => { }), /must be synchronous/);
+});
+
+test('document removal cascades through descendants, edges and labels', () => {
+  const { document, commands } = createDocumentRuntime();
+  commands.insertNode({
+    id: 'group', type: 'Group', version: 1, data: {}, children: [
+      { id: 'child', type: 'Rect', version: 1, data: {}, children: [] },
+    ]
+  });
+  commands.insertEdge({ id: 'edge', parentId: null, from: { nodeId: 'child', port: {} }, to: { x: 1, y: 1 }, data: {} });
+  commands.insertNode({ id: 'label', type: 'Text', version: 1, data: { text: 'label' }, children: [], label: { edgeId: 'edge', offsetX: 0, offsetY: 0 } });
+  commands.remove(['group']);
+  assert.equal(document.snapshot().nodes.length, 0);
+  assert.equal(document.snapshot().edges.length, 0);
+});
+
+test('document history observes commits, restores settings and resets on load', () => {
+  const { document, commands } = createDocumentRuntime();
+  const { HistoryManager } = loadModule('packages/core/src/core/history.ts');
+  const history = new HistoryManager(document);
+  commands.insertNode({ id: 'node', type: 'Rect', version: 1, data: {}, children: [] });
+  commands.updateSettings({ route: 'bezier' });
+  assert.equal(history.undoCount, 3);
+  history.undo();
+  assert.equal(document.snapshot().settings.route, undefined);
+  history.redo();
+  assert.equal(document.snapshot().settings.route, 'bezier');
+  const loaded = document.snapshot();
+  loaded.id = 'another-document';
+  document.replace(loaded, 'load', 'Open document');
+  assert.equal(history.undoCount, 1);
+  assert.equal(history.canUndo, false);
+});
+
+test('history records style, text, nested data and subpixel changes', () => {
+  const state = createHistory([{ tag: 'Group', x: 0, children: [{ text: 'before', fill: 'red' }] }]);
+  state.children[0].children[0].fill = 'blue';
+  state.history.save();
+  state.children[0].children[0].text = 'after';
+  state.history.save();
+  state.children[0].x = 0.1;
+  state.history.save();
+  assert.equal(state.history.undoCount, 4);
+  state.history.save();
+  assert.equal(state.history.undoCount, 4);
+  state.history.undo();
+  assert.equal(state.children[0].x, 0);
+  state.history.undo();
+  assert.equal(state.children[0].children[0].text, 'before');
+  state.history.undo();
+  assert.equal(state.children[0].children[0].fill, 'red');
+  state.history.redo();
+  assert.equal(state.children[0].children[0].fill, 'blue');
+});
+
+test('nested history batches commit once', () => {
+  const state = createHistory([{ x: 0 }]);
+  state.history.beginTransaction();
+  state.history.beginTransaction();
+  state.children[0].x = 1;
+  state.history.save();
+  state.history.endTransaction();
+  assert.equal(state.history.undoCount, 1);
+  state.history.endTransaction();
+  assert.equal(state.history.undoCount, 2);
+});

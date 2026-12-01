@@ -278,6 +278,7 @@ export default class Editor {
     name: string,
     startPoint: IPointData,
     size: { width: number; height: number },
+    options: { select?: boolean } = {},
   ): IUI | null {
     if (this.disposed) return null;
     const tool = this.toolRegistry.get(name);
@@ -292,7 +293,7 @@ export default class Editor {
     element.destroy();
     this.documentCommands.insertNode(node);
     const rendered = this.renderer.getNode(node.id);
-    if (rendered) this.app.editor.select(rendered);
+    if (rendered && options.select !== false) this.app.editor.select(rendered);
     return rendered ?? null;
   }
 

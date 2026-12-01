@@ -398,7 +398,7 @@ const AGENT_TOOLS: AgentTool[] = [
       const width = typeof args.width === "number" ? args.width : 120;
       const height = typeof args.height === "number" ? args.height : 72;
 
-      const element = editor.createElementFromTool(tool, { x, y }, { width, height });
+      const element = editor.createElementFromTool(tool, { x, y }, { width, height }, { select: false });
       if (element) {
         const id = editor.renderer.getId(element);
         if (typeof args.text === "string")
@@ -498,7 +498,7 @@ const AGENT_TOOLS: AgentTool[] = [
           const y = startY + row * spacingY;
           const text = texts[i];
 
-          const element = editor.createElementFromTool(tool, { x, y }, { width, height });
+          const element = editor.createElementFromTool(tool, { x, y }, { width, height }, { select: false });
           if (element) ids.push(editor.renderer.getId(element));
           if (element && text) {
             textPatches[editor.renderer.getId(element)] = { text };
@@ -899,8 +899,6 @@ const AGENT_TOOLS: AgentTool[] = [
         to: { nodeId: toId, port: { side: "auto", percent: 0.5 } },
         data: { routeType: "orthogonal" },
       });
-      const connector = editor.renderer.getNode(edgeId);
-      if (connector) editor.app.editor.select(connector);
       return JSON.stringify({ id: edgeId, from: fromId, to: toId });
     },
   },

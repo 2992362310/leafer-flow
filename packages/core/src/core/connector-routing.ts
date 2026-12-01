@@ -63,6 +63,63 @@ function axisAlignedSegments(route: IPointData[]): Array<[IPointData, IPointData
   return segments;
 }
 
+/**
+ * Whether an arbitrary (including diagonal/curved-sample) segment passes
+ * through the bounds rectangle. Uses Liang–Barsky clipping; touching an edge
+ * without entering does not count.
+ */
+export function segmentCrossesBounds(
+  start: IPointData,
+  end: IPointData,
+  bounds: RoutingBounds,
+): boolean {
+  const left = bounds.x;
+  const top = bounds.y;
+  const right = left + bounds.width;
+  const bottom = top + bounds.height;
+  let t0 = 0;
+  let t1 = 1;
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const edges: Array<[number, number]> = [
+    [-dx, start.x - left],
+    [dx, right - start.x],
+    [-dy, start.y - top],
+    [dy, bottom - start.y],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+  }
+  return t0 < t1 || (t0 === t1 && t0 > 0 && t0 < 1);
+}
+
+/** Whether any route segment (including diagonal samples) passes through an obstacle. */
+export function routeCrossesObstacles(
+  points: IPointData[],
+  obstacles: RoutingBounds[],
+): boolean {
+  if (points.length < 2 || obstacles.length === 0) return false;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    for (const bounds of obstacles) {
+      if (segmentCrossesBounds(a, b, bounds)) return true;
+    }
+  }
+  return false;
+}
+
 function segmentsCross(a: IPointData, b: IPointData, c: IPointData, d: IPointData): boolean {
   const horizontal = a.y === b.y;
   if (horizontal === (c.y === d.y)) return false;

@@ -1,8 +1,19 @@
 import type Editor from "@leafer-flow/core/editor";
+import { ACTION_NAME } from "@leafer-flow/core/constants";
 import { type AgentConfig, isConfigValid } from "./agent-config";
 import { getAgentTools, validateToolArguments } from "./agent-tools";
 import { requestChat, type ChatMessage, type ToolCall } from "./agent-client";
 import { validateUserAnswer, waitForUserAnswer, type AgentToolContext, type UserAnswer, type UserQuestion } from "./agent-question";
+
+/** Tool categories that mutate the canvas; a turn using them triggers view adjustment. */
+const CANVAS_MUTATING_CATEGORIES = new Set<string>([
+  "shape",
+  "layout",
+  "template",
+  "text",
+  "edit",
+  "canvas",
+]);
 
 export interface AgentResponse {
   content: string;
@@ -595,6 +606,7 @@ export class AgentService {
     const allToolCalls: ToolCallResult[] = [];
     let toolCallCount = 0;
     let toolRoundCount = 0;
+    let mutatedCanvas = false;
 
     try {
       // Refine before the first request so the model always sees a bounded context.
@@ -718,6 +730,9 @@ export class AgentService {
               if (ownsTransaction) this.editor.beginTransaction();
               try {
                 result = await this.executeToolCall(toolCall, context);
+                if (result.success && tool && CANVAS_MUTATING_CATEGORIES.has(tool.category)) {
+                  mutatedCanvas = true;
+                }
               } finally {
                 if (ownsTransaction) {
                   this.editor.endTransaction();
@@ -753,7 +768,30 @@ export class AgentService {
     } finally {
       this.completePendingCalls();
       this.operation = undefined;
+      // After a drawing turn, drop leftover selection and fit the view to the content.
+      if (mutatedCanvas) this.schedulePostTurnViewAdjustment();
     }
+  }
+
+  /** Best-effort: clear selection, then fit the viewport to the document content. */
+  private schedulePostTurnViewAdjustment() {
+    const schedule = typeof requestAnimationFrame === "function"
+      ? (fn: () => void) => void requestAnimationFrame(fn)
+      : typeof globalThis.setTimeout === "function"
+        ? (fn: () => void) => void globalThis.setTimeout(fn, 0)
+        : (fn: () => void) => fn();
+    schedule(() => {
+      try {
+        const editor = this.editor as Editor & {
+          app?: { editor?: { cancel?: () => void } };
+          commands?: { execute?: (id: string) => unknown };
+        };
+        editor.app?.editor?.cancel?.();
+        void editor.commands?.execute?.(ACTION_NAME.VIEW_FIT);
+      } catch {
+        // View adjustment must never break the chat flow.
+      }
+    });
   }
 
   private async executeToolCall(

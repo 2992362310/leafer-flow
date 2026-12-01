@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
-import { TOOL_NAME } from "@leafer-flow/core/constants";
+import { onMounted, onUnmounted, ref } from "vue";
 import type { Editor } from "@leafer-flow/core";
 import { useDraggable } from "../composables/useDraggable";
 import { usePanelDock, usePanelMode } from "../composables/usePanelDock";
@@ -18,7 +17,7 @@ const emit = defineEmits<{
   close: [];
 }>();
 
-const { activateTool, handleAction } = useInjectedPageCommands();
+const { handleAction } = useInjectedPageCommands();
 const { togglePanelDock } = usePanelDock();
 const mode = usePanelMode("connector-panel");
 
@@ -37,11 +36,6 @@ const animationEnabled = ref(false);
 const animationSpeed = ref(1);
 const animationScope = ref<"all" | "selected">("all");
 const animationDirection = ref<"forward" | "reverse">("forward");
-const currentTool = ref<string>(TOOL_NAME.SELECT);
-
-const isArrowToolActive = computed(() => {
-  return currentTool.value === TOOL_NAME.DRAW_ARROW;
-});
 
 const routeOptions: Array<{ id: ConnectorRouteType; label: string }> = [
   { id: "orthogonal", label: "直角" },
@@ -79,18 +73,6 @@ function onAnimationChanged(event: Event) {
   if (detail?.direction === "forward" || detail?.direction === "reverse") {
     animationDirection.value = detail.direction;
   }
-}
-
-function onToolChanged(event: Event) {
-  const detail = (event as CustomEvent<{ tool?: string }>).detail;
-  if (!detail?.tool) return;
-  currentTool.value = detail.tool;
-}
-
-async function useArrowTool() {
-  if (isArrowToolActive.value) return;
-  currentTool.value = TOOL_NAME.DRAW_ARROW;
-  activateTool(TOOL_NAME.DRAW_ARROW);
 }
 
 const ROUTE_ACTIONS: Record<ConnectorRouteType, string> = {
@@ -148,18 +130,15 @@ async function run(command: string) {
 }
 
 onMounted(() => {
-  currentTool.value = TOOL_NAME.SELECT;
   syncRouteType();
   window.addEventListener("leafer-flow:connector-route-type-changed", onRouteTypeChanged);
   window.addEventListener("leafer-flow:connector-flow-animation-changed", onAnimationChanged);
-  window.addEventListener("leafer-flow:tool-changed", onToolChanged);
   window.dispatchEvent(new CustomEvent("leafer-flow:connector-flow-animation-probe"));
 });
 
 onUnmounted(() => {
   window.removeEventListener("leafer-flow:connector-route-type-changed", onRouteTypeChanged);
   window.removeEventListener("leafer-flow:connector-flow-animation-changed", onAnimationChanged);
-  window.removeEventListener("leafer-flow:tool-changed", onToolChanged);
 });
 </script>
 
@@ -188,29 +167,22 @@ onUnmounted(() => {
 
     <div class="space-y-4 overflow-y-auto p-3">
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
-        <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">工具</div>
+        <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">选择</div>
         <div class="grid grid-cols-2 gap-2">
-          <button
-            class="btn btn-sm justify-start"
-            :class="isArrowToolActive ? 'btn-primary' : 'btn-ghost bg-base-200/45 hover:bg-base-200'"
-            @click="useArrowTool"
-          >
-            <Icon name="draw_arrow" class="h-4 w-4" />
-            连线工具
-          </button>
           <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start" @click="selectAllConnectors">
             <Icon name="select" class="h-4 w-4" />
             全选连线
           </button>
-          <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start col-span-2" @click="selectSameType">
+          <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start" @click="selectSameType">
             <Icon name="select" class="h-4 w-4" />
-            选中同类型（基于当前选中）
+            选中同类型
           </button>
         </div>
       </section>
 
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
-        <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">连线样式</div>
+        <div class="mb-1 text-[11px] font-semibold tracking-wide text-base-content/55">默认线型</div>
+        <div class="mb-2 text-[11px] text-base-content/55">仅影响新绘制的连线；选中连线后可在右侧属性面板单独调整。</div>
         <div class="join w-full">
           <button
             v-for="option in routeOptions"
@@ -328,29 +300,22 @@ onUnmounted(() => {
   <PanelFlyoutWrapper v-else-if="mode === 'flyout'" panel-id="connector-panel" title="连线中心" icon="draw_arrow" :width="320">
     <div class="space-y-4 p-3">
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
-        <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">工具</div>
+        <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">选择</div>
         <div class="grid grid-cols-2 gap-2">
-          <button
-            class="btn btn-sm justify-start"
-            :class="isArrowToolActive ? 'btn-primary' : 'btn-ghost bg-base-200/45 hover:bg-base-200'"
-            @click="useArrowTool"
-          >
-            <Icon name="draw_arrow" class="h-4 w-4" />
-            连线工具
-          </button>
           <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start" @click="selectAllConnectors">
             <Icon name="select" class="h-4 w-4" />
             全选连线
           </button>
-          <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start col-span-2" @click="selectSameType">
+          <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start" @click="selectSameType">
             <Icon name="select" class="h-4 w-4" />
-            选中同类型（基于当前选中）
+            选中同类型
           </button>
         </div>
       </section>
 
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
-        <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">连线样式</div>
+        <div class="mb-1 text-[11px] font-semibold tracking-wide text-base-content/55">默认线型</div>
+        <div class="mb-2 text-[11px] text-base-content/55">仅影响新绘制的连线；选中连线后可在右侧属性面板单独调整。</div>
         <div class="join w-full">
           <button
             v-for="option in routeOptions"
