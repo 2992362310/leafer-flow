@@ -2,6 +2,47 @@ import type Editor from "../editor";
 
 export type ViewAction = "fit" | "center" | "zoomIn" | "zoomOut" | "reset";
 
+type TransformableTree = {
+  x: number;
+  y: number;
+  scaleX: number;
+  scaleY: number;
+  animate?: (to: Record<string, number>, options?: Record<string, number>) => unknown;
+};
+
+const VIEW_TRANSITION_DURATION = 260;
+
+/**
+ * Animate the view transition between the pre-zoom transform and the target
+ * computed by `app.zoom`. Falls back to the instant jump when animation is
+ * unavailable (tests, disposed trees).
+ */
+function animatedZoom(
+  app: Editor["app"],
+  target: Parameters<Editor["app"]["zoom"]>[0],
+  options: Record<string, unknown>,
+): void {
+  const tree = app.tree as unknown as TransformableTree;
+  const before = { x: tree.x, y: tree.y, scaleX: tree.scaleX, scaleY: tree.scaleY };
+  app.zoom(target, options as never);
+  const after = { x: tree.x, y: tree.y, scaleX: tree.scaleX, scaleY: tree.scaleY };
+  const moved = (Object.keys(after) as Array<keyof typeof after>)
+    .some((key) => !Object.is(before[key], after[key]));
+  if (!moved || typeof tree.animate !== "function") return;
+  tree.x = before.x;
+  tree.y = before.y;
+  tree.scaleX = before.scaleX;
+  tree.scaleY = before.scaleY;
+  try {
+    tree.animate({ x: after.x, y: after.y, scaleX: after.scaleX, scaleY: after.scaleY }, { duration: VIEW_TRANSITION_DURATION });
+  } catch {
+    tree.x = after.x;
+    tree.y = after.y;
+    tree.scaleX = after.scaleX;
+    tree.scaleY = after.scaleY;
+  }
+}
+
 export function doViewAction(
   editor: Editor,
   action: ViewAction,
@@ -11,12 +52,12 @@ export function doViewAction(
   }
 
   if (action === "fit") {
-    editor.app.zoom("fit", { padding: [96, 96, 96, 96] });
+    animatedZoom(editor.app, "fit", { padding: [96, 96, 96, 96] });
     return { success: true, message: "已适应全部内容" };
   }
 
   if (action === "center") {
-    editor.app.zoom(editor.app.tree.children, { padding: [96, 96, 96, 96], scroll: true });
+    animatedZoom(editor.app, editor.app.tree.children, { padding: [96, 96, 96, 96], scroll: true });
     return { success: true, message: "已居中显示内容" };
   }
 

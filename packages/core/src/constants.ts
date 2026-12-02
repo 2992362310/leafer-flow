@@ -52,6 +52,8 @@ export const TOOL_NAME = {
   DRAW_ARROW: "draw_arrow",
   DRAW_TEXT: "draw_text",
   DRAW_FREEHAND: "draw_freehand",
+  DRAW_CONTAINER: "draw_container",
+  DRAW_CURVED_TEXT: "draw_curved_text",
 } as const;
 
 export type ToolName = (typeof TOOL_NAME)[keyof typeof TOOL_NAME];

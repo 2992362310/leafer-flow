@@ -46,6 +46,31 @@ export function registerBuiltinNodeTypes(registry: NodeTypeRegistry) {
         });
     }
     registry.register({
+        type: "Flow",
+        version: 1,
+        label: "自动布局容器",
+        acceptsChildren: true,
+        defaults: {
+            flow: "y", gap: 12, padding: 16, width: 220, height: 160,
+            fill: "#f8fafcdd", stroke: "#94a3b8", strokeWidth: 1.5, cornerRadius: 12,
+        },
+        validate(data) {
+            for (const key of ["width", "height"]) {
+                if (typeof data[key] !== "number" || !Number.isFinite(data[key]) || data[key] <= 0) {
+                    throw new Error("Flow container dimensions must be positive");
+                }
+            }
+            if (data.flow !== undefined && data.flow !== "x" && data.flow !== "y") {
+                throw new Error("Flow direction must be x or y");
+            }
+        },
+        render(node) {
+            const data = structuredClone(node.data);
+            delete data.customData;
+            return { flow: "y", gap: 12, padding: 16, ...data, tag: "Flow" };
+        },
+    });
+    registry.register({
         type: FLOW_NODE_DOCUMENT_TYPE,
         version: 1,
         label: "流程图节点",

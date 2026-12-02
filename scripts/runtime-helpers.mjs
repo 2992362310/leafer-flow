@@ -15,7 +15,20 @@ const SHARED_DEPS = {
       SELECT_ALL: 'selectAll',
     },
   },
+  // Side-effect leafer plugin imports in editor.ts register global capabilities
+  // in the browser; in the VM sandbox they are stubbed as inert modules.
+  '@leafer-in/flow': {},
+  '@leafer-in/transition': {},
+  '@leafer-in/motion-path': {},
+  '@leafer-in/motion-text': {},
 };
+let uiTransitionsModule = null;
+Object.defineProperty(SHARED_DEPS, './core/ui-transitions', {
+  get() {
+    if (!uiTransitionsModule) uiTransitionsModule = loadModule('packages/core/src/core/ui-transitions.ts');
+    return uiTransitionsModule;
+  },
+});
 
 /**
  * Transpiled output + V8 code cache are persisted per source file so that each

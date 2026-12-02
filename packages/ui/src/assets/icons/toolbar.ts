@@ -15,6 +15,8 @@ export const toolbarIcons = {
   draw_arrow: { path: "M13 7l5 5m0 0l-5 5m5-5H6", viewBox: "0 0 24 24", title: "连接线" },
   draw_text: { path: "M5 4h14M12 4v16M8 20h8", viewBox: "0 0 24 24", title: "文本" },
   draw_freehand: { path: "M4 20c4-16 16-16 16 0", viewBox: "0 0 24 24", title: "自由绘制" },
+  draw_container: { path: "M3 4h18v16H3V4zm3 4h6v3H6V8zm0 6h12v3H6v-3z", viewBox: "0 0 24 24", title: "布局容器" },
+  draw_curved_text: { path: "M3 17c3-9 15-9 18 0M8 13l1.6-4 1.6 4m-2.4-1.4h1.6M14.5 9v4m-1.6-4h3.2", viewBox: "0 0 24 24", title: "弧形文字" },
   flow_start_end: { path: "M7 6h10a6 6 0 010 12H7A6 6 0 017 6z", viewBox: "0 0 24 24", title: "开始/结束" },
   flow_process: { path: "M4 6h16v12H4z", viewBox: "0 0 24 24", title: "处理" },
   flow_decision: { path: "M12 3l9 9-9 9-9-9 9-9z", viewBox: "0 0 24 24", title: "判断" },

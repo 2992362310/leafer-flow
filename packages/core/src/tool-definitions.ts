@@ -17,9 +17,9 @@ export interface ShapeLibraryGroup {
   items: ShapeLibraryItem[];
 }
 
-type ToolGroupId = "basic" | "flow" | "bpmn" | "architecture";
+type ToolGroupId = "basic" | "flow" | "bpmn" | "architecture" | "layout";
 type ToolbarGroupId = "core" | "shapes" | ToolGroupId;
-type ClassToolKind = "rect" | "arrow" | "circle" | "diamond" | "text" | "freehand";
+type ClassToolKind = "rect" | "arrow" | "circle" | "diamond" | "text" | "freehand" | "container" | "curved-text";
 
 interface ToolLibraryConfig {
   groupId: ToolGroupId;
@@ -222,6 +222,32 @@ export const toolDefinitions: ToolDefinition[] = [
       keywords: ["freehand", "pen", "自由绘制", "手绘", "画笔", "ziyou", "shouhui", "huabi"],
       width: 120,
       height: 72,
+    },
+  },
+  {
+    tool: TOOL_NAME.DRAW_CONTAINER,
+    label: "布局容器",
+    registration: { type: "class", toolKind: "container" },
+    library: {
+      groupId: "layout",
+      groupTitle: "布局",
+      icon: "draw_container",
+      keywords: ["container", "layout", "容器", "布局", "分组", "自动布局", "rongqi", "bujv", "fenzu"],
+      width: 220,
+      height: 160,
+    },
+  },
+  {
+    tool: TOOL_NAME.DRAW_CURVED_TEXT,
+    label: "弧形文字",
+    registration: { type: "class", toolKind: "curved-text" },
+    library: {
+      groupId: "layout",
+      groupTitle: "布局",
+      icon: "draw_curved_text",
+      keywords: ["curved", "text", "arc", "motion", "弧形文字", "弯曲文字", "沿路径", "huxing", "wanqu", "wenzi"],
+      width: 200,
+      height: 80,
     },
   },
   {

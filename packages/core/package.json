@@ -54,6 +54,8 @@
     "./shape-library": "./src/shape-library.ts",
     "./tool-definitions": "./src/tool-definitions.ts",
     "./tools/draw-arrow": "./src/tools/draw-arrow.ts",
+    "./tools/draw-container": "./src/tools/draw-container.ts",
+    "./tools/draw-curved-text": "./src/tools/draw-curved-text.ts",
     "./tools/draw-circle": "./src/tools/draw-circle.ts",
     "./tools/draw-diamond": "./src/tools/draw-diamond.ts",
     "./tools/draw-flow-node": "./src/tools/draw-flow-node.ts",
@@ -67,7 +69,11 @@
     "./utils/selection": "./src/utils/selection.ts"
   },
   "dependencies": {
+    "@leafer-in/flow": "catalog:",
     "@leafer-in/linker": "catalog:",
+    "@leafer-in/motion-path": "catalog:",
+    "@leafer-in/motion-text": "catalog:",
+    "@leafer-in/transition": "catalog:",
     "@leafer-ui/interface": "catalog:",
     "@noble/hashes": "catalog:",
     "fflate": "catalog:",

@@ -1,4 +1,10 @@
 import { App, Text, type IAppConfig, type IPointData, type IUI } from "leafer";
+// Side-effect imports register leafer plugin capabilities (Flow auto-layout
+// containers, Transition value interpolation, motion-path / motion-text).
+import "@leafer-in/flow";
+import "@leafer-in/transition";
+import "@leafer-in/motion-path";
+import "@leafer-in/motion-text";
 import type { IExecuteCommand, TCallback } from "./types";
 import { TOOL_NAME } from "./constants";
 import { HistoryManager } from "./core/history";
@@ -15,6 +21,7 @@ import type { ToolContribution } from "./api/tool";
 import type { Snap } from "leafer-x-easy-snap";
 import { captureSelectedConnectorLabelOffsets, syncConnectorLabels } from "./core/connector-labels";
 import { Connector, hasConnectors, onConnectorGeometryUpdated, syncConnectors } from "./core/connector";
+import { fadeInUI } from "./core/ui-transitions";
 import { DocumentStore } from "./document/document-store";
 import { LeaferDocumentAdapter } from "./document/leafer-document-adapter";
 import { DocumentCommands } from "./document/commands";
@@ -297,7 +304,10 @@ export default class Editor {
     element.destroy();
     this.documentCommands.insertNode(node);
     const rendered = this.renderer.getNode(node.id);
-    if (rendered && options.select !== false) this.app.editor.select(rendered);
+    if (rendered) {
+      fadeInUI(rendered);
+      if (options.select !== false) this.app.editor.select(rendered);
+    }
     return rendered ?? null;
   }
 

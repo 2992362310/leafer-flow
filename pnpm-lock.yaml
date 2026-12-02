@@ -164,7 +164,19 @@ settings:
 
 catalogs:
   default:
+    '@leafer-in/flow':
+      specifier: ^2.3.4
+      version: 2.3.4
     '@leafer-in/linker':
+      specifier: ^2.3.4
+      version: 2.3.4
+    '@leafer-in/motion-path':
+      specifier: ^2.3.4
+      version: 2.3.4
+    '@leafer-in/motion-text':
+      specifier: ^2.3.4
+      version: 2.3.4
+    '@leafer-in/transition':
       specifier: ^2.3.4
       version: 2.3.4
     '@leafer-ui/interface':
@@ -315,9 +327,21 @@ importers:
 
   packages/core:
     dependencies:
+      '@leafer-in/flow':
+        specifier: 'catalog:'
+        version: 2.3.4(@leafer-in/interface@2.3.4(@leafer-ui/interface@2.3.4)(@leafer/interface@2.3.4))(@leafer-in/resize@2.3.4(@leafer-in/interface@2.3.4(@leafer-ui/interface@2.3.4)(@leafer/interface@2.3.4))(@leafer-ui/draw@2.3.4)(@leafer-ui/interface@2.3.4))(@leafer-ui/draw@2.3.4)(@leafer-ui/interface@2.3.4)
       '@leafer-in/linker':
         specifier: 'catalog:'
         version: 2.3.4(@leafer-ui/draw@2.3.4)(@leafer-ui/interface@2.3.4)
+      '@leafer-in/motion-path':
+        specifier: 'catalog:'
+        version: 2.3.4(@leafer-in/interface@2.3.4(@leafer-ui/interface@2.3.4)(@leafer/interface@2.3.4))(@leafer-ui/draw@2.3.4)(@leafer-ui/interface@2.3.4)
+      '@leafer-in/motion-text':
+        specifier: 'catalog:'
+        version: 2.3.4(@leafer-in/motion-path@2.3.4(@leafer-in/interface@2.3.4(@leafer-ui/interface@2.3.4)(@leafer/interface@2.3.4))(@leafer-ui/draw@2.3.4)(@leafer-ui/interface@2.3.4))(@leafer-ui/draw@2.3.4)(@leafer-ui/interface@2.3.4)
+      '@leafer-in/transition':
+        specifier: 'catalog:'
+        version: 2.3.4(@leafer-in/color@2.3.4(@leafer-in/interface@2.3.4(@leafer-ui/interface@2.3.4)(@leafer/interface@2.3.4))(@leafer-ui/draw@2.3.4)(@leafer-ui/interface@2.3.4))(@leafer-in/interface@2.3.4(@leafer-ui/interface@2.3.4)(@leafer/interface@2.3.4))(@leafer-ui/draw@2.3.4)(@leafer-ui/interface@2.3.4)
       '@leafer-ui/interface':
         specifier: 'catalog:'
         version: 2.3.4

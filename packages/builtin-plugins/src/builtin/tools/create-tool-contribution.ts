@@ -1,6 +1,8 @@
 import { getToolShortcutLabel } from "@leafer-flow/core/core/tool-shortcuts";
 import { DrawArrow } from "@leafer-flow/core/tools/draw-arrow";
 import { DrawCircle } from "@leafer-flow/core/tools/draw-circle";
+import { DrawContainer } from "@leafer-flow/core/tools/draw-container";
+import { DrawCurvedText } from "@leafer-flow/core/tools/draw-curved-text";
 import { DrawDiamond } from "@leafer-flow/core/tools/draw-diamond";
 import { DrawFlowNode, type FlowNodeKind } from "@leafer-flow/core/tools/draw-flow-node";
 import { DrawFreehand } from "@leafer-flow/core/tools/draw-freehand";
@@ -83,6 +85,10 @@ function getClassToolIcon(definition: ToolDefinition) {
       return "draw_diamond";
     case "freehand":
       return "draw_freehand";
+    case "container":
+      return "draw_container";
+    case "curved-text":
+      return "draw_curved_text";
   }
 }
 
@@ -113,5 +119,9 @@ function createTool(definition: ToolDefinition) {
       return new DrawText();
     case "freehand":
       return new DrawFreehand();
+    case "container":
+      return new DrawContainer();
+    case "curved-text":
+      return new DrawCurvedText();
   }
 }

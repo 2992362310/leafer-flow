@@ -9,6 +9,10 @@ catalog:
   leafer-editor: ^2.3.4
   "@leafer-ui/interface": ^2.3.4
   "@leafer-in/linker": ^2.3.4
+  "@leafer-in/flow": ^2.3.4
+  "@leafer-in/transition": ^2.3.4
+  "@leafer-in/motion-path": ^2.3.4
+  "@leafer-in/motion-text": ^2.3.4
   leafer-x-easy-snap: ^1.11.0
   fflate: ^0.8.3
   "@noble/hashes": ^2.4.0

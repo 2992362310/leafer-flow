@@ -416,3 +416,34 @@ test('nested history batches commit once', () => {
   state.history.endTransaction();
   assert.equal(state.history.undoCount, 2);
 });
+
+test('flow container validates layout settings and nests children', () => {
+  const { document, nodeTypes, commands } = createDocumentRuntime();
+  const flow = nodeTypes.get('Flow', 1);
+  assert.ok(flow, 'flow container node type is registered');
+  assert.equal(flow.acceptsChildren, true);
+  assert.throws(() => flow.validate({ width: 10, height: 10, flow: 'z' }), /x or y/);
+  assert.throws(() => flow.validate({ width: -1, height: 10 }), /positive/);
+  flow.validate({ width: 10, height: 10, flow: 'x' });
+  const rendered = flow.render({
+    id: 'flow-1', type: 'Flow', version: 1,
+    data: { width: 220, height: 160, flow: 'x', gap: 8 }, children: [],
+  });
+  assert.equal(rendered.tag, 'Flow');
+  assert.equal(rendered.flow, 'x');
+  assert.equal(rendered.gap, 8);
+  assert.equal(rendered.padding, 16, 'layout defaults fill sparse data');
+  const containerId = commands.insertNode({
+    id: 'container-1', type: 'Flow', version: 1, data: { width: 220, height: 160 }, children: [],
+  });
+  commands.insertNode({
+    id: 'child-1', type: 'Rect', version: 1, data: { width: 40, height: 40 }, children: [],
+  }, containerId);
+  const snapshot = document.snapshot();
+  const container = snapshot.nodes.find(node => node.id === 'container-1');
+  assert.equal(container.children.length, 1);
+  assert.equal(container.children[0].id, 'child-1');
+  assert.throws(() => commands.insertNode({
+    id: 'child-2', type: 'Rect', version: 1, data: { width: 1, height: 1 }, children: [],
+  }, 'child-1'), /does not accept children/);
+});
