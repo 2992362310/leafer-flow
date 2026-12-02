@@ -69,3 +69,58 @@ test('route crossing detection works for diagonal and orthogonal segments', () =
   assert.equal(routing.routeCrossesObstacles([{ x: 0, y: 60 }, { x: 200, y: 60 }], [box]), false);
   assert.equal(routing.routeCrossesObstacles([], [box]), false);
 });
+
+test('detour routes keep a clearance margin instead of hugging obstacle edges', () => {
+  const routing = loadModule('packages/core/src/core/connector-routing.ts');
+  const box = { x: 70, y: -30, width: 40, height: 60 };
+  const points = routing.routeAroundObstacles({ x: 0, y: 0 }, { x: 260, y: 0 }, [box]);
+  assert.ok(points && points.length > 2);
+  // Distance from each axis-aligned segment to the obstacle box must be >= the
+  // default clearance (20). The route rides the padded grid at exactly 20.
+  const right = box.x + box.width;
+  const bottom = box.y + box.height;
+  for (let index = 1; index < points.length; index++) {
+    const a = points[index - 1];
+    const b = points[index];
+    const dx = Math.max(Math.min(a.x, b.x) - right, box.x - Math.max(a.x, b.x), 0);
+    const dy = Math.max(Math.min(a.y, b.y) - bottom, box.y - Math.max(a.y, b.y), 0);
+    assert.ok(Math.hypot(dx, dy) >= 20 - 1e-6, ` segment ${index} keeps clearance (got ${Math.hypot(dx, dy)})`);
+  }
+});
+
+test('routing prefers a longer lane over crossing an existing connector route', () => {
+  const routing = loadModule('packages/core/src/core/connector-routing.ts');
+  const obstacles = [{ x: 180, y: -40, width: 40, height: 80 }];
+  const avoid = [{ x: 150, y: -50 }, { x: 260, y: -50 }];
+  const points = routing.routeAroundObstacles(
+    { x: 0, y: 0 },
+    { x: 400, y: 0 },
+    obstacles,
+    { avoidRoutes: [avoid] },
+  );
+  assert.ok(points && points.length > 2);
+  // The short lane climbs between x 150..260 and would cross the avoid route;
+  // with the raised crossing cost the route must swing outside that corridor.
+  const crosses = (a, b, c, d) => {
+    const horizontal = a.y === b.y;
+    if (horizontal === (c.y === d.y)) return false;
+    const hStart = horizontal ? a : c;
+    const hEnd = horizontal ? b : d;
+    const vStart = horizontal ? c : a;
+    const vEnd = horizontal ? d : b;
+    return vStart.x > Math.min(hStart.x, hEnd.x) && vStart.x < Math.max(hStart.x, hEnd.x)
+      && hStart.y > Math.min(vStart.y, vEnd.y) && hStart.y < Math.max(vStart.y, vEnd.y);
+  };
+  for (let index = 1; index < points.length; index++) {
+    assert.equal(crosses(points[index - 1], points[index], avoid[0], avoid[1]), false, ` segment ${index} does not cross the avoid route`);
+  }
+});
+
+test('detour budget is progressive and inflateBounds pads a rect', () => {
+  const routing = loadModule('packages/core/src/core/connector-routing.ts');
+  assert.equal(routing.detourBudgetFactor(120), 2, ' short links stay near-direct');
+  assert.equal(routing.detourBudgetFactor(400), 3.5, ' mid links get a moderate budget');
+  assert.equal(routing.detourBudgetFactor(1200), 5, ' long links may swing wide');
+  const padded = routing.inflateBounds({ x: 10, y: 20, width: 30, height: 40 }, 5);
+  assert.deepEqual([padded.x, padded.y, padded.width, padded.height], [5, 15, 40, 50]);
+});

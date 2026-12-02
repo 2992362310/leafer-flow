@@ -16,6 +16,8 @@ import {
   type ConnectorSide,
 } from "./connector-ports";
 import {
+  detourBudgetFactor,
+  inflateBounds,
   intersectsBounds,
   routeAroundObstacles,
   routeCrossesObstacles,
@@ -135,6 +137,11 @@ const HANDLE_SIZE = 8;
 const CROSSING_DASH_PATTERN = [6, 4];
 /** Skip crossing detection on extremely dense canvases to keep updates cheap. */
 const MAX_CROSSING_OBSTACLES = 160;
+/**
+ * Direct routes passing this close to an obstacle edge get re-routed so lines
+ * keep visible breathing room instead of hugging card borders.
+ */
+const HUG_PROBE_MARGIN = 8;
 /** Keep in sync with connector-labels.ts (avoid circular import). */
 const CONNECTOR_LABEL_OFFSET_X = "__connectorLabelOffsetX";
 const CONNECTOR_LABEL_OFFSET_Y = "__connectorLabelOffsetY";
@@ -561,11 +568,15 @@ export class Connector extends Group {
       // collecting them walks every node, so memoize per update.
       let cachedObstacles: RoutingBounds[] | null = null;
       const getObstacles = (): RoutingBounds[] => cachedObstacles ??= this.getRoutingObstacles();
+      // Inflated variant: direct routes hugging obstacle edges trigger a detour.
+      let cachedHugObstacles: RoutingBounds[] | null = null;
+      const getHugObstacles = (): RoutingBounds[] =>
+        cachedHugObstacles ??= getObstacles().map((bounds) => inflateBounds(bounds, HUG_PROBE_MARGIN));
       applyMiddlePoints(middlePoints);
       if (isPolylineRoute && !this.waypoints.length && !this.options.onDraw) {
-        const obstacles = getObstacles();
         const probe = [endpoints.from.paddingPoint, ...simpleMiddle, endpoints.to.paddingPoint];
-        if (routeIntersectsObstacles(probe, obstacles)) {
+        if (routeIntersectsObstacles(probe, getHugObstacles())) {
+          const obstacles = getObstacles();
           const route = routeAroundObstacles(
             endpoints.from.paddingPoint,
             endpoints.to.paddingPoint,
@@ -579,7 +590,7 @@ export class Connector extends Group {
               ...route,
               endpoints.to.linkPoint,
             ]);
-            if (simpleLength <= 0 || detourLength <= simpleLength * 5) {
+            if (simpleLength <= 0 || detourLength <= simpleLength * detourBudgetFactor(simpleLength)) {
               const smoothed = this.routeType === "smooth" || this.routeType === "custom"
                 ? sampleRoundedPolyline(route, Math.max(this.getRouteCornerRadius(), 24)).slice(1, -1)
                 : route;

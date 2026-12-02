@@ -22,11 +22,31 @@ export interface RoutingOptions {
   crossingCost?: number;
 }
 
-const DEFAULT_CLEARANCE = 16;
+const DEFAULT_CLEARANCE = 20;
 const DEFAULT_MAX_OBSTACLES = 120;
 const DEFAULT_MAX_GRID_NODES = 20000;
 const DEFAULT_TURN_COST = 48;
-const DEFAULT_CROSSING_COST = 400;
+const DEFAULT_CROSSING_COST = 900;
+
+/** Inflate a bounds rect by a margin (used for hug detection and clearance padding). */
+export function inflateBounds(bounds: RoutingBounds, margin: number): RoutingBounds {
+  return {
+    x: bounds.x - margin,
+    y: bounds.y - margin,
+    width: bounds.width + margin * 2,
+    height: bounds.height + margin * 2,
+  };
+}
+
+/**
+ * Progressive detour budget: short links must stay near-direct (a wide swing
+ * looks worse than a small crossing), long links may detour up to 5x.
+ */
+export function detourBudgetFactor(simpleLength: number): number {
+  if (simpleLength < 240) return 2;
+  if (simpleLength < 600) return 3.5;
+  return 5;
+}
 
 export function intersectsBounds(start: IPointData, end: IPointData, bounds: RoutingBounds): boolean {
   const left = bounds.x;
@@ -168,12 +188,7 @@ export function routeAroundObstacles(
         && point.y < bounds.y + bounds.height + clearance;
       return !covers(start) && !covers(end);
     })
-    .map((bounds) => ({
-      x: bounds.x - clearance,
-      y: bounds.y - clearance,
-      width: bounds.width + clearance * 2,
-      height: bounds.height + clearance * 2,
-    }));
+    .map((bounds) => inflateBounds(bounds, clearance));
 
   // Include coordinates just outside the endpoints so the route can leave a
   // tightly packed cluster instead of being trapped on the start/end axis.
