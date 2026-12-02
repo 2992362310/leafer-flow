@@ -14,16 +14,21 @@ export type PortPoint = {
 
 /**
  * Pick the side facing `toward` and an anchor position along that side.
- * The percent follows the target position but stays away from corners.
- * Connectors are allowed to share the same connection point.
+ * The percent follows the target position but stays away from corners, then
+ * snaps to a coarse 0.25 grid so connectors with similar directions land on
+ * the same shared connection point and parallel routes stay aligned.
  */
 export function chooseAutoPort(
   bounds: PortBounds,
   toward: PortPoint,
 ): { side: ConnectorSide; percent: number } {
   const side = inferSideFromBounds(bounds, toward);
-  return { side, percent: clamp(projectPercentOntoSide(bounds, side, toward), 0.25, 0.75) };
+  const raw = clamp(projectPercentOntoSide(bounds, side, toward), 0.25, 0.75);
+  return { side, percent: clamp(Math.round(raw / PORT_GRID_STEP) * PORT_GRID_STEP, 0.25, 0.75) };
 }
+
+/** Coarse grid for shared connection points; keeps port anchors aligned. */
+export const PORT_GRID_STEP = 0.25;
 
 export function inferSideFromBounds(bounds: PortBounds, toward: PortPoint): ConnectorSide {
   return inferSideByVector(getBoundsCenter(bounds), toward);

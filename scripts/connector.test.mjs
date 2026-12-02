@@ -30,6 +30,15 @@ test('auto port anchoring follows the target and allows sharing one connection p
   const third = chooseAutoPort(bounds, { x: 200, y: 90 });
   assert.deepEqual(second, first, ' connectors may share the same connection point');
   assert.deepEqual(third, first, ' no forced anchor back-off');
+  // Nearby targets snap to the same coarse-grid anchor so parallel
+  // connectors share points and routes stay aligned.
+  const nearA = chooseAutoPort(bounds, { x: 200, y: 30 });
+  const nearB = chooseAutoPort(bounds, { x: 200, y: 45 });
+  const nearC = chooseAutoPort(bounds, { x: 200, y: 58 });
+  assert.equal(nearA.percent, 0.25);
+  assert.equal(nearB.percent, 0.5);
+  assert.equal(nearC.percent, 0.5);
+  assert.deepEqual(nearB, nearC, ' nearby targets share one connection point');
 });
 
 test('connector path samplers generate dense arcs and splines', () => {

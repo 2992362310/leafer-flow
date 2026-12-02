@@ -572,14 +572,14 @@ export class Connector extends Group {
             obstacles,
             { avoidRoutes: this.getRoutingAvoidRoutes() },
           );
-          if (route && route.length > 1 && route.length <= 12) {
+          if (route && route.length > 1 && route.length <= 14) {
             const simpleLength = polylineLength(probe);
             const detourLength = polylineLength([
               endpoints.from.linkPoint,
               ...route,
               endpoints.to.linkPoint,
             ]);
-            if (simpleLength <= 0 || detourLength <= simpleLength * 4) {
+            if (simpleLength <= 0 || detourLength <= simpleLength * 5) {
               const smoothed = this.routeType === "smooth" || this.routeType === "custom"
                 ? sampleRoundedPolyline(route, Math.max(this.getRouteCornerRadius(), 24)).slice(1, -1)
                 : route;

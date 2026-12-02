@@ -27,7 +27,11 @@ import { MediaController } from "./core/media-controller";
 
 const INIT_CONFIG = {
   view: window,
-  editor: {},
+  editor: {
+    // Skip nested children when box-selecting containers (e.g. swimlanes),
+    // so a drag-select never grabs both the container and its descendants.
+    skipNested: true,
+  },
   tree: {},
 };
 
