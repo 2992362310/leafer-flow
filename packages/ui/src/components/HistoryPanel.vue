@@ -36,27 +36,23 @@ function refresh() {
   currentIndex.value = history.undoCount - 1;
 }
 
-// 定时刷新历史列表
-let timer: ReturnType<typeof setInterval> | null = null;
+// 事件驱动：历史管理器在新建快照/撤销/重做/跳转时通知，无需轮询
+let unsubscribe: (() => void) | undefined;
 
 watch(
   () => props.open || mode.value === 'flyout',
   (isOpen) => {
+    unsubscribe?.();
+    unsubscribe = undefined;
     if (isOpen) {
       refresh();
-      timer = setInterval(refresh, 1000);
-    } else {
-      if (timer) {
-        clearInterval(timer);
-        timer = null;
-      }
+      unsubscribe = props.editor.history.subscribe(refresh);
     }
   },
+  { immediate: true },
 );
 
-onUnmounted(() => {
-  if (timer) clearInterval(timer);
-});
+onUnmounted(() => unsubscribe?.());
 
 function jumpTo(index: number) {
   const history = props.editor.history;

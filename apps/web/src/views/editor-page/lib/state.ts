@@ -49,7 +49,9 @@ export function usePageState() {
   }
 
   function refreshEditorStats(currentEditor: Editor) {
-    elementCount.value = currentEditor.app.tree.children.length;
+    // snapshot().nodes counts document elements (including nested children),
+    // unlike tree.children which only sees top-level rendered groups.
+    elementCount.value = currentEditor.document.snapshot().nodes.length;
     zoomPercent.value = getZoomPercent(currentEditor);
   }
 

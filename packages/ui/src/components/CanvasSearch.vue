@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch, nextTick } from "vue";
+import { computed, ref, shallowRef, watch, nextTick } from "vue";
 import type { IUI } from "leafer";
 import type { Editor } from "@leafer-flow/core";
 import { Text } from "leafer";
@@ -20,6 +20,7 @@ const query = ref("");
 const results = shallowRef<IUI[]>([]);
 const selectedIndex = ref(-1);
 const inputRef = ref<HTMLInputElement>();
+const typeFilter = ref<string>("all");
 const { togglePanelDock } = usePanelDock();
 const mode = usePanelMode("canvas-search");
 
@@ -40,6 +41,7 @@ watch(
       query.value = "";
       results.value = [];
       selectedIndex.value = -1;
+      typeFilter.value = "all";
       await nextTick();
       inputRef.value?.focus();
     }
@@ -72,22 +74,38 @@ function search() {
   }
 
   walk(tree.children as IUI[]);
-  results.value = matches;
-  selectedIndex.value = matches.length > 0 ? 0 : -1;
+  results.value = typeFilter.value === "all"
+    ? matches
+    : matches.filter((el) => String(el.tag || "").toLowerCase() === typeFilter.value);
+  selectedIndex.value = results.value.length > 0 ? 0 : -1;
+}
+
+const resultTypes = computed(() => {
+  const counts = new Map<string, number>();
+  for (const el of results.value) {
+    const tag = String(el.tag || "未知");
+    counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+});
+
+function setTypeFilter(tag: string) {
+  typeFilter.value = tag;
+  search();
 }
 
 function getInnerText(el: IUI): string {
   if (el instanceof Text) return String(el.text || "");
-  if (typeof (el as unknown as Record<string, unknown>).text === "string") {
-    return String((el as unknown as Record<string, unknown>).text);
-  }
+  const own = (el as unknown as Record<string, unknown>).text;
+  const parts: string[] = typeof own === "string" ? [own] : [];
   const children = (el as unknown as { children?: IUI[] }).children;
   if (children) {
     for (const child of children) {
-      if (child instanceof Text) return String(child.text || "");
+      const nested = getInnerText(child);
+      if (nested) parts.push(nested);
     }
   }
-  return "";
+  return parts.join(" ");
 }
 
 function selectResult(index: number) {
@@ -120,19 +138,14 @@ function handleKeydown(e: KeyboardEvent) {
     }
     return;
   }
-  if (e.key === "ArrowDown") {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
-    if (results.value.length > 0) {
-      selectedIndex.value = (selectedIndex.value + 1) % results.value.length;
-    }
-    return;
-  }
-  if (e.key === "ArrowUp") {
-    e.preventDefault();
-    if (results.value.length > 0) {
-      selectedIndex.value =
-        (selectedIndex.value - 1 + results.value.length) % results.value.length;
-    }
+    if (results.value.length === 0) return;
+    const next = e.key === "ArrowDown"
+      ? (selectedIndex.value + 1) % results.value.length
+      : (selectedIndex.value - 1 + results.value.length) % results.value.length;
+    // Navigate and focus immediately instead of requiring Enter.
+    selectResult(next);
   }
 }
 
@@ -169,6 +182,14 @@ function getElementLabel(el: IUI): string {
       <input ref="inputRef" v-model="query" type="search" placeholder="搜索元素..."
         class="input input-sm input-bordered w-full mb-2" @input="search" @keydown="handleKeydown" />
 
+      <div v-if="query.trim()" class="flex flex-wrap items-center gap-1 mb-2">
+        <span class="text-[11px] opacity-60">{{ results.length }} 个结果</span>
+        <button class="btn btn-xs" :class="typeFilter === 'all' ? 'btn-active' : 'btn-ghost'" @click="setTypeFilter('all')">全部</button>
+        <button v-for="[tag, count] in resultTypes" :key="tag" class="btn btn-xs"
+          :class="typeFilter === tag.toLowerCase() ? 'btn-active' : 'btn-ghost'"
+          :title="`${tag} × ${count}`" @click="setTypeFilter(tag.toLowerCase())">{{ tag }} {{ count }}</button>
+      </div>
+
       <div v-if="results.length > 0" class="max-h-60 overflow-y-auto space-y-1">
         <div v-for="(el, index) in results" :key="index"
           class="flex items-center gap-2 px-2 py-1 rounded text-xs cursor-pointer hover:bg-base-200"
@@ -189,6 +210,13 @@ function getElementLabel(el: IUI): string {
     <div class="p-3">
       <input ref="inputRef" v-model="query" type="search" placeholder="搜索元素..."
         class="input input-sm input-bordered w-full mb-2" @input="search" @keydown="handleKeydown" />
+      <div v-if="query.trim()" class="flex flex-wrap items-center gap-1 mb-2">
+        <span class="text-[11px] opacity-60">{{ results.length }} 个结果</span>
+        <button class="btn btn-xs" :class="typeFilter === 'all' ? 'btn-active' : 'btn-ghost'" @click="setTypeFilter('all')">全部</button>
+        <button v-for="[tag, count] in resultTypes" :key="tag" class="btn btn-xs"
+          :class="typeFilter === tag.toLowerCase() ? 'btn-active' : 'btn-ghost'"
+          :title="`${tag} × ${count}`" @click="setTypeFilter(tag.toLowerCase())">{{ tag }} {{ count }}</button>
+      </div>
       <div v-if="results.length > 0" class="max-h-60 overflow-y-auto space-y-1">
         <div v-for="(el, index) in results" :key="index"
           class="flex items-center gap-2 px-2 py-1 rounded text-xs cursor-pointer hover:bg-base-200"

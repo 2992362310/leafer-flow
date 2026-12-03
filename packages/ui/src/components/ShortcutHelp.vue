@@ -157,6 +157,9 @@ function startEdit(action: string) {
   editingAction.value = action;
   editingKey.value = "";
   conflictError.value = "";
+  // Focus the panel so keydown is captured (flyout branch is not self-focusing).
+  const target = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-shortcut-capture]");
+  target?.focus();
 }
 
 function handleCaptureKey(e: KeyboardEvent) {
@@ -228,7 +231,7 @@ watch(
   <!-- 浮动面板：与 AI 助手一致，无全屏遮罩 -->
   <div v-if="props.open && mode === 'float'"
     class="card shadow-xl border border-base-200 backdrop-blur-sm bg-base-100/90 fixed overflow-hidden z-20 w-[32rem] max-h-[80vh] flex flex-col"
-    :style="{ left: `${position.x}px`, top: `${position.y}px` }" tabindex="0" @keydown="handleCaptureKey" @click.stop>
+    :style="{ left: `${position.x}px`, top: `${position.y}px` }" data-shortcut-capture tabindex="0" @keydown="handleCaptureKey" @click.stop>
     <div
       class="flex justify-between items-center p-2 bg-base-200/50 cursor-move select-none border-b border-base-200 shrink-0"
       @mousedown="startDrag">
@@ -281,7 +284,7 @@ watch(
   </div>
 
   <PanelFlyoutWrapper v-else-if="mode === 'flyout'" panel-id="shortcut-help" title="快捷键" icon="info" :width="480">
-    <div class="p-1">
+    <div class="p-1" data-shortcut-capture tabindex="0" @keydown="handleCaptureKey">
       <div class="flex items-center justify-between border-b border-base-200 px-4 py-2">
         <button class="btn btn-xs" :class="editing ? 'btn-primary' : 'btn-ghost'"
           @click="editing = !editing; editingAction = null">

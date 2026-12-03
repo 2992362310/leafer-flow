@@ -52,6 +52,9 @@ const { togglePanelDock } = usePanelDock();
 const mode = usePanelMode("shape-library");
 const isDocked = computed(() => mode.value !== "float");
 
+const CATEGORY_KEY = "leafer-flow-shape-library-category";
+const ALL_CATEGORY = "all";
+
 const libraryGroups = computed(() => props.groups ?? []);
 const allItems = computed(() => libraryGroups.value.flatMap((group) => group.items));
 const itemMap = computed(() => new Map(allItems.value.map((item) => [item.tool, item])));
@@ -77,22 +80,43 @@ const displayGroups = computed<ShapeLibraryGroup[]>(() => {
   return groups;
 });
 
+const activeCategory = ref<string>(ALL_CATEGORY);
+
+const categories = computed(() => [
+  { id: ALL_CATEGORY, title: "全部" },
+  ...displayGroups.value.map((group) => ({ id: group.id, title: group.title })),
+]);
+
 const filteredGroups = computed(() => {
   const keyword = query.value.trim().toLowerCase();
-  if (!keyword) return displayGroups.value;
+  const source = keyword
+    ? libraryGroups.value
+        .map((group) => {
+          const groupMatched = group.title.toLowerCase().includes(keyword);
+          return {
+            ...group,
+            items: groupMatched
+              ? group.items
+              : group.items.filter((item) => getShapeLibrarySearchText(item).includes(keyword)),
+          };
+        })
+        .filter((group) => group.items.length > 0)
+    : displayGroups.value;
 
-  return libraryGroups.value
-    .map((group) => {
-      const groupMatched = group.title.toLowerCase().includes(keyword);
-      return {
-        ...group,
-        items: groupMatched
-          ? group.items
-          : group.items.filter((item) => getShapeLibrarySearchText(item).includes(keyword)),
-      };
-    })
-    .filter((group) => group.items.length > 0);
+  if (!keyword && activeCategory.value !== ALL_CATEGORY) {
+    return source.filter((group) => group.id === activeCategory.value);
+  }
+  return source;
 });
+
+function selectCategory(id: string) {
+  activeCategory.value = id;
+  try {
+    localStorage.setItem(CATEGORY_KEY, id);
+  } catch (error) {
+    console.warn("保存图形库分类失败", error);
+  }
+}
 
 const panelClass = computed(() => [
   "fixed z-20 rounded-lg border border-base-200 bg-base-100/95 shadow-xl backdrop-blur overflow-hidden transition-[width] duration-200 ease-out",
@@ -110,6 +134,7 @@ onMounted(() => {
   loadCollapsedState();
   loadRecentTools();
   loadPanelPosition();
+  loadCategory();
   window.addEventListener("resize", clampPanelToViewport);
 });
 
@@ -280,6 +305,17 @@ function saveCollapsedState() {
   }
 }
 
+function loadCategory() {
+  try {
+    const saved = localStorage.getItem(CATEGORY_KEY);
+    // Groups arrive asynchronously after editor init, so don't validate against
+    // categories here (they are still empty at mount time).
+    if (saved) activeCategory.value = saved;
+  } catch (error) {
+    console.warn("读取图形库分类失败", error);
+  }
+}
+
 function loadRecentTools() {
   try {
     const raw = localStorage.getItem(RECENT_SHAPES_KEY);
@@ -364,6 +400,17 @@ function rememberShape(tool: string) {
           placeholder="搜索图形、BPMN、架构..." />
       </div>
 
+      <div class="flex gap-1 overflow-x-auto px-2 pb-2">
+        <button
+          v-for="category in categories"
+          :key="category.id"
+          type="button"
+          class="btn btn-xs shrink-0"
+          :class="activeCategory === category.id && !query ? 'btn-active' : 'btn-ghost'"
+          @click="selectCategory(category.id)"
+        >{{ category.title }}</button>
+      </div>
+
       <p class="px-2 pb-2 text-[11px] leading-relaxed text-base-content/50">
         拖拽创建，点击进入连续绘制模式
       </p>
@@ -386,6 +433,16 @@ function rememberShape(tool: string) {
       <div class="p-2">
         <input v-model="query" class="input input-bordered input-xs w-full" type="search"
           placeholder="搜索图形、BPMN、架构..." />
+      </div>
+      <div class="flex gap-1 overflow-x-auto px-2 pb-2">
+        <button
+          v-for="category in categories"
+          :key="category.id"
+          type="button"
+          class="btn btn-xs shrink-0"
+          :class="activeCategory === category.id && !query ? 'btn-active' : 'btn-ghost'"
+          @click="selectCategory(category.id)"
+        >{{ category.title }}</button>
       </div>
       <p class="px-2 pb-2 text-[11px] leading-relaxed text-base-content/50">
         拖拽创建，点击进入连续绘制模式

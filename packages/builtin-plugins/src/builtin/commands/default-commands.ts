@@ -5,7 +5,14 @@ import { type IUI } from "leafer";
 import { Connector } from "@leafer-flow/core/core/connector";
 import { doAlign } from "@leafer-flow/core/action/do-align";
 import { doClear } from "@leafer-flow/core/action/do-clear";
-import { doCopy, doCut, doPaste, doDuplicate } from "@leafer-flow/core/action/do-clipboard";
+import {
+  doCopy,
+  doCut,
+  doPaste,
+  doDuplicate,
+  doPasteAt,
+  doRepeatDuplicate,
+} from "@leafer-flow/core/action/do-clipboard";
 import { doAddConnectorLabel } from "@leafer-flow/core/action/do-connector-label";
 import { doConnectorToFront } from "@leafer-flow/core/action/do-connector-layer";
 import { doRemoveConnectorWaypoints } from "@leafer-flow/core/action/do-connector-waypoint";
@@ -102,7 +109,31 @@ const CORE_COMMANDS: CommandContribution[] = [
   { id: ACTION_NAME.COPY, label: "复制", pluginId: BUILTIN_PLUGIN_ID, run: doCopy },
   { id: ACTION_NAME.CUT, label: "剪切", pluginId: BUILTIN_PLUGIN_ID, run: doCut },
   { id: ACTION_NAME.PASTE, label: "粘贴", pluginId: BUILTIN_PLUGIN_ID, run: doPaste },
+  {
+    id: ACTION_NAME.PASTE_AT_CURSOR,
+    label: "粘贴到指定位置",
+    pluginId: BUILTIN_PLUGIN_ID,
+    match: parsePasteAtCursor,
+    run: (currentEditor, payload) => {
+      const point = payload as { x: number; y: number } | undefined;
+      if (!point) return { success: false, message: "无效的粘贴位置" };
+      // Context menu supplies screen coordinates; convert to world coordinates.
+      const tree = currentEditor.app.tree;
+      const scale = tree.scaleX || 1;
+      return doPasteAt(
+        currentEditor,
+        (point.x - (tree.x ?? 0)) / scale,
+        (point.y - (tree.y ?? 0)) / scale,
+      );
+    },
+  },
   { id: ACTION_NAME.DUPLICATE, label: "原位复制", pluginId: BUILTIN_PLUGIN_ID, run: doDuplicate },
+  {
+    id: ACTION_NAME.REPEAT_DUPLICATE,
+    label: "递增复制（排成一排）",
+    pluginId: BUILTIN_PLUGIN_ID,
+    run: (currentEditor) => doRepeatDuplicate(currentEditor),
+  },
   {
     id: ACTION_NAME.ADD_CONNECTOR_LABEL,
     label: "添加连接线标签",
@@ -327,6 +358,12 @@ const ALIGN_ACTIONS = [
   ACTION_NAME.ALIGN_BOTTOM,
   ACTION_NAME.DISTRIBUTE_HORIZONTAL,
   ACTION_NAME.DISTRIBUTE_VERTICAL,
+  ACTION_NAME.ALIGN_CANVAS_CENTER,
+  ACTION_NAME.ALIGN_CANVAS_MIDDLE,
+  ACTION_NAME.DISTRIBUTE_HORIZONTAL_EVEN,
+  ACTION_NAME.DISTRIBUTE_VERTICAL_EVEN,
+  ACTION_NAME.MATCH_WIDTH,
+  ACTION_NAME.MATCH_HEIGHT,
 ] as const;
 
 const LAYER_ACTIONS = {
@@ -417,13 +454,17 @@ export function registerDefaultCommands(editor: Editor) {
     run: doMoveLayer,
   });
 
-  editor.commands.register({
+  editor.commands.register<boolean>({
     id: ACTION_NAME.TOGGLE_SNAP,
     label: "切换吸附",
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
-    run: (currentEditor) => {
-      const next = !getSnapEnabled();
+    match: (action) => {
+      const match = /^toggleSnap:(true|false)$/.exec(action);
+      return match ? match[1] === "true" : null;
+    },
+    run: (currentEditor, payload) => {
+      const next = typeof payload === "boolean" ? payload : !getSnapEnabled();
       setSnapEnabled(next);
       currentEditor.snap?.enable(next);
       return { success: true, message: next ? "已开启吸附" : "已关闭吸附" };
@@ -449,6 +490,12 @@ function parseNudgeAction(action: string): NudgePayload | null {
     x: direction === "nudgeLeft" ? -step : direction === "nudgeRight" ? step : 0,
     y: direction === "nudgeUp" ? -step : direction === "nudgeDown" ? step : 0,
   };
+}
+
+function parsePasteAtCursor(action: string): { x: number; y: number } | null {
+  const match = /^pasteAtCursor:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(action);
+  if (!match) return null;
+  return { x: Number(match[1]), y: Number(match[2]) };
 }
 
 function parseUnlockAtCursor(action: string): UnlockAtCursorPayload | null {

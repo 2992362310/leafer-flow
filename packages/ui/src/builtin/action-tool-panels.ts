@@ -39,6 +39,18 @@ export const ALIGN_PANEL_SECTIONS: ActionToolPanelSection[] = [
         icon: "align_bottom",
         label: "底部对齐",
       },
+      {
+        id: "align-canvas-center",
+        command: ACTION_NAME.ALIGN_CANVAS_CENTER,
+        icon: "align_center",
+        label: "相对画布水平居中",
+      },
+      {
+        id: "align-canvas-middle",
+        command: ACTION_NAME.ALIGN_CANVAS_MIDDLE,
+        icon: "align_middle",
+        label: "相对画布垂直居中",
+      },
     ],
   },
   {
@@ -56,6 +68,25 @@ export const ALIGN_PANEL_SECTIONS: ActionToolPanelSection[] = [
         icon: "distribute_vertical",
         label: "垂直分布",
       },
+      {
+        id: "distribute-horizontal-even",
+        command: ACTION_NAME.DISTRIBUTE_HORIZONTAL_EVEN,
+        icon: "distribute_horizontal",
+        label: "水平等间距",
+      },
+      {
+        id: "distribute-vertical-even",
+        command: ACTION_NAME.DISTRIBUTE_VERTICAL_EVEN,
+        icon: "distribute_vertical",
+        label: "垂直等间距",
+      },
+    ],
+  },
+  {
+    title: "尺寸匹配",
+    items: [
+      { id: "match-width", command: ACTION_NAME.MATCH_WIDTH, icon: "align_horizontal", label: "匹配宽度" },
+      { id: "match-height", command: ACTION_NAME.MATCH_HEIGHT, icon: "align_vertical", label: "匹配高度" },
     ],
   },
 ];

@@ -382,9 +382,9 @@ export class DocumentCommands {
     return count;
   }
 
-  alignElements(ids: string[], action: AlignAction) {
+  alignElements(ids: string[], action: AlignAction, canvasBounds?: { x: number; y: number; width: number; height: number }) {
     let count = 0;
-    this.document.transact("Align elements", (draft) => { count = alignDocumentElements(draft, ids, action); });
+    this.document.transact("Align elements", (draft) => { count = alignDocumentElements(draft, ids, action, canvasBounds); });
     return count;
   }
 

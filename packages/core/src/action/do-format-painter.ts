@@ -16,7 +16,25 @@ interface StyleSnapshot {
     textColor?: string;
 }
 
-let copiedStyle: StyleSnapshot | null = null;
+/** Per-editor state: a format brush in one editor must not affect another. */
+const copiedStyles = new WeakMap<Editor, StyleSnapshot>();
+export const FORMAT_BRUSH_CHANGED_EVENT = "leafer-flow:format-brush-changed";
+
+function notifyFormatBrushChanged(editor: Editor) {
+    if (typeof window === "undefined") return;
+    window.dispatchEvent(new CustomEvent(FORMAT_BRUSH_CHANGED_EVENT, { detail: { editor } }));
+}
+
+/** Whether this editor currently has a style ready to apply. */
+export function hasCopiedStyle(editor: Editor): boolean {
+    return copiedStyles.has(editor);
+}
+
+/** Discard the copied style (Esc / UI cancel). */
+export function clearCopiedStyle(editor: Editor): void {
+    copiedStyles.delete(editor);
+    notifyFormatBrushChanged(editor);
+}
 
 export function doFormatPainterCopy(editor: Editor): { success: boolean; message: string } {
     const selected = editor.app.editor.list ?? [];
@@ -25,12 +43,14 @@ export function doFormatPainterCopy(editor: Editor): { success: boolean; message
     const document = editor.document.snapshot();
     const node = findNode(document.nodes, id);
     const edge = document.edges.find((item) => item.id === id);
-    copiedStyle = readStyle(node, edge);
-    return { success: true, message: "已复制样式" };
+    copiedStyles.set(editor, readStyle(node, edge));
+    notifyFormatBrushChanged(editor);
+    return { success: true, message: "已复制样式，选中目标元素后应用（Esc 取消）" };
 }
 
 export function doFormatPainterApply(editor: Editor): { success: boolean; message: string } {
-    if (!copiedStyle) return { success: false, message: "请先复制样式（Ctrl+Shift+C）" };
+    const copiedStyle = copiedStyles.get(editor);
+    if (!copiedStyle) return { success: false, message: "请先复制样式（Ctrl+Alt+C）" };
     const selected = editor.app.editor.list ?? [];
     if (!selected.length) return { success: false, message: "请先选中要应用样式的元素" };
     const patch = {
@@ -47,6 +67,8 @@ export function doFormatPainterApply(editor: Editor): { success: boolean; messag
         text_color: copiedStyle.textColor,
     };
     editor.documentCommands.updatePresentation(selected.map((item) => editor.renderer.getId(item)), patch);
+    copiedStyles.delete(editor);
+    notifyFormatBrushChanged(editor);
     return { success: true, message: `已应用样式到 ${selected.length} 个元素` };
 }
 

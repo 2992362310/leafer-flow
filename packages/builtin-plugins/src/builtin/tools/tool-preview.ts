@@ -8,6 +8,10 @@ export function listToolLabelsByLibraryGroup(groupId: string) {
 
 export function listBasicToolLabels() {
   return toolDefinitions
-    .filter((definition) => definition.library?.groupId === "basic" || !definition.library)
+    .filter((definition) =>
+      definition.library?.groupId === "basic" ||
+      definition.library?.groupId === "layout" ||
+      !definition.library,
+    )
     .map((definition) => definition.label);
 }

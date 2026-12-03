@@ -10,7 +10,13 @@ type AlignAction =
     | typeof ACTION_NAME.ALIGN_MIDDLE
     | typeof ACTION_NAME.ALIGN_BOTTOM
     | typeof ACTION_NAME.DISTRIBUTE_HORIZONTAL
-    | typeof ACTION_NAME.DISTRIBUTE_VERTICAL;
+    | typeof ACTION_NAME.DISTRIBUTE_VERTICAL
+    | typeof ACTION_NAME.ALIGN_CANVAS_CENTER
+    | typeof ACTION_NAME.ALIGN_CANVAS_MIDDLE
+    | typeof ACTION_NAME.DISTRIBUTE_HORIZONTAL_EVEN
+    | typeof ACTION_NAME.DISTRIBUTE_VERTICAL_EVEN
+    | typeof ACTION_NAME.MATCH_WIDTH
+    | typeof ACTION_NAME.MATCH_HEIGHT;
 
 const ACTION_MAP: Record<AlignAction, DocumentAlignAction> = {
     [ACTION_NAME.ALIGN_LEFT]: "alignLeft",
@@ -21,15 +27,41 @@ const ACTION_MAP: Record<AlignAction, DocumentAlignAction> = {
     [ACTION_NAME.ALIGN_BOTTOM]: "alignBottom",
     [ACTION_NAME.DISTRIBUTE_HORIZONTAL]: "distributeHorizontal",
     [ACTION_NAME.DISTRIBUTE_VERTICAL]: "distributeVertical",
+    [ACTION_NAME.ALIGN_CANVAS_CENTER]: "alignCanvasCenter",
+    [ACTION_NAME.ALIGN_CANVAS_MIDDLE]: "alignCanvasMiddle",
+    [ACTION_NAME.DISTRIBUTE_HORIZONTAL_EVEN]: "distributeHorizontalEven",
+    [ACTION_NAME.DISTRIBUTE_VERTICAL_EVEN]: "distributeVerticalEven",
+    [ACTION_NAME.MATCH_WIDTH]: "matchWidth",
+    [ACTION_NAME.MATCH_HEIGHT]: "matchHeight",
 };
+
+const CANVAS_ACTIONS = new Set<string>([
+    ACTION_NAME.ALIGN_CANVAS_CENTER,
+    ACTION_NAME.ALIGN_CANVAS_MIDDLE,
+]);
 
 export function doAlign(editor: Editor, action: AlignAction): { success: boolean; message: string } {
     const selected = editor.app.editor.list ?? [];
-    if (selected.length < 2) return { success: false, message: "请至少选择两个元素" };
+    const canvasOnly = CANVAS_ACTIONS.has(action);
+    if (selected.length < (canvasOnly ? 1 : 2)) {
+        return { success: false, message: canvasOnly ? "请选择元素" : "请至少选择两个元素" };
+    }
     try {
+        // Convert the visible canvas rectangle into world coordinates so
+        // "relative to canvas" alignment works at any zoom/pan position.
+        const bounds = editor.app.canvas.bounds;
+        const tree = editor.app.tree;
+        const scale = tree.scaleX || 1;
+        const canvasBounds = {
+            x: (bounds.x - (tree.x ?? 0)) / scale,
+            y: (bounds.y - (tree.y ?? 0)) / scale,
+            width: bounds.width / scale,
+            height: bounds.height / scale,
+        };
         const count = editor.documentCommands.alignElements(
             selected.map((node) => editor.renderer.getId(node)),
             ACTION_MAP[action],
+            canvasBounds,
         );
         return { success: count > 0, message: count ? "已调整选中元素" : "选中元素无需调整" };
     } catch (error) {

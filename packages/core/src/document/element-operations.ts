@@ -3,7 +3,15 @@ import type { DocumentEdge, DocumentNode, EditorDocument } from "./model";
 export type LayerOrderAction = "bringForward" | "sendBackward" | "bringToFront" | "sendToBack";
 export interface ElementStatePatch { locked?: boolean; visible?: boolean }
 export type ElementPlacement = "before" | "after" | "inside";
-export type AlignAction = "alignLeft" | "alignCenter" | "alignRight" | "alignTop" | "alignMiddle" | "alignBottom" | "distributeHorizontal" | "distributeVertical";
+export type AlignAction =
+    | "alignLeft" | "alignCenter" | "alignRight"
+    | "alignTop" | "alignMiddle" | "alignBottom"
+    | "distributeHorizontal" | "distributeVertical"
+    | "alignCanvasCenter" | "alignCanvasMiddle"
+    | "distributeHorizontalEven" | "distributeVerticalEven"
+    | "matchWidth" | "matchHeight";
+
+export interface AlignBounds { x: number; y: number; width: number; height: number }
 export interface GroupResult { id: string; count: number }
 export interface UngroupResult { ids: string[]; count: number }
 
@@ -309,12 +317,19 @@ function offsetEdgeGeometry(edge: DocumentEdge, dx: number, dy: number) {
     }
 }
 
-export function alignDocumentElements(document: EditorDocument, ids: string[], action: AlignAction): number {
+export function alignDocumentElements(
+    document: EditorDocument,
+    ids: string[],
+    action: AlignAction,
+    canvasBounds?: AlignBounds,
+): number {
     const entries = indexElements(document);
     const selected = selectedEntries(entries, ids)
         .filter((entry): entry is ElementEntry & { element: DocumentNode } => "type" in entry.element)
         .filter((entry) => entry.element.data.locked !== true && !entry.ancestors.some((ancestor) => entries.get(ancestor)?.element.data.locked === true));
-    if (selected.length < 2) throw new Error("Select at least two unlocked nodes");
+    // Canvas-relative alignment works with a single element; other actions need two.
+    const singleAllowed = action === "alignCanvasCenter" || action === "alignCanvasMiddle";
+    if (selected.length < (singleAllowed ? 1 : 2)) throw new Error("Select at least two unlocked nodes");
     const parentOffset = (id: string | null): { x: number; y: number } => {
         if (!id) return { x: 0, y: 0 };
         const node = findNode(document.nodes, id);
@@ -332,10 +347,17 @@ export function alignDocumentElements(document: EditorDocument, ids: string[], a
             height: Number(entry.element.data.height ?? 0),
         };
     });
-    const minX = Math.min(...boxes.map((box) => box.x));
-    const maxX = Math.max(...boxes.map((box) => box.x + box.width));
-    const minY = Math.min(...boxes.map((box) => box.y));
-    const maxY = Math.max(...boxes.map((box) => box.y + box.height));
+    // Canvas-relative actions use the viewport's world bounds as reference.
+    const reference = canvasBounds ?? {
+        x: Math.min(...boxes.map((box) => box.x)),
+        y: Math.min(...boxes.map((box) => box.y)),
+        width: Math.max(...boxes.map((box) => box.x + box.width)) - Math.min(...boxes.map((box) => box.x)),
+        height: Math.max(...boxes.map((box) => box.y + box.height)) - Math.min(...boxes.map((box) => box.y)),
+    };
+    const minX = reference.x;
+    const maxX = reference.x + reference.width;
+    const minY = reference.y;
+    const maxY = reference.y + reference.height;
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;
     const positions = new Map<string, { x: number; y: number }>();
@@ -343,29 +365,55 @@ export function alignDocumentElements(document: EditorDocument, ids: string[], a
         const parent = parentOffset(entries.get(box.node.id)!.parentId);
         positions.set(box.node.id, { x: x - parent.x, y: y - parent.y });
     };
-    if (action === "distributeHorizontal" || action === "distributeVertical") {
-        const horizontal = action === "distributeHorizontal";
+    // Match size: use the first selected node as the reference.
+    if (action === "matchWidth" || action === "matchHeight") {
+        const referenceBox = boxes[0]!;
+        const size = action === "matchWidth" ? "width" : "height";
+        let count = 0;
+        for (const box of boxes) {
+            if (Math.abs(box[size] - referenceBox[size]) <= 1) continue;
+            box.node.data[size] = referenceBox[size];
+            count++;
+        }
+        return count;
+    }
+    if (action === "distributeHorizontal" || action === "distributeVertical"
+        || action === "distributeHorizontalEven" || action === "distributeVerticalEven") {
+        const horizontal = action === "distributeHorizontal" || action === "distributeHorizontalEven";
+        const even = action === "distributeHorizontalEven" || action === "distributeVerticalEven";
         const axis = horizontal ? "x" : "y";
         const size = horizontal ? "width" : "height";
         const sorted = [...boxes].sort((a, b) => a[axis] - b[axis]);
         const first = sorted[0]!;
         const last = sorted.at(-1)!;
-        const start = first[axis];
-        const end = last[axis] + last[size];
-        const gap = (end - start - sorted.reduce((total, box) => total + box[size], 0)) / (sorted.length - 1);
-        let cursor = start;
-        sorted.forEach((box, index) => {
-            place(box, horizontal ? (index === 0 || index === sorted.length - 1 ? box.x : cursor) : box.x,
-                horizontal ? box.y : (index === 0 || index === sorted.length - 1 ? box.y : cursor));
-            cursor += box[size] + gap;
-        });
+        if (even) {
+            // Equal spacing between element centers (keeps overall span).
+            const startCenter = first[axis] + first[size] / 2;
+            const endCenter = last[axis] + last[size] / 2;
+            const step = (endCenter - startCenter) / (sorted.length - 1);
+            sorted.forEach((box, index) => {
+                const center = startCenter + step * index;
+                const value = center - box[size] / 2;
+                place(box, horizontal ? value : box.x, horizontal ? box.y : value);
+            });
+        } else {
+            const start = first[axis];
+            const end = last[axis] + last[size];
+            const gap = (end - start - sorted.reduce((total, box) => total + box[size], 0)) / (sorted.length - 1);
+            let cursor = start;
+            sorted.forEach((box, index) => {
+                place(box, horizontal ? (index === 0 || index === sorted.length - 1 ? box.x : cursor) : box.x,
+                    horizontal ? box.y : (index === 0 || index === sorted.length - 1 ? box.y : cursor));
+                cursor += box[size] + gap;
+            });
+        }
     } else {
         for (const box of boxes) {
             const x = action === "alignLeft" ? minX
-                : action === "alignCenter" ? centerX - box.width / 2
+                : action === "alignCenter" || action === "alignCanvasCenter" ? centerX - box.width / 2
                     : action === "alignRight" ? maxX - box.width : box.x;
             const y = action === "alignTop" ? minY
-                : action === "alignMiddle" ? centerY - box.height / 2
+                : action === "alignMiddle" || action === "alignCanvasMiddle" ? centerY - box.height / 2
                     : action === "alignBottom" ? maxY - box.height : box.y;
             place(box, x, y);
         }

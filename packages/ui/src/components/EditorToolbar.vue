@@ -20,17 +20,21 @@ const SHAPE_LIBRARY_PANEL_ID = "shape-library";
 const LIBRARY_TOOLBAR_GROUP_IDS = new Set(["shapes", "flow", "bpmn", "architecture"]);
 
 const panelDock = usePanelDock();
-const shapeLibraryVisible = computed(
-  () => !panelDock.isPanelDocked(SHAPE_LIBRARY_PANEL_ID) || panelDock.isFlyoutOpen(SHAPE_LIBRARY_PANEL_ID),
+const shapeLibraryDocked = computed(() => panelDock.isPanelDocked(SHAPE_LIBRARY_PANEL_ID));
+const shapeLibraryVisible = computed(() =>
+  shapeLibraryDocked.value
+    ? panelDock.isFlyoutOpen(SHAPE_LIBRARY_PANEL_ID)
+    : !panelDock.isFloatHidden(SHAPE_LIBRARY_PANEL_ID),
 );
 
 function toggleShapeLibrary() {
-  if (!panelDock.isPanelDocked(SHAPE_LIBRARY_PANEL_ID)) {
-    // Float panel is always on screen; docking it keeps the toggle meaningful.
-    panelDock.dockPanel(SHAPE_LIBRARY_PANEL_ID);
-    return;
+  // Respect the user's dock/float choice: never silently move the panel
+  // between modes, just toggle visibility in whichever mode it is in.
+  if (shapeLibraryDocked.value) {
+    panelDock.toggleFlyout(SHAPE_LIBRARY_PANEL_ID);
+  } else {
+    panelDock.setFloatHidden(SHAPE_LIBRARY_PANEL_ID, !panelDock.isFloatHidden(SHAPE_LIBRARY_PANEL_ID));
   }
-  panelDock.toggleFlyout(SHAPE_LIBRARY_PANEL_ID);
 }
 
 const currentTool = computed(() => props.selectedTool ?? TOOL_NAME.SELECT);
@@ -51,12 +55,15 @@ interface ToolItem {
   shortcut?: string;
 }
 
-const selectTool: ToolItem = {
-  tool: TOOL_NAME.SELECT,
-  icon: "select",
-  tip: "选择 (V)",
-  shortcut: "V",
-};
+const selectTool = computed<ToolItem>(() => {
+  const shortcut = getToolShortcut(TOOL_NAME.SELECT);
+  return {
+    tool: TOOL_NAME.SELECT,
+    icon: "select",
+    tip: shortcut ? `选择 (${shortcut})` : "选择",
+    shortcut,
+  };
+});
 
 const viewTools = computed(() => {
   const viewGroup = (props.groups ?? []).find((group) => group.id === "view");

@@ -46,6 +46,16 @@ const DEFAULT_CONTEXT_MENUS: MenuContribution[] = [
     when: hasSelection,
   },
   {
+    id: "context.repeat-duplicate",
+    label: "递增复制 ×3",
+    command: ACTION_NAME.REPEAT_DUPLICATE,
+    pluginId: BUILTIN_MENUS_PLUGIN_ID,
+    group: "clipboard",
+    order: 27,
+    shortcut: "Ctrl+Shift+D",
+    when: hasSelection,
+  },
+  {
     id: "context.group",
     label: "编组",
     command: ACTION_NAME.GROUP,

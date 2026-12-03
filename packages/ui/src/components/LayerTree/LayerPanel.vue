@@ -17,6 +17,22 @@ const treeData = shallowRef<IUI[]>([]);
 const selectedIds = ref<number[]>([]);
 const treeVersion = ref(0);
 const searchText = ref("");
+/** Flat visible rows in display order, used for Shift-range selection. */
+const panelSelection = shallowRef<IUI[]>([]);
+
+/** Display order: roots newest-first, children newest-first (same as template). */
+const flatRows = computed(() => {
+  const _ = treeVersion.value;
+  const rows: IUI[] = [];
+  const walk = (nodes: IUI[]) => {
+    for (const node of [...nodes].reverse()) {
+      rows.push(node);
+      if (node.isBranch && node.children?.length) walk(node.children as IUI[]);
+    }
+  };
+  walk(treeData.value);
+  return rows;
+});
 
 const filter = computed(() => searchText.value.trim().toLowerCase());
 
@@ -95,6 +111,7 @@ function updateSelection() {
   if (!props.editor?.app?.editor) return;
   const list = props.editor.app.editor.list || [];
   selectedIds.value = list.map((item) => item.innerId);
+  panelSelection.value = [...list];
 }
 
 function initListeners() {
@@ -145,9 +162,58 @@ function initListeners() {
 }
 
 // 事件处理
-function handleSelect(node: IUI) {
-  if (!props.editor || !props.editor.app.editor) return;
-  props.editor.app.editor.select(node);
+function handleSelect(node: IUI, modifier: { ctrl: boolean; shift: boolean }) {
+  const editor = props.editor;
+  if (!editor?.app?.editor) return;
+  const rows = flatRows.value;
+  const current = panelSelection.value;
+
+  let next: IUI[];
+  if (modifier.shift && current.length) {
+    // Shift: extend from the last picked row to this one (in display order).
+    const anchor = rows.indexOf(current[current.length - 1]);
+    const target = rows.indexOf(node);
+    if (anchor >= 0 && target >= 0) {
+      const [from, to] = anchor < target ? [anchor, target] : [target, anchor];
+      next = rows.slice(from, to + 1);
+    } else {
+      next = [node];
+    }
+  } else if (modifier.ctrl) {
+    // Ctrl/Cmd: toggle membership without losing other selections.
+    next = current.includes(node) ? current.filter((item) => item !== node) : [...current, node];
+  } else {
+    next = [node];
+  }
+
+  panelSelection.value = next;
+  editor.app.editor.select(next);
+}
+
+function clearSelection() {
+  panelSelection.value = [];
+  props.editor?.app?.editor?.select([]);
+}
+
+/** Run a command against the panel's current multi-selection. */
+async function runBatchCommand(action: string) {
+  const editor = props.editor;
+  if (!editor?.app?.editor) return;
+  const nodes = panelSelection.value;
+  if (!nodes.length) return;
+  const ids = nodes.map((node) => editor.renderer.getId(node));
+  editor.app.editor.select(nodes);
+  const result = await editor.commands.execute(action);
+  const restored = ids
+    .map((id) => (id ? editor.renderer.getNode(id) : undefined))
+    .filter((node): node is IUI => Boolean(node));
+  if (restored.length) {
+    panelSelection.value = restored;
+    editor.app.editor.select(restored);
+  } else {
+    panelSelection.value = [];
+  }
+  if (result.success) updateTree();
 }
 
 async function runLayerCommand(node: IUI, action: string) {
@@ -256,6 +322,21 @@ const mode = usePanelMode("layer-panel");
         class="input input-xs input-bordered w-full h-6 min-h-0 text-xs" />
     </div>
 
+    <!-- 多选批量操作 -->
+    <div v-show="!isCollapsed && panelSelection.length > 1" class="flex flex-wrap items-center gap-1 px-2 py-1.5 text-[10px]"
+      @mousedown.stop>
+      <span class="badge badge-xs badge-primary">已选 {{ panelSelection.length }} 项</span>
+      <button class="btn btn-xs btn-ghost" title="批量删除" @click="runBatchCommand(ACTION_NAME.DELETE)">删除</button>
+      <button class="btn btn-xs btn-ghost" title="批量锁定" @click="runBatchCommand(ACTION_NAME.LOCK_SELECTED)">锁定</button>
+      <button class="btn btn-xs btn-ghost" title="批量解锁" @click="runBatchCommand(ACTION_NAME.UNLOCK_SELECTED)">解锁</button>
+      <button class="btn btn-xs btn-ghost" title="批量隐藏" @click="runBatchCommand(ACTION_NAME.TOGGLE_VISIBLE)">隐藏</button>
+      <button class="btn btn-xs btn-ghost" title="批量上移" @click="runBatchCommand(ACTION_NAME.BRING_FORWARD)">上移</button>
+      <button class="btn btn-xs btn-ghost" title="批量下移" @click="runBatchCommand(ACTION_NAME.SEND_BACKWARD)">下移</button>
+      <button class="btn btn-xs btn-ghost" title="批量置顶" @click="runBatchCommand(ACTION_NAME.BRING_TO_FRONT)">置顶</button>
+      <button class="btn btn-xs btn-ghost" title="批量置底" @click="runBatchCommand(ACTION_NAME.SEND_TO_BACK)">置底</button>
+      <button class="btn btn-xs btn-ghost" title="取消多选" @click="clearSelection">取消</button>
+    </div>
+
     <!-- Content -->
     <div class="flex-1 overflow-y-auto py-2" v-show="!isCollapsed">
       <div v-if="visibleRoots.length === 0" class="text-center text-xs opacity-40 mt-10">
@@ -274,6 +355,18 @@ const mode = usePanelMode("layer-panel");
       <div class="px-3 pb-1" @mousedown.stop>
         <input v-model="searchText" type="text" placeholder="搜索元素…" spellcheck="false"
           class="input input-xs input-bordered w-full h-6 min-h-0 text-xs" />
+      </div>
+      <div v-if="panelSelection.length > 1" class="flex flex-wrap items-center gap-1 px-3 pb-1.5 text-[10px]" @mousedown.stop>
+        <span class="badge badge-xs badge-primary">已选 {{ panelSelection.length }} 项</span>
+        <button class="btn btn-xs btn-ghost" title="批量删除" @click="runBatchCommand(ACTION_NAME.DELETE)">删除</button>
+        <button class="btn btn-xs btn-ghost" title="批量锁定" @click="runBatchCommand(ACTION_NAME.LOCK_SELECTED)">锁定</button>
+        <button class="btn btn-xs btn-ghost" title="批量解锁" @click="runBatchCommand(ACTION_NAME.UNLOCK_SELECTED)">解锁</button>
+        <button class="btn btn-xs btn-ghost" title="批量隐藏" @click="runBatchCommand(ACTION_NAME.TOGGLE_VISIBLE)">隐藏</button>
+        <button class="btn btn-xs btn-ghost" title="批量上移" @click="runBatchCommand(ACTION_NAME.BRING_FORWARD)">上移</button>
+        <button class="btn btn-xs btn-ghost" title="批量下移" @click="runBatchCommand(ACTION_NAME.SEND_BACKWARD)">下移</button>
+        <button class="btn btn-xs btn-ghost" title="批量置顶" @click="runBatchCommand(ACTION_NAME.BRING_TO_FRONT)">置顶</button>
+        <button class="btn btn-xs btn-ghost" title="批量置底" @click="runBatchCommand(ACTION_NAME.SEND_TO_BACK)">置底</button>
+        <button class="btn btn-xs btn-ghost" title="取消多选" @click="clearSelection">取消</button>
       </div>
       <div v-if="visibleRoots.length === 0" class="text-center text-xs opacity-40 mt-10">
         {{ filter ? "没有匹配的元素" : "画布暂无元素" }}

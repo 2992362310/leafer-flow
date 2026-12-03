@@ -1,5 +1,6 @@
 export const toolbarIcons = {
   select: { path: "M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5", viewBox: "0 0 24 24", title: "选择" },
+  paste: { path: "M8 4h8v3H8V4zm-3 3h14v13H5V7zm3 4h8v2H8v-2zm0 4h6v2H8v-2z", viewBox: "0 0 24 24", title: "粘贴" },
   pan: { path: "M8 13V6a1.5 1.5 0 013 0v5h1V4.5a1.5 1.5 0 013 0V11h1V6.5a1.5 1.5 0 013 0V14c0 4-2.5 7-6.5 7A5.5 5.5 0 016 15.5V11a1.5 1.5 0 013 0v2", viewBox: "0 0 24 24", title: "自由移动" },
   zoom: { path: "M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.3-4.3M8 11h6M11 8v6", viewBox: "0 0 24 24", title: "鼠标缩放" },
   draw_rect: { path: "M4 6h16v12H4z", viewBox: "0 0 24 24", title: "矩形" },
@@ -61,6 +62,8 @@ export const toolbarIcons = {
   align_top: { path: "M4 4h16M7 8v12M12 8v8M17 8v12", viewBox: "0 0 24 24", title: "顶部对齐" },
   align_middle: { path: "M4 12h16M7 6v12M12 8v8M17 6v12", viewBox: "0 0 24 24", title: "垂直居中" },
   align_bottom: { path: "M4 20h16M7 4v12M12 8v8M17 4v12", viewBox: "0 0 24 24", title: "底部对齐" },
+  align_horizontal: { path: "M4 6h16M4 18h16M8 9v6h8V9z", viewBox: "0 0 24 24", title: "匹配宽度" },
+  align_vertical: { path: "M6 4v16M18 4v16M9 8h6v8H9z", viewBox: "0 0 24 24", title: "匹配高度" },
   distribute_horizontal: { path: "M4 5v14M20 5v14M8 8h3v8H8zM13 8h3v8h-3z", viewBox: "0 0 24 24", title: "水平分布" },
   distribute_vertical: { path: "M5 4h14M5 20h14M8 8h8v3H8zM8 13h8v3H8z", viewBox: "0 0 24 24", title: "垂直分布" },
   connector_label: { path: "M4 12h6m4 0h6M10 8h4v8h-4z", viewBox: "0 0 24 24", title: "连线标签" },

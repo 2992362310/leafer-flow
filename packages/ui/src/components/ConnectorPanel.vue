@@ -405,6 +405,87 @@ onUnmounted(() => {
         </div>
       </section>
 
+      <section class="space-y-3 rounded-xl border border-base-200/80 bg-base-100 p-3">
+        <div class="text-[11px] font-semibold tracking-wide text-base-content/55">流动动画</div>
+        <div class="join w-full">
+          <button
+            class="btn btn-xs join-item flex-1"
+            :class="animationEnabled ? 'btn-primary' : 'btn-ghost bg-base-200/45 hover:bg-base-200'"
+            @click="setAnimationEnabled(true)"
+          >
+            开启
+          </button>
+          <button
+            class="btn btn-xs join-item flex-1"
+            :class="!animationEnabled ? 'btn-primary' : 'btn-ghost bg-base-200/45 hover:bg-base-200'"
+            @click="setAnimationEnabled(false)"
+          >
+            关闭
+          </button>
+        </div>
+
+        <div>
+          <div class="mb-1 text-[11px] text-base-content/65">作用范围</div>
+          <div class="join w-full">
+            <button
+              class="btn btn-xs join-item flex-1"
+              :class="animationScope === 'all' ? 'btn-primary' : 'btn-ghost bg-base-200/45 hover:bg-base-200'"
+              @click="setAnimationScope('all')"
+            >
+              全局
+            </button>
+            <button
+              class="btn btn-xs join-item flex-1"
+              :class="animationScope === 'selected' ? 'btn-primary' : 'btn-ghost bg-base-200/45 hover:bg-base-200'"
+              @click="setAnimationScope('selected')"
+            >
+              仅选中
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <div class="mb-1 text-[11px] text-base-content/65">流动方向</div>
+          <div class="join w-full">
+            <button
+              class="btn btn-xs join-item flex-1"
+              :class="animationDirection === 'forward' ? 'btn-primary' : 'btn-ghost bg-base-200/45 hover:bg-base-200'"
+              @click="setAnimationDirection('forward')"
+            >
+              正向
+            </button>
+            <button
+              class="btn btn-xs join-item flex-1"
+              :class="animationDirection === 'reverse' ? 'btn-primary' : 'btn-ghost bg-base-200/45 hover:bg-base-200'"
+              @click="setAnimationDirection('reverse')"
+            >
+              反向
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <div class="mb-1 flex items-center justify-between text-[11px] text-base-content/65">
+            <span>速度</span>
+            <span class="tabular-nums">{{ animationSpeed.toFixed(1) }}</span>
+          </div>
+          <input
+            type="range"
+            min="0.2"
+            max="6"
+            step="0.2"
+            :value="animationSpeed"
+            class="range range-xs"
+            @input="setAnimationSpeed(Number(($event.target as HTMLInputElement).value))"
+          />
+        </div>
+
+        <button class="btn btn-sm btn-ghost w-full" @click="toggleAnimation">
+          <Icon name="draw_arrow" class="h-4 w-4" />
+          快速切换动画
+        </button>
+      </section>
+
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
         <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">连线编辑</div>
         <div class="grid grid-cols-2 gap-2">

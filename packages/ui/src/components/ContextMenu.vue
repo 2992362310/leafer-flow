@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { IUI } from "leafer";
 import type { Editor } from "@leafer-flow/core";
 import type { MenuGroupContribution } from "@leafer-flow/core/api/menu";
@@ -17,6 +17,7 @@ const position = ref({ x: 0, y: 0 });
 const cursorPos = ref({ x: 0, y: 0 });
 const groups = ref<MenuGroupContribution[]>([]);
 const lockedElementName = ref<string | null>(null);
+const hasClipboard = computed(() => Boolean(props.editor?.clipboard && !props.editor.clipboard.isEmpty));
 
 function handleContextMenu(e: MouseEvent) {
   e.preventDefault();
@@ -90,6 +91,11 @@ function handleUnlockAtCursor() {
   handleAction(action);
 }
 
+function handlePasteHere() {
+  const action = `pasteAtCursor:${cursorPos.value.x},${cursorPos.value.y}`;
+  handleAction(action);
+}
+
 onMounted(() => {
   document.addEventListener("contextmenu", handleContextMenu);
   document.addEventListener("click", handleClickOutside);
@@ -118,6 +124,15 @@ onUnmounted(() => {
           解锁「{{ lockedElementName }}」
         </button>
         <div v-if="groups.length > 0" class="divider my-0.5"></div>
+      </div>
+
+      <!-- 粘贴到右键位置 -->
+      <div v-if="hasClipboard" class="px-1">
+        <button class="w-full text-left px-3 py-1.5 text-sm hover:bg-base-200 flex items-center gap-2"
+          @click="handlePasteHere">
+          <Icon name="paste" class="h-3.5 w-3.5" aria-hidden="true" />
+          粘贴到此处
+        </button>
       </div>
 
       <!-- 常规菜单项 -->

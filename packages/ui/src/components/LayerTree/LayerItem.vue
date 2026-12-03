@@ -105,7 +105,7 @@ function handleDrop(e: DragEvent) {
 
 // 定义事件
 const emit = defineEmits<{
-  (e: "select", node: IUI): void;
+  (e: "select", node: IUI, modifier: { ctrl: boolean; shift: boolean }): void;
   (e: "toggleLock", node: IUI): void;
   (e: "toggleVisible", node: IUI): void;
   (e: "moveUp", node: IUI): void;
@@ -163,8 +163,8 @@ function handleRemove() {
 }
 
 // 交互处理
-function handleSelect() {
-  emit("select", props.node);
+function handleSelect(e: MouseEvent) {
+  emit("select", props.node, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
 }
 
 function handleToggleLock(e: Event) {
@@ -198,8 +198,8 @@ function handleMoveBottom(e: Event) {
 }
 
 // 递归事件冒泡
-function onChildSelect(node: IUI) {
-  emit("select", node);
+function onChildSelect(node: IUI, modifier: { ctrl: boolean; shift: boolean }) {
+  emit("select", node, modifier);
 }
 function onChildToggleLock(node: IUI) {
   emit("toggleLock", node);

@@ -16,13 +16,14 @@ const props = withDefaults(
   { width: 288, fillHeight: false },
 );
 
-const { undockPanel } = usePanelDock();
+const { undockPanel, setFloatHidden } = usePanelDock();
 const panelVisibility = inject(PANEL_VISIBILITY_KEY, null);
 
 function handleUndock() {
   const id = props.panelId;
   undockPanel(id);
   // Restore float visibility for page-managed panels (docked toggles never set float open).
+  setFloatHidden(id, false);
   if (panelVisibility?.has(id)) {
     panelVisibility.open(id);
   }

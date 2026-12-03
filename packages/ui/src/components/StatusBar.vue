@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import type { Editor } from "@leafer-flow/core";
+import {
+  hasCopiedStyle,
+  clearCopiedStyle,
+  FORMAT_BRUSH_CHANGED_EVENT,
+} from "@leafer-flow/core/action/do-format-painter";
 import { TOOL_NAME } from "@leafer-flow/core/constants";
 import { useDraggable } from "../composables/useDraggable";
 import { usePanelDock, usePanelMode } from "../composables/usePanelDock";
@@ -9,11 +15,44 @@ import FloatingPanelShell from "./FloatingPanelShell.vue";
 const STATUS_BAR_POSITION_KEY = "leafer-flow-status-bar-position";
 
 const props = defineProps<{
+  editor?: Editor;
   selectedTool?: string | null;
   toolLabels?: Record<string, string>;
-  isDrawing?: boolean;
   elementCount?: number;
 }>();
+
+const formatBrushReady = ref(false);
+
+watch(
+  () => props.editor,
+  (editor) => {
+    formatBrushReady.value = Boolean(editor && hasCopiedStyle(editor));
+  },
+  { immediate: true },
+);
+
+function cancelFormatBrush() {
+  if (!props.editor) return;
+  clearCopiedStyle(props.editor);
+  formatBrushReady.value = false;
+}
+
+function handleEscape(e: KeyboardEvent) {
+  if (e.key === "Escape" && formatBrushReady.value) cancelFormatBrush();
+}
+
+function refreshFormatBrush() {
+  formatBrushReady.value = Boolean(props.editor && hasCopiedStyle(props.editor));
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", handleEscape);
+  window.addEventListener(FORMAT_BRUSH_CHANGED_EVENT, refreshFormatBrush);
+});
+onUnmounted(() => {
+  window.removeEventListener("keydown", handleEscape);
+  window.removeEventListener(FORMAT_BRUSH_CHANGED_EVENT, refreshFormatBrush);
+});
 
 const { position, startDrag } = useDraggable({
   initialX: 32,
@@ -55,6 +94,10 @@ const currentToolName = computed(() => {
 });
 
 const isSelectMode = computed(() => !props.selectedTool || props.selectedTool === TOOL_NAME.SELECT);
+const isDrawingMode = computed(() => {
+  const tool = props.selectedTool;
+  return Boolean(tool && ![TOOL_NAME.SELECT, TOOL_NAME.PAN, TOOL_NAME.ZOOM].includes(tool as never));
+});
 const isPanMode = computed(() => props.selectedTool === TOOL_NAME.PAN);
 const isZoomMode = computed(() => props.selectedTool === TOOL_NAME.ZOOM);
 const toolStatus = computed(() => {
@@ -86,11 +129,17 @@ const statusClass = computed(() => (isSelectMode.value ? "alert-success" : "aler
         <div class="badge badge-ghost text-xs">元素总数：{{ elementCount }}</div>
       </div>
 
+      <div v-if="formatBrushReady">
+        <button class="badge badge-primary text-xs" title="格式刷已就绪，点击或按 Esc 取消" @click="cancelFormatBrush">
+          格式刷已就绪 · Esc 取消
+        </button>
+      </div>
+
       <div>
         <div class="badge badge-neutral text-xs">当前工具：{{ currentToolName }}</div>
       </div>
 
-      <div v-if="isDrawing && selectedTool && selectedTool !== TOOL_NAME.SELECT"
+      <div v-if="isDrawingMode"
         class="alert alert-warning py-2 px-3 text-xs">
         <Icon name="warning" class="stroke-current shrink-0 h-4 w-4" />
         <span>正在绘制 {{ currentToolName }}（ESC 或右键取消）</span>
@@ -112,11 +161,17 @@ const statusClass = computed(() => (isSelectMode.value ? "alert-success" : "aler
         <div class="badge badge-ghost text-xs">元素总数：{{ elementCount }}</div>
       </div>
 
+      <div v-if="formatBrushReady">
+        <button class="badge badge-primary text-xs" title="格式刷已就绪，点击或按 Esc 取消" @click="cancelFormatBrush">
+          格式刷已就绪 · Esc 取消
+        </button>
+      </div>
+
       <div>
         <div class="badge badge-neutral text-xs">当前工具：{{ currentToolName }}</div>
       </div>
 
-      <div v-if="isDrawing && selectedTool && selectedTool !== TOOL_NAME.SELECT"
+      <div v-if="isDrawingMode"
         class="alert alert-warning py-2 px-3 text-xs">
         <Icon name="warning" class="stroke-current shrink-0 h-4 w-4" />
         <span>正在绘制 {{ currentToolName }}（ESC 或右键取消）</span>

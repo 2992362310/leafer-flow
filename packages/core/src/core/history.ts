@@ -6,15 +6,28 @@ export interface HistoryEntry {
   index: number;
   hash: string;
   label: string;
+  revision: number;
 }
 
+interface HistorySnapshot {
+  data: EditorDocument;
+  hash: string;
+  label: string;
+  revision: number;
+}
+
+const DEFAULT_LABEL = "编辑操作";
+
 export class HistoryManager {
-  private undoStack: { data: EditorDocument; hash: string }[] = [];
-  private redoStack: { data: EditorDocument; hash: string }[] = [];
+  private undoStack: HistorySnapshot[] = [];
+  private redoStack: HistorySnapshot[] = [];
   private lastSavedHash = "";
   private limit = 30;
   private isExecuting = false;
   private transactionDepth = 0;
+  private pendingLabel = DEFAULT_LABEL;
+  private pendingRevision = 0;
+  private listeners = new Set<() => void>();
 
   private unsubscribe: () => void;
   private releaseResources?: () => void;
@@ -28,9 +41,21 @@ export class HistoryManager {
         this.redoStack = [];
         this.lastSavedHash = "";
       }
+      this.pendingLabel = change.label || DEFAULT_LABEL;
+      this.pendingRevision = change.revision;
       this.save();
     });
     this.save();
+  }
+
+  /** Subscribe to history changes (undo/redo/jump/new snapshot). */
+  public subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notify() {
+    this.listeners.forEach((listener) => listener());
   }
 
   public save() {
@@ -42,7 +67,8 @@ export class HistoryManager {
 
     if (hash === this.lastSavedHash) return;
 
-    this.undoStack.push({ data, hash });
+    this.undoStack.push({ data, hash, label: this.pendingLabel, revision: this.pendingRevision });
+    this.pendingLabel = DEFAULT_LABEL;
     this.lastSavedHash = hash;
 
     if (this.undoStack.length > this.limit) {
@@ -50,6 +76,7 @@ export class HistoryManager {
     }
 
     this.redoStack = [];
+    this.notify();
   }
 
   public undo() {
@@ -61,6 +88,7 @@ export class HistoryManager {
       this.document.replace(prev.data, "history", "Undo");
       this.redoStack.push(this.undoStack.pop()!);
       this.lastSavedHash = prev.hash;
+      this.notify();
       return true;
     } finally {
       this.isExecuting = false;
@@ -77,6 +105,7 @@ export class HistoryManager {
       this.redoStack.pop();
       this.undoStack.push(next);
       this.lastSavedHash = next.hash;
+      this.notify();
       return true;
     } finally {
       this.isExecuting = false;
@@ -103,7 +132,7 @@ export class HistoryManager {
   public getEntries(): HistoryEntry[] {
     const entries: HistoryEntry[] = [];
     this.undoStack.forEach((item, i) => {
-      entries.push({ index: i, hash: item.hash, label: `状态 ${i + 1}` });
+      entries.push({ index: i, hash: item.hash, label: item.label, revision: item.revision });
     });
     return entries;
   }
@@ -121,6 +150,7 @@ export class HistoryManager {
         this.redoStack.push(this.undoStack.pop()!);
       }
       this.lastSavedHash = target.hash;
+      this.notify();
       return true;
     } finally {
       this.isExecuting = false;
@@ -145,6 +175,7 @@ export class HistoryManager {
   dispose() {
     this.releaseResources?.();
     this.unsubscribe();
+    this.listeners.clear();
     this.undoStack = [];
     this.redoStack = [];
   }

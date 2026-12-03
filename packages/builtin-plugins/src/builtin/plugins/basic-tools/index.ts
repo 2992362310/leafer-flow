@@ -10,7 +10,7 @@ export const basicToolsPlugin: EditorPluginModule = {
     id: PLUGIN_ID,
     name: "基础绘制工具",
     version: "1.0.0",
-    description: "提供选择外的基础绘制工具，如矩形、圆形、文本、连接线和自由绘制。",
+    description: "提供选择外的基础绘制工具，如矩形、圆形、文本、连接线、自由绘制与布局容器/弧形文字/泳道。",
     category: "tool",
     capabilities: ["tool"],
     enabledByDefault: true,
@@ -20,7 +20,11 @@ export const basicToolsPlugin: EditorPluginModule = {
   },
   activate(ctx) {
     toolDefinitions
-      .filter((definition) => definition.library?.groupId === "basic" || !definition.library)
+      .filter((definition) =>
+        definition.library?.groupId === "basic" ||
+        definition.library?.groupId === "layout" ||
+        !definition.library,
+      )
       .forEach((definition, index) => {
         ctx.editor.registerTool(createToolContribution(definition, PLUGIN_ID, index));
       });
