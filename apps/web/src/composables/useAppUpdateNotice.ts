@@ -22,7 +22,10 @@ function readDismissedId(): string | null {
 
 async function fetchRemoteBuildId(): Promise<string | null> {
   try {
-    const url = `${import.meta.env.BASE_URL}version.json?t=${Date.now()}`;
+    const base = import.meta.env.BASE_URL.endsWith("/")
+      ? import.meta.env.BASE_URL
+      : `${import.meta.env.BASE_URL}/`;
+    const url = `${base}version.json?t=${Date.now()}`;
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok) return null;
     const data: unknown = await response.json();

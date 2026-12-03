@@ -48,7 +48,7 @@ export default defineConfig(({ command }) => {
   }
 
   return {
-    base: '/leafer-flow',
+    base: '/leafer-flow/',
     plugins,
     build: {
       rollupOptions: {
