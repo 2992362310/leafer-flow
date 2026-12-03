@@ -157,12 +157,12 @@ const CORE_COMMANDS: CommandContribution[] = [
   },
   {
     id: "toggleLayerPanel",
-    label: "图层树",
+    label: "元素面板",
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
     run: (editor) => {
       dispatchPanelToggle(editor, "layer-panel");
-      return { success: true, message: "已切换图层树" };
+      return { success: true, message: "已切换元素面板" };
     },
   },
   {

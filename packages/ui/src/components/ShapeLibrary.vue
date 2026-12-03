@@ -4,6 +4,7 @@ import type { ShapeLibraryGroup, ShapeLibraryItem } from "@leafer-flow/core/shap
 import { getShapeLibrarySearchText, SHAPE_DROP_MIME } from "@leafer-flow/core/shape-library";
 import ShapeLibraryGroupView from "./ShapeLibraryGroup.vue";
 import ShapeLibraryItemView from "./ShapeLibraryItem.vue";
+import ShapeLibraryShortcuts from "./ShapeLibraryShortcuts.vue";
 import { usePanelDock, usePanelMode } from "../composables/usePanelDock";
 import PanelFlyoutWrapper from "./PanelFlyoutWrapper.vue";
 
@@ -375,6 +376,8 @@ function rememberShape(tool: string) {
           未找到匹配图形
         </div>
       </div>
+
+      <ShapeLibraryShortcuts :groups="libraryGroups" />
     </div>
   </aside>
 
@@ -394,6 +397,8 @@ function rememberShape(tool: string) {
           未找到匹配图形
         </div>
       </div>
+
+      <ShapeLibraryShortcuts :groups="libraryGroups" />
     </div>
   </PanelFlyoutWrapper>
 </template>

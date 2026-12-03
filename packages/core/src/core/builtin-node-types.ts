@@ -2,11 +2,14 @@ import type { NodeTypeRegistry } from "./node-type-registry";
 import type { JsonObject } from "../document/model";
 import { createFlowGraphNode } from "./flow-graph-view";
 import { FLOW_BOX_SIZE_PROP, FLOW_SHAPE_KIND_PROP, type FlowNodeKind } from "./flow-node-shape";
+import { SWIMLANE_ROLE_ATTR, layoutSwimlane } from "./swimlane-shape";
 import type { FlowGraphNode, FlowGraphNodeStyle } from "./flow-graph";
 import type { IUI } from "leafer";
+import { PropertyEvent } from "leafer";
 import { toLeaferImageFilters } from "../document/image-filters";
 
 export const FLOW_NODE_DOCUMENT_TYPE = "leafer-flow.flow-node";
+export const SWIMLANE_DOCUMENT_TYPE = "Swimlane";
 
 export function registerBuiltinNodeTypes(registry: NodeTypeRegistry) {
     for (const type of ["UI", "Group", "Box", "Frame", "Rect", "Ellipse", "Polygon", "Star", "Line", "Path", "Text", "Image", "Video", "Audio"]) {
@@ -68,6 +71,46 @@ export function registerBuiltinNodeTypes(registry: NodeTypeRegistry) {
             const data = structuredClone(node.data);
             delete data.customData;
             return { flow: "y", gap: 12, padding: 16, ...data, tag: "Flow" };
+        },
+    });
+    registry.register({
+        type: SWIMLANE_DOCUMENT_TYPE,
+        version: 1,
+        label: "泳道",
+        acceptsChildren: true,
+        defaults: {
+            swimlaneDirection: "x", swimlaneHeaderSize: 32, width: 540, height: 320, name: "泳道",
+        },
+        validate(data) {
+            for (const key of ["width", "height"]) {
+                if (typeof data[key] !== "number" || !Number.isFinite(data[key]) || data[key] <= 0) {
+                    throw new Error("Swimlane dimensions must be positive");
+                }
+            }
+            if (data.swimlaneDirection !== undefined && data.swimlaneDirection !== "x" && data.swimlaneDirection !== "y") {
+                throw new Error("Swimlane direction must be x or y");
+            }
+            if (data.swimlaneHeaderSize !== undefined && (typeof data.swimlaneHeaderSize !== "number" || data.swimlaneHeaderSize < 16)) {
+                throw new Error("Swimlane header size must be at least 16");
+            }
+        },
+        render(node) {
+            const data = structuredClone(node.data);
+            delete data.customData;
+            // Lane visuals persist as real document children; render only the
+            // group so the adapter appends children without duplicating them.
+            return { swimlaneDirection: "x", swimlaneHeaderSize: 32, ...data, tag: "Swimlane" };
+        },
+        hydrate(runtime, node) {
+            void node;
+            // Canvas drag-resize between re-renders must keep lanes aligned.
+            runtime.on(PropertyEvent.CHANGE, (event: PropertyEvent) => {
+                if (event.attrName === "width" || event.attrName === "height") layoutSwimlane(runtime);
+            });
+        },
+        read(view, previous) {
+            // Lane geometry lives in the child document nodes; keep group attrs.
+            return { ...previous, ...view };
         },
     });
     registry.register({

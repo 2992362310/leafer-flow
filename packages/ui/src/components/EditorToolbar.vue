@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { TOOL_NAME } from "@leafer-flow/core/constants";
 import { getShortcutConfig, SHORTCUT_CONFIG_CHANGED_EVENT } from "@leafer-flow/core/core/shortcut-config";
 import type { ToolToolbarGroup, ToolToolbarItem } from "@leafer-flow/core/api/tool";
+import { usePanelDock } from "../composables/usePanelDock";
 
 const props = defineProps<{
   groups?: ToolToolbarGroup[];
@@ -13,6 +14,24 @@ const emit = defineEmits<{
   tool: [evt: { command: string; pre: string }];
   "update:selectedTool": [tool: string];
 }>();
+
+const SHAPE_LIBRARY_PANEL_ID = "shape-library";
+/** Group ids rendered in the shape library panel instead of the toolbar. */
+const LIBRARY_TOOLBAR_GROUP_IDS = new Set(["shapes", "flow", "bpmn", "architecture"]);
+
+const panelDock = usePanelDock();
+const shapeLibraryVisible = computed(
+  () => !panelDock.isPanelDocked(SHAPE_LIBRARY_PANEL_ID) || panelDock.isFlyoutOpen(SHAPE_LIBRARY_PANEL_ID),
+);
+
+function toggleShapeLibrary() {
+  if (!panelDock.isPanelDocked(SHAPE_LIBRARY_PANEL_ID)) {
+    // Float panel is always on screen; docking it keeps the toggle meaningful.
+    panelDock.dockPanel(SHAPE_LIBRARY_PANEL_ID);
+    return;
+  }
+  panelDock.toggleFlyout(SHAPE_LIBRARY_PANEL_ID);
+}
 
 const currentTool = computed(() => props.selectedTool ?? TOOL_NAME.SELECT);
 const shortcutConfig = getShortcutConfig();
@@ -55,7 +74,7 @@ const connectorTool = computed(() => {
 
 const visibleGroups = computed(() =>
   (props.groups ?? [])
-    .filter((group) => group.id !== "view")
+    .filter((group) => group.id !== "view" && !LIBRARY_TOOLBAR_GROUP_IDS.has(group.id))
     .map((group) => ({
       ...group,
       items: toToolItems(group.items.filter((item) => item.tool !== TOOL_NAME.DRAW_ARROW)),
@@ -184,6 +203,17 @@ defineExpose({
         </button>
       </div>
     </template>
+
+    <span class="divider divider-horizontal mx-0 my-1"></span>
+    <div class="tooltip tooltip-bottom" data-tip="图形库（全部图形，可搜索/拖拽创建）">
+      <button
+        @click.prevent="toggleShapeLibrary"
+        :class="['btn', 'btn-sm', 'join-item', 'relative', 'h-9', 'w-9', 'px-0', { 'btn-active': shapeLibraryVisible }]"
+        aria-label="打开图形库面板"
+      >
+        <Icon name="shapes" class="h-5 w-5" />
+      </button>
+    </div>
 
     <template v-for="group in visibleGroups" :key="group.id">
       <template v-if="group.items.length > 0">

@@ -5,6 +5,7 @@ import "@leafer-in/flow";
 import "@leafer-in/transition";
 import "@leafer-in/motion-path";
 import "@leafer-in/motion-text";
+import "./core/swimlane-shape";
 import type { IExecuteCommand, TCallback } from "./types";
 import { TOOL_NAME } from "./constants";
 import { HistoryManager } from "./core/history";

@@ -19,7 +19,7 @@ export interface ShapeLibraryGroup {
 
 type ToolGroupId = "basic" | "flow" | "bpmn" | "architecture" | "layout";
 type ToolbarGroupId = "core" | "shapes" | ToolGroupId;
-type ClassToolKind = "rect" | "arrow" | "circle" | "diamond" | "text" | "freehand" | "container" | "curved-text";
+type ClassToolKind = "rect" | "arrow" | "circle" | "diamond" | "text" | "freehand" | "container" | "curved-text" | "swimlane";
 
 interface ToolLibraryConfig {
   groupId: ToolGroupId;
@@ -251,6 +251,19 @@ export const toolDefinitions: ToolDefinition[] = [
     },
   },
   {
+    tool: TOOL_NAME.DRAW_SWIMLANE,
+    label: "泳道",
+    registration: { type: "class", toolKind: "swimlane" },
+    library: {
+      groupId: "layout",
+      groupTitle: "布局",
+      icon: "draw_swimlane",
+      keywords: ["swimlane", "泳道", "泳道图", "职责", "部门", "分工", "yongdao", "zhize", "bumen"],
+      width: 540,
+      height: 320,
+    },
+  },
+  {
     tool: TOOL_NAME.FLOW_START_END,
     label: "开始/结束",
     registration: { type: "flow-node", kind: "startEnd", fill: "#ecfdf5", stroke: "#059669" },
@@ -348,7 +361,7 @@ export const toolDefinitions: ToolDefinition[] = [
   },
   {
     tool: TOOL_NAME.FLOW_SWIMLANE,
-    label: "泳道",
+    label: "泳道(图形)",
     registration: { type: "flow-node", kind: "swimlane", fill: "#f0f9ff", stroke: "#0284c7" },
     library: {
       groupId: "flow",

@@ -156,9 +156,22 @@ function createDocumentRuntime(limits = {}) {
     '../core/builtin-node-types': { FLOW_NODE_DOCUMENT_TYPE: 'leafer-flow.flow-node' },
   }, { structuredClone, crypto });
   const { NodeTypeRegistry } = loadModule('packages/core/src/core/node-type-registry.ts');
+  const swimlaneShape = loadModule('packages/core/src/core/swimlane-shape.ts', {
+    leafer: {
+      Group: class { add() { } },
+      Rect: class { },
+      Text: class { },
+      UICreator: { register() { } },
+    },
+  }, {
+    structuredClone,
+    window: { addEventListener() { }, removeEventListener() { } },
+  });
   const { registerBuiltinNodeTypes } = loadModule('packages/core/src/core/builtin-node-types.ts', {
     './flow-graph-view': { createFlowGraphNode() { throw new Error('Rendering not available in document test'); } },
     './flow-node-shape': { FLOW_BOX_SIZE_PROP: '__flowBoxSize', FLOW_SHAPE_KIND_PROP: '__flowShapeKind' },
+    './swimlane-shape': swimlaneShape,
+    leafer: { PropertyEvent: { CHANGE: 'property.change' } },
     '../document/image-filters': imageFilters,
   }, { structuredClone });
   const { DocumentClipboard } = loadModule('packages/core/src/document/clipboard.ts', {
@@ -349,6 +362,7 @@ function createEditor(options = {}) {
     './core/node-type-registry': { NodeTypeRegistry: class { subscribe() { return () => { }; } } },
     './document/resources': { ResourceService: class { dispose() { } } },
     './core/builtin-node-types': { registerBuiltinNodeTypes() { } },
+    './core/swimlane-shape': { },
   };
   for (const [filename, name] of [
     ['tool-registry', 'ToolRegistry'], ['command-registry', 'CommandRegistry'],

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
+import { LeaferEvent } from "leafer";
 import type Editor from "@leafer-flow/core/editor";
 import { useDraggable, usePanelDock } from "@leafer-flow/ui/composables";
 
@@ -75,16 +76,15 @@ function initListeners() {
   app.tree.on("child.remove", onDataChange);
   app.tree.on("render.end", onDataChange);
 
-  // 监听视口变化
-  app.on("viewport.change", onViewChange);
-  app.on("zoom.change", onViewChange);
+  // leafer 没有 viewport.change / zoom.change 事件；tree 的 x/y/scale 变化
+  // （滚轮缩放、视图命令、过渡动画插值）统一触发 LeaferEvent.TRANSFORM。
+  app.tree.on(LeaferEvent.TRANSFORM, onViewChange);
 
   cleanupListeners = [
     () => app.tree.off("child.add", onDataChange),
     () => app.tree.off("child.remove", onDataChange),
     () => app.tree.off("render.end", onDataChange),
-    () => app.off("viewport.change", onViewChange),
-    () => app.off("zoom.change", onViewChange),
+    () => app.tree.off(LeaferEvent.TRANSFORM, onViewChange),
   ];
 }
 

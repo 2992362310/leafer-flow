@@ -18,7 +18,6 @@ import { agentPlugin } from "./agent";
 import { autoLayoutPlugin } from "./auto-layout";
 import { diagramLintPlugin } from "./diagram-lint";
 import { minimapPlugin } from "./minimap";
-import { multiLayerPlugin } from "./multi-layer";
 import { connectorAnimationPlugin } from "./connector-animation";
 import { taskNodePlugin } from "./task-node";
 
@@ -49,7 +48,6 @@ export function createBuiltinPlugins(options: BuiltinPluginOptions = {}): Editor
     connectorAnimationPlugin,
     diagramLintPlugin,
     minimapPlugin,
-    multiLayerPlugin,
   ];
 }
 

@@ -134,7 +134,7 @@ test('page initialization waits for restore and releases the active editor on un
   };
   const { useEditorAppInit } = loadModule('apps/web/src/composables/useEditorAppInit.ts', {
     vue: { onUnmounted(callback) { unmount = callback; } },
-    leafer: { WatchEvent: { DATA: 'data' } },
+    leafer: { WatchEvent: { DATA: 'data' }, LeaferEvent: { SCALE: 'leafer.scale' } },
     '../editor': { initEditor: async () => currentEditor },
   });
   const editor = { value: undefined };
@@ -144,7 +144,8 @@ test('page initialization waits for restore and releases the active editor on un
   });
   assert.equal(await initializeApp(), true);
   assert.equal(restored, true);
-  assert.equal(tree.count(), 1);
+  // Two live listeners: WatchEvent.DATA (content stats) + LeaferEvent.SCALE (zoom percent).
+  assert.equal(tree.count(), 2);
   unmount();
   assert.equal(tree.count(), 0);
   assert.equal(disposed, 1);

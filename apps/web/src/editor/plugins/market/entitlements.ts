@@ -9,7 +9,6 @@ export const PREMIUM_PLUGIN_IDS = [
   "leafer-flow.auto-layout",
   "leafer-flow.diagram-lint",
   "leafer-flow.minimap",
-  "leafer-flow.multi-layer",
   "leafer-flow.custom-data-panel",
 ];
 

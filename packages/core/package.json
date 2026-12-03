@@ -56,6 +56,7 @@
     "./tools/draw-arrow": "./src/tools/draw-arrow.ts",
     "./tools/draw-container": "./src/tools/draw-container.ts",
     "./tools/draw-curved-text": "./src/tools/draw-curved-text.ts",
+    "./tools/draw-swimlane": "./src/tools/draw-swimlane.ts",
     "./tools/draw-circle": "./src/tools/draw-circle.ts",
     "./tools/draw-diamond": "./src/tools/draw-diamond.ts",
     "./tools/draw-flow-node": "./src/tools/draw-flow-node.ts",

@@ -8,19 +8,23 @@ const props = defineProps<{
   depth: number;
   selectedIds: number[];
   treeVersion: number; // 添加版本号以强制刷新
+  filter?: string; // 搜索过滤（小写）
 }>();
 
 interface LayerContext {
   moveLayer: (dragId: number, dropId: number, dropPosition: "top" | "bottom" | "inside") => void;
+  renameNode?: (node: IUI, name: string) => void;
+  removeNode?: (node: IUI) => void;
 }
 
-const { moveLayer } = inject("layerContext") as LayerContext;
+const { moveLayer, renameNode, removeNode } = inject("layerContext") as LayerContext;
 
-// 折叠状态
-const isExpanded = ref(true);
+// 折叠状态（搜索过滤时强制展开）
+const isManuallyExpanded = ref(true);
+const isExpanded = computed(() => (props.filter ? true : isManuallyExpanded.value));
 
 function toggleExpand() {
-  isExpanded.value = !isExpanded.value;
+  isManuallyExpanded.value = !isManuallyExpanded.value;
 }
 
 // 计算子节点列表 (依赖 treeVersion，确保每次更新都重新获取)
@@ -29,10 +33,21 @@ const childrenList = computed(() => {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const _ = props.treeVersion;
   if (isGroup.value && props.node.children) {
-    return [...props.node.children].reverse();
+    const children = [...props.node.children].reverse();
+    if (props.filter) {
+      return children.filter((child) => matchesFilter(child, props.filter!));
+    }
+    return children;
   }
   return [];
 });
+
+function matchesFilter(node: IUI, filter: string): boolean {
+  if (!filter) return true;
+  const own = `${node.name ?? ""} ${node.tag ?? ""}`.toLowerCase();
+  if (own.includes(filter)) return true;
+  return (node.children ?? []).some((child) => matchesFilter(child, filter));
+}
 
 // 拖拽状态
 const isDragOver = ref(false);
@@ -42,7 +57,6 @@ function handleDragStart(e: DragEvent) {
   if (e.dataTransfer) {
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", String(props.node.innerId));
-    // 设置拖拽图像为透明或自定义，这里默认
   }
 }
 
@@ -57,10 +71,6 @@ function handleDragOver(e: DragEvent) {
   const y = e.clientY - rect.top;
   const height = rect.height;
 
-  // 逻辑：
-  // 如果是 Group，中间 50% 区域认为是 "inside"
-  // 上下 25% 认为是 insert before/after
-
   const threshold = isGroup.value ? 0.25 : 0.5;
 
   if (y < height * threshold) {
@@ -68,8 +78,7 @@ function handleDragOver(e: DragEvent) {
   } else if (y > height * (1 - threshold)) {
     dropPosition.value = "bottom";
   } else {
-    dropPosition.value = isGroup.value ? "inside" : "bottom"; // 非 Group 中间也算 bottom 吧，或者保持 split
-    // 其实非 Group 只要 top/bottom split 就行
+    dropPosition.value = isGroup.value ? "inside" : "bottom";
     if (!isGroup.value) {
       dropPosition.value = y < height * 0.5 ? "top" : "bottom";
     }
@@ -108,7 +117,6 @@ const emit = defineEmits<{
 // 判断节点类型
 const isGroup = computed(() => {
   return props.node && props.node.isBranch;
-  // 或者 props.node instanceof Group
 });
 
 const isSelected = computed(() => {
@@ -129,6 +137,30 @@ const iconName = computed(() => {
 // 状态图表
 const lockIcon = computed(() => (props.node.locked ? "lock" : "unlock"));
 const visibleIcon = computed(() => (props.node.visible ? "visible" : "hidden"));
+
+// 重命名
+const isRenaming = ref(false);
+const renamingValue = ref("");
+
+function startRename() {
+  renamingValue.value = props.node.name ?? "";
+  isRenaming.value = true;
+}
+
+function commitRename() {
+  if (isRenaming.value && renamingValue.value.trim() && renameNode) {
+    renameNode(props.node, renamingValue.value.trim());
+  }
+  isRenaming.value = false;
+}
+
+function cancelRename() {
+  isRenaming.value = false;
+}
+
+function handleRemove() {
+  if (removeNode) removeNode(props.node);
+}
 
 // 交互处理
 function handleSelect() {
@@ -224,9 +256,25 @@ function onChildMoveBottom(node: IUI) {
       <!-- 类型图标 -->
       <Icon :name="iconName" class="w-4 h-4 mx-1 opacity-70" />
 
-      <!-- 节点名称 -->
-      <span class="flex-1 truncate text-xs">
-        {{ node.name || node.tag || "Unknown" }}
+      <!-- 节点名称（双击重命名） -->
+      <input
+        v-if="isRenaming"
+        v-model="renamingValue"
+        class="input input-xs input-bordered flex-1 min-w-0 h-5 min-h-0 text-xs"
+        spellcheck="false"
+        @click.stop
+        @blur="commitRename"
+        @keydown.enter="commitRename"
+        @keydown.escape="cancelRename"
+        :ref="(el) => { if (el) (el as HTMLInputElement).focus(); }"
+      />
+      <span
+        v-else
+        class="flex-1 truncate text-xs"
+        :title="`${node.name || node.tag || '未命名'}（双击重命名）`"
+        @dblclick.stop="startRename"
+      >
+        {{ node.name || node.tag || "未命名" }}
         <span class="opacity-40 ml-1 text-[10px]" v-if="isGroup"
           >({{ node.children?.length || 0 }})</span
         >
@@ -237,27 +285,34 @@ function onChildMoveBottom(node: IUI) {
         class="flex gap-1 items-center opacity-0 group-hover:opacity-100 transition-opacity"
         :class="{ 'opacity-100!': node.locked || !node.visible }"
       >
-        <button @click="handleMoveTop" class="p-0.5 hover:bg-base-300 rounded">
+        <button
+          @click.stop="handleRemove"
+          class="p-0.5 hover:bg-base-300 rounded text-error"
+          title="删除"
+        >
+          <span class="text-[10px] leading-none">×</span>
+        </button>
+        <button @click="handleMoveTop" class="p-0.5 hover:bg-base-300 rounded" title="置于顶层">
           <Icon name="arrow-up" class="w-3 h-3" />
         </button>
-        <button @click="handleMoveUp" class="p-0.5 hover:bg-base-300 rounded">
+        <button @click="handleMoveUp" class="p-0.5 hover:bg-base-300 rounded" title="上移一层">
           <Icon name="arrow-up" class="w-3 h-3 rotate-180" />
         </button>
-        <button @click="handleToggleLock" class="p-0.5 hover:bg-base-300 rounded">
+        <button @click="handleToggleLock" class="p-0.5 hover:bg-base-300 rounded" title="锁定/解锁">
           <Icon :name="lockIcon" class="w-3 h-3" :class="{ 'text-warning': node.locked }" />
         </button>
 
-        <button @click="handleToggleVisible" class="p-0.5 hover:bg-base-300 rounded">
+        <button @click="handleToggleVisible" class="p-0.5 hover:bg-base-300 rounded" title="显示/隐藏">
           <Icon
             :name="visibleIcon"
             class="w-3 h-3"
             :class="{ 'text-base-content/30': !node.visible }"
           />
         </button>
-        <button @click="handleMoveDown" class="p-0.5 hover:bg-base-300 rounded">
+        <button @click="handleMoveDown" class="p-0.5 hover:bg-base-300 rounded" title="下移一层">
           <Icon name="arrow-down" class="w-3 h-3" />
         </button>
-        <button @click="handleMoveBottom" class="p-0.5 hover:bg-base-300 rounded">
+        <button @click="handleMoveBottom" class="p-0.5 hover:bg-base-300 rounded" title="置于底层">
           <Icon name="arrow-down" class="w-3 h-3 rotate-180" />
         </button>
       </div>
@@ -272,6 +327,7 @@ function onChildMoveBottom(node: IUI) {
         :depth="depth + 1"
         :selectedIds="selectedIds"
         :treeVersion="treeVersion"
+        :filter="filter"
         @select="onChildSelect"
         @toggleLock="onChildToggleLock"
         @toggleVisible="onChildToggleVisible"

@@ -36,7 +36,11 @@ export function createPanelDock() {
 
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
+      if (!raw) {
+        // 图形库默认停靠面板栏：由工具栏"图形库"按钮 / 面板栏图标控制展开收起。
+        dockedIds.value = ["shape-library"];
+        return;
+      }
       const parsed = JSON.parse(raw) as string[];
       if (!Array.isArray(parsed)) return;
       dockedIds.value = parsed.filter((id) => isDockPanelId(id) && id !== "tool-manager");

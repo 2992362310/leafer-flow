@@ -1,5 +1,5 @@
 import { onUnmounted, type Ref } from "vue";
-import { WatchEvent } from "leafer";
+import { LeaferEvent, WatchEvent } from "leafer";
 import { initEditor, type Editor } from "../editor";
 
 type LogLevel = "info" | "success" | "warning" | "error";
@@ -54,8 +54,15 @@ export function useEditorAppInit({
     const refresh = () => {
       if (!disposed) refreshEditorStats(currentEditor);
     };
+    // WatchEvent.DATA covers content edits; LeaferEvent.SCALE covers every
+    // zoom path (wheel, commands, view-transition interpolation) so the
+    // bottom toolbar's zoom percent always reflects the live transform.
     currentEditor.app.tree.on(WatchEvent.DATA, refresh);
-    removeStatsListener = () => currentEditor.app.tree.off(WatchEvent.DATA, refresh);
+    currentEditor.app.tree.on(LeaferEvent.SCALE, refresh);
+    removeStatsListener = () => {
+      currentEditor.app.tree.off(WatchEvent.DATA, refresh);
+      currentEditor.app.tree.off(LeaferEvent.SCALE, refresh);
+    };
 
     await restoreAutosave(currentEditor);
     if (disposed) return false;

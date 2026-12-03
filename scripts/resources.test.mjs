@@ -72,11 +72,11 @@ test('dynamic dock metadata is instance scoped and unload removes active flyouts
   first.syncPanels([meta]);
   second.syncPanels([meta]);
   first.dockPanel(meta.id);
-  assert.equal(first.dockedPanels.value[0].label, 'Custom panel');
+  assert.equal(first.dockedPanels.value.find(panel => panel.id === meta.id)?.label, 'Custom panel');
   assert.equal(first.isFlyoutOpen(meta.id), true);
   assert.equal(second.isPanelDocked(meta.id), false);
   first.syncPanels([]);
-  assert.equal(first.dockedPanels.value.length, 0);
+  assert.equal(first.dockedPanels.value.some(panel => panel.id === meta.id), false);
   assert.equal(first.activeFlyoutId.value, null);
   assert.equal(first.isPanelDocked(meta.id), false);
 });

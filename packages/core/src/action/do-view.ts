@@ -12,6 +12,8 @@ type TransformableTree = {
 
 const VIEW_TRANSITION_DURATION = 260;
 
+type ViewAnimation = { stop?: () => void };
+
 /**
  * Animate the view transition between the pre-zoom transform and the target
  * computed by `app.zoom`. Falls back to the instant jump when animation is
@@ -34,7 +36,23 @@ function animatedZoom(
   tree.scaleX = before.scaleX;
   tree.scaleY = before.scaleY;
   try {
-    tree.animate({ x: after.x, y: after.y, scaleX: after.scaleX, scaleY: after.scaleY }, { duration: VIEW_TRANSITION_DURATION });
+    const animation = tree.animate(
+      { x: after.x, y: after.y, scaleX: after.scaleX, scaleY: after.scaleY },
+      { duration: VIEW_TRANSITION_DURATION },
+    ) as ViewAnimation | undefined;
+    // A user interaction during the transition takes over immediately instead
+    // of fighting the animation for up to its full duration.
+    const cancel = () => {
+      if (typeof animation?.stop === "function") animation.stop();
+      window.removeEventListener("wheel", cancel);
+      window.removeEventListener("pointerdown", cancel);
+    };
+    window.addEventListener("wheel", cancel, { passive: true });
+    window.addEventListener("pointerdown", cancel);
+    window.setTimeout(() => {
+      window.removeEventListener("wheel", cancel);
+      window.removeEventListener("pointerdown", cancel);
+    }, VIEW_TRANSITION_DURATION + 80);
   } catch {
     tree.x = after.x;
     tree.y = after.y;
