@@ -14,7 +14,8 @@ import { insertTemplateFlow } from "../../templates/insert";
 import { applyConnectorWorkbenchSettings } from "@leafer-flow/core/core/connector-workbench-settings";
 import type { FlowDocumentSettings } from "@leafer-flow/core";
 import type { FlowGraph } from "@leafer-flow/core/core/flow-graph";
-import { TemplateRegistry, type TemplateKind } from "./registry";
+import { TemplateRegistry } from "./registry";
+import type { TemplateKind } from "../../templates/defs";
 
 const PLUGIN_ID = "leafer-flow.templates";
 
@@ -152,7 +153,5 @@ export const templatesPlugin: EditorPluginModule = {
     // Expose template manager to other plugins via editor context
     (ctx.editor as unknown as Record<string, unknown>).__templateManager__ = manager;
 
-    // Expose template registry for read-only access
-    (ctx.editor as unknown as Record<string, unknown>).__templateRegistry__ = TemplateRegistry;
   },
 };

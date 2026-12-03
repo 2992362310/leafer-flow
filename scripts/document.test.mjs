@@ -88,7 +88,7 @@ test('template flow graphs become one document transaction with mapped endpoints
     edges: [{ id: 'template:edge', from: 'template:start', to: 'template:task', fromSide: 'right', toSide: 'left', label: 'Next', routeType: 'bezier' }],
   };
   const revision = document.revision;
-  const inserted = commands.insertFlowGraph(graph, kind => ({ fill: '#fff', stroke: '#000', strokeWidth: 2 }), { connectorRouteType: 'bezier' });
+  const inserted = commands.insertFlowGraph(graph, _kind => ({ fill: '#fff', stroke: '#000', strokeWidth: 2 }), { connectorRouteType: 'bezier' });
   const snapshot = document.snapshot();
   assert.equal(document.revision, revision + 1);
   assert.equal(inserted.nodeIds.length, 2);

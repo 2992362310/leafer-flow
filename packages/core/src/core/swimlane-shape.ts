@@ -40,7 +40,12 @@ Object.defineProperty(Swimlane.prototype, "__tag", {
   get: () => "Swimlane",
   configurable: true,
 });
-UICreator.register(Swimlane);
+const swimlaneRegistrationKey = "__leaferFlowRegisteredSwimlane";
+const registry = globalThis as typeof globalThis & Record<string, unknown>;
+if (!registry[swimlaneRegistrationKey]) {
+  UICreator.register(Swimlane);
+  registry[swimlaneRegistrationKey] = true;
+}
 
 interface SwimlaneVisualOptions {
   width: number;

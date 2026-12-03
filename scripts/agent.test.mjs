@@ -660,6 +660,8 @@ test('agent clears selection and fits the view after a drawing turn', async () =
   service.editor = {
     beginTransaction() { },
     endTransaction() { },
+    commitInteraction() { },
+    document: { snapshot: () => ({ nodes: [{ id: 'created' }] }) },
     app: { editor: { cancel: () => adjustments.push('cancel') } },
     commands: { execute: (id) => adjustments.push(id) },
   };
@@ -678,7 +680,7 @@ test('agent clears selection and fits the view after a drawing turn', async () =
   await service.processMessage('画一个节点');
   assert.deepEqual(toolRuns, ['create']);
   assert.deepEqual(adjustments, [], ' adjustment waits for the next frame');
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await new Promise((resolve) => setTimeout(resolve, 50));
   assert.deepEqual(adjustments, ['cancel', 'viewFit']);
 
   // 只聊天不画图：不应触发适应。

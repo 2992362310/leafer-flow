@@ -6,7 +6,6 @@ import {
     SWIMLANE_DIRECTION_ATTR,
     SWIMLANE_HEADER_SIZE_ATTR,
     SWIMLANE_LANE_COUNT_ATTR,
-    SWIMLANE_ROLE_ATTR,
     layoutSwimlane,
     rebuildSwimlaneVisuals,
 } from "./swimlane-shape";

@@ -14,13 +14,6 @@ import type { TemplateDefinition } from "../../templates/defs";
  */
 export class TemplateRegistry {
   /**
-   * Get all available template kinds
-   */
-  static getAvailableKinds(): TemplateKind[] {
-    return Object.keys(templateMap) as TemplateKind[];
-  }
-
-  /**
    * Get template definition by kind
    */
   static getTemplate(kind: TemplateKind): TemplateDefinition | null {
@@ -39,28 +32,4 @@ export class TemplateRegistry {
   static isValidKind(kind: string): kind is TemplateKind {
     return Object.hasOwn(templateMap, kind);
   }
-
-  /**
-   * Get human-readable name for a template kind
-   */
-  static getTemplateName(kind: TemplateKind): string {
-    const nameMap: Record<TemplateKind, string> = {
-      approval: "审批流程",
-      decision: "判断分支",
-      workOrder: "工单流转",
-      crm: "CRM 跟进",
-      login: "登录注册流程",
-      payment: "支付流程",
-      bpmnOrder: "BPMN 订单流程",
-      systemArchitecture: "系统架构图",
-      swimlaneCollaboration: "泳道协作流程",
-    };
-    return nameMap[kind] || kind;
-  }
 }
-
-/**
- * Export for convenience (legacy compatibility)
- */
-export { templateMap, getTemplateStyle } from "../../templates/defs";
-export type { TemplateKind, TemplateDefinition } from "../../templates/defs";

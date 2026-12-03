@@ -24,7 +24,12 @@ Object.defineProperty(CurvedText.prototype, "__tag", {
   get: () => CURVED_TEXT_DOCUMENT_TYPE,
   configurable: true,
 });
-UICreator.register(CurvedText);
+const curvedTextRegistrationKey = "__leaferFlowRegisteredCurvedText";
+const registry = globalThis as typeof globalThis & Record<string, unknown>;
+if (!registry[curvedTextRegistrationKey]) {
+  UICreator.register(CurvedText);
+  registry[curvedTextRegistrationKey] = true;
+}
 
 function finiteNumber(value: unknown, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;

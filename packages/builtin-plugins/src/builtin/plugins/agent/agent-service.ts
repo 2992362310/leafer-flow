@@ -784,10 +784,17 @@ export class AgentService {
       try {
         const editor = this.editor as Editor & {
           app?: { editor?: { cancel?: () => void } };
+          document?: { snapshot?: () => { nodes?: unknown[] } };
+          commitInteraction?: (options?: { syncConnectorLabels?: boolean }) => void;
           commands?: { execute?: (id: string) => unknown };
         };
         editor.app?.editor?.cancel?.();
-        void editor.commands?.execute?.(ACTION_NAME.VIEW_FIT);
+        editor.commitInteraction?.({ syncConnectorLabels: true });
+        schedule(() => {
+          const snapshot = editor.document?.snapshot?.();
+          const nodeCount = Array.isArray(snapshot?.nodes) ? snapshot.nodes.length : 0;
+          if (nodeCount > 0) void editor.commands?.execute?.(ACTION_NAME.VIEW_FIT);
+        });
       } catch {
         // View adjustment must never break the chat flow.
       }

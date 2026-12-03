@@ -122,7 +122,13 @@ export class LeaferDocumentAdapter {
                 const id = this.getId(node);
                 if (node instanceof Connector) {
                     const state = this.json(node.getState());
-                    const { fromId, toId, fromPoint, toPoint, opt1, opt2, mode: _mode, ...data } = state;
+                    const { fromId, toId, fromPoint, toPoint, opt1, opt2 } = state;
+                    const data = { ...state };
+                    delete data.mode;
+                    delete data.fromId;
+                    delete data.toId;
+                    delete data.fromPoint;
+                    delete data.toPoint;
                     const properties = { ...structuredClone(previousEdges.get(id)?.data ?? {}), ...data };
                     if (properties.locked !== undefined || node.locked === true) properties.locked = node.locked === true;
                     if (properties.visible !== undefined || node.visible === false) properties.visible = node.visible !== false;

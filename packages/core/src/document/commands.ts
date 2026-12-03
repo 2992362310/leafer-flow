@@ -335,7 +335,14 @@ export class DocumentCommands {
       const toId = ids.get(edge.to);
       if (!from || !to || !fromId || !toId) throw new Error(`Template edge has an unknown endpoint: ${edge.id}`);
       const state = edgeToConnectorState(edge, from, to);
-      const { mode: _mode, fromId: _fromId, toId: _toId, fromPoint: _fromPoint, toPoint: _toPoint, opt1, opt2, ...data } = state;
+      const opt1 = state.opt1;
+      const opt2 = state.opt2;
+      const data = { ...state } as Record<string, unknown>;
+      delete data.mode;
+      delete data.fromId;
+      delete data.toId;
+      delete data.fromPoint;
+      delete data.toPoint;
       const id = crypto.randomUUID();
       if (edge.label) {
         const centerX = (from.x + from.width / 2 + to.x + to.width / 2) / 2;

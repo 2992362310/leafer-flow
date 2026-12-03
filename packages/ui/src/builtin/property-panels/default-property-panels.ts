@@ -1,6 +1,5 @@
 import type Editor from "@leafer-flow/core/editor";
 import type { PropertyPanelContext, PropertyPanelContribution } from "@leafer-flow/core/api/property-panel";
-import { IMAGE_FILTERS, normalizeImageFilterSettings } from "@leafer-flow/core";
 import ConnectorPropertyPanel from "../../components/EditorPanel/builtin/ConnectorPropertyPanel.vue";
 import GeometryPanel from "../../components/EditorPanel/builtin/GeometryPropertyPanel.vue";
 import ImageFilterPropertyPanel from "../../components/EditorPanel/builtin/ImageFilterPropertyPanel.vue";

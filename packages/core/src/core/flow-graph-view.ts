@@ -1,5 +1,5 @@
 import { Group, Text, type IUI } from "leafer";
-import { createFlowNodeShape, FLOW_BOX_SIZE_PROP, updateFlowNodeShape, type FlowNodeKind } from "./flow-node-shape";
+import { createFlowNodeShape, FLOW_BOX_SIZE_PROP, updateFlowNodeShape } from "./flow-node-shape";
 import type { FlowGraphNode, FlowGraphNodeStyle } from "./flow-graph";
 import { makeGroupSelectionAtomic } from "./group-selection";
 
