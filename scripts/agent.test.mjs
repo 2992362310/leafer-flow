@@ -459,7 +459,7 @@ test('agent catalog shares shape enums and exposes categories from the actual to
   const mediaDetails = JSON.parse(tools.find(tool => tool.name === 'get_tool_details').execute({}, { tool_name: 'insert_image' }));
   assert.equal(mediaDetails.requires_confirmation, true);
   const skills = JSON.parse(tools.find(tool => tool.name === 'list_skills').execute({}, {}));
-  assert.equal(skills.length, 5);
+  assert.equal(skills.length, 6);
   const skill = JSON.parse(tools.find(tool => tool.name === 'get_skill').execute({}, { name: 'create_flowchart' }));
   assert.ok(skill.tools.includes('batch_create_shapes'));
   assert.ok(skill.steps.length > 0);
@@ -573,6 +573,10 @@ test('agent configuration accepts only the current complete format and bounded s
   assert.equal(configModule.loadAgentConfig().contextTokenBudget, 12000);
   stored = JSON.stringify({ ...config, contextTokenBudget: 99999 });
   assert.equal(configModule.loadAgentConfig().contextTokenBudget, 12000);
+  stored = JSON.stringify({ ...config, lockCanvasDuringRun: undefined });
+  assert.equal(configModule.loadAgentConfig().lockCanvasDuringRun, true);
+  stored = JSON.stringify({ ...config, lockCanvasDuringRun: false });
+  assert.equal(configModule.loadAgentConfig().lockCanvasDuringRun, false);
   stored = JSON.stringify({ apiKey: 'old-format' });
   sessionKey = undefined;
   assert.equal(configModule.loadAgentConfig().apiKey, '');

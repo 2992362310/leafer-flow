@@ -46,7 +46,14 @@ export function registerDocumentCommands(editor: Editor) {
     run: (_editor, payload) => {
       if (!payload) throw new Error("Presentation payload is required");
       const count = editor.documentCommands.updatePresentation(payload.ids, payload.patch);
-      return { success: count > 0, message: `Updated ${count} elements` };
+      // A zero count usually means values already match or the attribute does
+      // not apply to the target type; that is a harmless no-op, not a failure.
+      return {
+        success: true,
+        message: count > 0
+          ? `Updated ${count} elements`
+          : "No visible change (values may already match, or the attributes do not apply to the target type)",
+      };
     },
   });
   editor.commands.register<{ patches: Record<string, PresentationPatch> }>({

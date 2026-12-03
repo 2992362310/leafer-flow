@@ -19,7 +19,9 @@ const AGENT_SKILLS = [
         steps: [
             "“选中的”先 get_selection_info，具名目标先 search_elements。",
             "目标不唯一时 ask_user 确认，不要猜测；用稳定文档 ID 作为后续 ids。",
-            "文字用 modify_text，样式和位置用 set_style，不要修改渲染子元素。",
+            "文字内容、字号、文字颜色用 modify_text；形状的填充、边框、位置、尺寸用 set_style。文本元素上 set_style 仅 fill（文字颜色）和 opacity 生效。",
+            "一次调用只改一类属性：位置尺寸（x/y/width/height）与颜色样式分开调用，便于失败后定位。",
+            "结果为 No visible change 表示值与当前相同或属性不适用，不要原样重复调用，先 get_canvas_info 确认目标类型与当前值。",
             "Schema 校验失败时修正键和值，不要忽略未知参数或原样重复失败调用。",
         ],
     },
@@ -30,9 +32,21 @@ const AGENT_SKILLS = [
         steps: [
             "先查询位置和尺寸；布局方向不明确时 ask_user 提供横向、纵向等选项。",
             "使用宽高加间隔计算位置，不要将多个节点设置到同一坐标。",
+            "移动节点用 set_style 逐个设置 x/y；批量平移相同距离时可多次调用，每次带全部 ids。",
             "align/distribute 操作当前选区，无法准确确定选区时不要调用。",
             "先移动节点再连接；connect_elements 自动选端口，重叠报错时先修复位置。",
             "连接不保证避开其他所有节点；复杂分支需预留分支通道、调整位置并在结束前复查，不要为简化布局改用不符合需求的模板。",
+        ],
+    },
+    {
+        name: "style_consistency",
+        description: "统一改色、批量调整多个元素的外观",
+        tools: ["get_canvas_info", "search_elements", "set_style", "modify_text", "ask_user"],
+        steps: [
+            "先 search_elements/get_canvas_info 拿到全部目标 ID，再一次性传入 ids 数组，不要逐个元素反复调用。",
+            "颜色用 #rrggbb 或 CSS 颜色名；确认目标元素类型一致后统一设置。",
+            "文字颜色必须用 modify_text 的 text_color，不要用 set_style。",
+            "改完查询画布抽查 1-2 个目标确认生效，再汇总报告。",
         ],
     },
     {

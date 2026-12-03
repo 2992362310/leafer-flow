@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import type { AgentRunPhase } from "./agent-service";
@@ -23,6 +23,9 @@ const renderedContent = computed(() =>
 );
 
 const hasProcess = computed(() => Boolean(props.toolCalls?.length || props.isStreaming));
+
+/** Live runs start expanded so progress is visible; finished/history runs start collapsed. */
+const showProcess = ref(Boolean(props.isStreaming));
 
 const statusLabel = computed(() => {
   if (!props.isStreaming) return "";
@@ -67,12 +70,24 @@ function statusText(call: DisplayToolCall): string {
     </div>
 
     <div v-if="role === 'assistant' && hasProcess" class="process-panel" aria-label="思考与调用过程">
+      <button
+        v-if="toolCalls?.length"
+        type="button"
+        class="process-toggle"
+        :aria-expanded="showProcess"
+        @click="showProcess = !showProcess"
+      >
+        <span class="process-toggle-label">工具调用 · {{ toolCalls.length }}</span>
+        <span class="process-toggle-hint">{{ showProcess ? '收起' : '展开' }}</span>
+        <Icon name="arrow-down" class="process-chevron h-3 w-3 shrink-0" :class="{ 'process-chevron--open': showProcess }" aria-hidden="true" />
+      </button>
+
       <div v-if="isStreaming && statusLabel" class="message-thinking" role="status">
         <span class="loading loading-dots loading-xs"></span>
         <span>{{ statusLabel }}</span>
       </div>
 
-      <div v-if="toolCalls?.length" class="tool-records" aria-label="工具调用过程">
+      <div v-if="toolCalls?.length && showProcess" class="tool-records" aria-label="工具调用过程">
         <details
           v-for="(call, index) in toolCalls"
           :key="`${call.name}-${index}`"
@@ -158,6 +173,42 @@ function statusText(call: DisplayToolCall): string {
   border: 1px solid var(--color-base-200);
   border-radius: 8px;
   background: color-mix(in oklab, var(--color-base-200) 35%, var(--color-base-100));
+}
+
+.process-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--agent-accent, #087b6b);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.process-toggle-label {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.process-toggle-hint {
+  flex-shrink: 0;
+  color: color-mix(in oklab, var(--color-base-content) 48%, transparent);
+  font-weight: 400;
+  font-size: 10px;
+}
+
+.process-chevron {
+  transition: transform 150ms ease;
+}
+
+.process-chevron--open {
+  transform: rotate(180deg);
 }
 
 .message-thinking {

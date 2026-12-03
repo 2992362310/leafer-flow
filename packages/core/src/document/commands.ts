@@ -189,6 +189,10 @@ export class DocumentCommands {
           } else {
             if (applyShapeStyle(node, patch)) changed = true;
             if (node.type === "Text") {
+              // Text renderers use fill as the text color, so style patches
+              // must map through instead of being silently dropped.
+              if (patch.fill !== undefined) { node.data.fill = patch.fill; changed = true; }
+              if (patch.opacity !== undefined) { node.data.opacity = patch.opacity; changed = true; }
               if (patch.text !== undefined) { node.data.text = patch.text; changed = true; }
               if (patch.font_size !== undefined) { node.data.fontSize = patch.font_size; changed = true; }
               if (patch.text_color !== undefined) { node.data.fill = patch.text_color; changed = true; }

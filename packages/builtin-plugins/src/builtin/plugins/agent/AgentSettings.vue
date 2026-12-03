@@ -221,6 +221,17 @@ async function handleTest() {
       {{ testMessage }}
     </div>
 
+    <!-- 执行期间锁定画布 -->
+    <label class="settings-remember">
+      <input v-model="localConfig.lockCanvasDuringRun" type="checkbox" class="checkbox checkbox-xs" />
+      <span>AI 执行期间锁定画布（防止画布操作与 AI 修改冲突）</span>
+    </label>
+    <div class="label p-1">
+      <span class="label-text-alt text-[10px] opacity-70">
+        开启后 AI 回复完成前画布不可编辑，可随时点击解锁按钮手动恢复；关闭则画布始终可操作，冲突步骤会失败并提示。
+      </span>
+    </div>
+
     <!-- 按钮组 -->
     <div class="settings-actions">
       <button class="settings-test" :disabled="testStatus === 'testing'" @click="handleTest">

@@ -10,6 +10,13 @@ import {
 import { PanelFlyoutWrapper } from "@leafer-flow/ui/components";
 import { useAgentChat } from "./useAgentChat";
 import { AGENT_PROVIDERS, type AgentConfig } from "./agent-config";
+import { ACTION_NAME } from "@leafer-flow/core/constants";
+import {
+  canvasLockActive,
+  lockCanvasPreferred,
+  releaseCanvasLock,
+  setAgentRunActive,
+} from "./agent-canvas-lock";
 import AgentMessage from "./AgentMessage.vue";
 import AgentSettings from "./AgentSettings.vue";
 import AgentQuestion from "./AgentQuestion.vue";
@@ -78,6 +85,56 @@ const {
 const isLoading = computed(() => status.value === "sending");
 const isCompressing = computed(() => status.value === "compressing");
 const providerName = computed(() => AGENT_PROVIDERS.find((provider) => provider.id === config.value.provider)?.name ?? "自定义模型");
+const busyLabel = computed(() =>
+  activeTool.value
+    ? `调用 ${activeTool.value}`
+    : isCompressing.value
+      ? "精炼上下文中"
+      : "思考中");
+const flyoutTitle = computed(() => (isBusy.value ? `AI 助手 · ${busyLabel.value}` : "AI 助手"));
+
+/** Canvas lock: active while the agent runs, unless disabled in settings or user-released. */
+watch(isBusy, (busy) => setAgentRunActive(busy), { immediate: true });
+watch(
+  () => config.value.lockCanvasDuringRun,
+  (value) => { lockCanvasPreferred.value = value !== false; },
+  { immediate: true },
+);
+onUnmounted(() => setAgentRunActive(false));
+
+const EDITING_KEYS = ["delete", "backspace", "arrowleft", "arrowright", "arrowup", "arrowdown"];
+const EDITING_COMBO_KEYS = ["z", "y", "x", "c", "v", "d", "a", "g", "s"];
+function onLockKeydown(event: KeyboardEvent) {
+  const target = event.target as HTMLElement | null;
+  if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+  const key = event.key.toLowerCase();
+  const blocked = EDITING_KEYS.includes(key)
+    || ((event.ctrlKey || event.metaKey) && EDITING_COMBO_KEYS.includes(key));
+  if (blocked) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}
+
+/** Emergency rollback: undo one step while the canvas is locked. */
+const undoFeedback = ref("");
+async function undoCanvasOnce() {
+  try {
+    const result = await props.editor.commands.execute(ACTION_NAME.UNDO);
+    undoFeedback.value = result.success ? "已撤销一步" : result.message || "没有可撤销的操作";
+  } catch (cause) {
+    undoFeedback.value = cause instanceof Error ? cause.message : "撤销失败";
+  }
+  window.setTimeout(() => { undoFeedback.value = ""; }, 2000);
+}
+watch(canvasLockActive, (active) => {
+  if (typeof window === "undefined") return;
+  if (active) window.addEventListener("keydown", onLockKeydown, true);
+  else window.removeEventListener("keydown", onLockKeydown, true);
+});
+onUnmounted(() => {
+  if (typeof window !== "undefined") window.removeEventListener("keydown", onLockKeydown, true);
+});
 
 /** 折叠态按钮自身可拖拽：拖拽松手后的 click 不应展开，且标记必须消费掉 */
 function onCollapsedClick() {
@@ -111,7 +168,7 @@ function handleKeydown(e: KeyboardEvent) {
   <Transition name="slide-fade">
     <component :is="mode === 'flyout' ? PanelFlyoutWrapper : 'div'"
       v-if="mode === 'flyout' || (!isCollapsed && mode === 'float')"
-      v-bind="mode === 'flyout' ? { panelId: 'agent-chat', title: 'AI 助手', icon: 'agent', width: 400, fillHeight: true } : {}"
+      v-bind="mode === 'flyout' ? { panelId: 'agent-chat', title: flyoutTitle, icon: 'agent', width: 400, fillHeight: true } : {}"
       :class="{ 'agent-floating': mode === 'float' }" :style="mode === 'float' ? {
         left: `clamp(8px, ${position.x}px, calc(100vw - min(25rem, calc(100vw - 1rem)) - 8px))`,
         top: `clamp(8px, ${position.y}px, max(8px, calc(100dvh - min(42rem, calc(100dvh - 16px)) - 8px)))`,
@@ -169,6 +226,11 @@ function handleKeydown(e: KeyboardEvent) {
             </button>
           </nav>
         </header>
+
+        <div v-if="isBusy" class="agent-busy-bar" aria-hidden="true"></div>
+        <div v-if="isBusy" class="agent-canvas-hint" role="status">
+          AI 执行中：画布可正常操作，但改动 AI 正在编辑的元素可能导致对应步骤失败。
+        </div>
 
         <div v-if="error" role="alert" class="agent-error">{{ error }}</div>
 
@@ -253,10 +315,24 @@ function handleKeydown(e: KeyboardEvent) {
       </section>
     </component>
   </Transition>
+  <div v-if="canvasLockActive" class="agent-canvas-lock" @contextmenu.prevent>
+    <div class="agent-canvas-lock-card">
+      <span class="loading loading-spinner loading-sm" aria-hidden="true"></span>
+      <span>AI 执行中，画布已临时锁定</span>
+      <button class="agent-canvas-lock-release" title="回滚最近一次画布修改" @click="undoCanvasOnce">撤销一步</button>
+      <button class="agent-canvas-lock-release" @click="releaseCanvasLock">解锁画布</button>
+      <Transition name="slide-fade">
+        <span v-if="undoFeedback" class="agent-undo-feedback" role="status">{{ undoFeedback }}</span>
+      </Transition>
+    </div>
+  </div>
   <button v-if="isCollapsed && mode === 'float'" class="agent-collapsed" :style="{
     left: `clamp(8px, ${position.x}px, calc(100vw - 120px))`, top: `clamp(8px, ${position.y}px, calc(100dvh - 48px))`,
   }" @mousedown="startDrag" @click="onCollapsedClick">
     <Icon name="agent" class="h-4 w-4" />AI 助手
+    <span v-if="isBusy" class="collapsed-busy">
+      <span class="loading loading-dots loading-xs" aria-hidden="true"></span>{{ busyLabel }}
+    </span>
   </button>
 </template>
 
@@ -306,6 +382,50 @@ function handleKeydown(e: KeyboardEvent) {
 .agent-header--draggable {
   cursor: move;
   user-select: none;
+}
+
+.agent-busy-bar {
+  position: relative;
+  flex-shrink: 0;
+  height: 2px;
+  overflow: hidden;
+  background: color-mix(in oklab, var(--agent-accent, #087b6b) 14%, transparent);
+}
+
+.agent-busy-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 36%;
+  background: var(--agent-accent, #087b6b);
+  animation: agent-busy-slide 1.1s ease-in-out infinite;
+}
+
+@keyframes agent-busy-slide {
+  from {
+    transform: translateX(-110%);
+  }
+
+  to {
+    transform: translateX(310%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-busy-bar::after {
+    animation: none;
+    width: 100%;
+  }
+}
+
+.agent-canvas-hint {
+  flex-shrink: 0;
+  padding: 6px 16px;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-warning) 24%, transparent);
+  color: color-mix(in oklab, var(--color-warning) 78%, var(--color-base-content));
+  background: color-mix(in oklab, var(--color-warning) 6%, var(--color-base-100));
+  font-size: 10.5px;
+  line-height: 1.5;
 }
 
 .agent-identity {
@@ -635,6 +755,59 @@ function handleKeydown(e: KeyboardEvent) {
   color: var(--color-error);
 }
 
+.agent-canvas-lock {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  cursor: not-allowed;
+  touch-action: none;
+  background: transparent;
+}
+
+.agent-canvas-lock-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid color-mix(in oklab, var(--agent-accent, #087b6b) 30%, transparent);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-base-100) 88%, transparent);
+  box-shadow: 0 6px 24px #00000022;
+  color: var(--color-base-content);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.agent-canvas-lock-release {
+  padding: 3px 10px;
+  border: 1px solid color-mix(in oklab, var(--agent-accent, #087b6b) 40%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--agent-accent, #087b6b);
+  cursor: pointer;
+  font-size: 11px;
+  pointer-events: auto;
+}
+
+.agent-canvas-lock-release:hover {
+  background: color-mix(in oklab, var(--agent-accent, #087b6b) 10%, transparent);
+}
+
+.agent-canvas-lock-card {
+  pointer-events: none;
+}
+
+.agent-canvas-lock .agent-canvas-lock-release {
+  pointer-events: auto;
+}
+
+.agent-undo-feedback {
+  color: color-mix(in oklab, var(--color-base-content) 62%, transparent);
+  font-size: 10.5px;
+}
+
 .agent-collapsed {
   position: fixed;
   z-index: 20;
@@ -650,6 +823,17 @@ function handleKeydown(e: KeyboardEvent) {
   box-shadow: 0 4px 16px #00000010;
   cursor: move;
   font-size: 12px;
+}
+
+.collapsed-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 140px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--agent-accent, #087b6b);
+  font-size: 11px;
 }
 
 .slide-fade-enter-active,

@@ -24,6 +24,8 @@ export interface AgentConfig {
   contextTokenBudget: number;
   /** Persist API Key in localStorage across tabs/reloads. */
   rememberApiKey: boolean;
+  /** Block canvas pointer/keyboard edits while the agent is running. */
+  lockCanvasDuringRun: boolean;
 }
 
 const DEFAULT_CONFIG: AgentConfig = {
@@ -35,6 +37,7 @@ const DEFAULT_CONFIG: AgentConfig = {
   maxHistoryMessages: 40,
   contextTokenBudget: 12000,
   rememberApiKey: true,
+  lockCanvasDuringRun: true,
 };
 
 const STORAGE_KEY = "leafer-flow.plugin.agent.config";
@@ -79,7 +82,8 @@ function isStoredConfig(value: unknown): value is AgentConfig {
         Number.isFinite(config.contextTokenBudget) &&
         config.contextTokenBudget >= 4000 &&
         config.contextTokenBudget <= 60000)) &&
-    (config.rememberApiKey === undefined || typeof config.rememberApiKey === "boolean")
+    (config.rememberApiKey === undefined || typeof config.rememberApiKey === "boolean") &&
+    (config.lockCanvasDuringRun === undefined || typeof config.lockCanvasDuringRun === "boolean")
   );
 }
 
@@ -91,6 +95,7 @@ function normalizeConfig(config: AgentConfig): AgentConfig {
       ? Math.min(60000, Math.max(4000, Math.round(budget)))
       : DEFAULT_CONFIG.contextTokenBudget,
     rememberApiKey: config.rememberApiKey !== false,
+    lockCanvasDuringRun: config.lockCanvasDuringRun !== false,
   };
 }
 
