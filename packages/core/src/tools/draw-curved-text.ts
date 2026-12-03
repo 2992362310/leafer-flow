@@ -69,7 +69,7 @@ export function layoutCurvedText(group: IUI) {
 
   const charWidths = text.map((char) => {
     if (/\s/.test(char)) return data.fontSize * 0.42;
-    if (/[^\x00-\xff]/.test(char)) return data.fontSize * 0.92;
+    if (char.codePointAt(0)! > 127) return data.fontSize * 0.92;
     return data.fontSize * 0.58;
   });
   const charAdvance = charWidths.map((charWidth) => charWidth + data.letterSpacing);
