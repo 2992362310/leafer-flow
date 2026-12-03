@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { ShapeLibraryGroup, ShapeLibraryItem } from "@leafer-flow/core/shape-library";
 import { getShapeLibrarySearchText, SHAPE_DROP_MIME } from "@leafer-flow/core/shape-library";
-import ShapeLibraryGroupView from "./ShapeLibraryGroup.vue";
 import ShapeLibraryItemView from "./ShapeLibraryItem.vue";
-import ShapeLibraryShortcuts from "./ShapeLibraryShortcuts.vue";
 import { usePanelDock, usePanelMode } from "../composables/usePanelDock";
 import PanelFlyoutWrapper from "./PanelFlyoutWrapper.vue";
 
@@ -52,8 +50,7 @@ const { togglePanelDock } = usePanelDock();
 const mode = usePanelMode("shape-library");
 const isDocked = computed(() => mode.value !== "float");
 
-const CATEGORY_KEY = "leafer-flow-shape-library-category";
-const ALL_CATEGORY = "all";
+const CATEGORY_STATE_KEY = "leafer-flow-shape-library-open-categories";
 
 const libraryGroups = computed(() => props.groups ?? []);
 const allItems = computed(() => libraryGroups.value.flatMap((group) => group.items));
@@ -72,54 +69,47 @@ const collapsedShortcutItems = computed(() => {
     .slice(0, 5);
 });
 
+const openCategories = ref<Set<string>>(new Set(["recent", "basic"]));
+
 const displayGroups = computed<ShapeLibraryGroup[]>(() => {
-  const groups = [...libraryGroups.value];
-  if (recentItems.value.length > 0) {
-    groups.unshift({ id: "recent", title: "最近使用", items: recentItems.value });
+  const keyword = query.value.trim().toLowerCase();
+  const groups = libraryGroups.value
+    .map((group) => {
+      if (!keyword) return group;
+      const groupMatched = group.title.toLowerCase().includes(keyword);
+      return {
+        ...group,
+        items: groupMatched
+          ? group.items
+          : group.items.filter((item) => getShapeLibrarySearchText(item).includes(keyword)),
+      };
+    })
+    .filter((group) => !keyword || group.items.length > 0);
+
+  if (!keyword && recentItems.value.length > 0) {
+    return [{ id: "recent", title: "最近使用", items: recentItems.value }, ...groups];
   }
   return groups;
 });
 
-const activeCategory = ref<string>(ALL_CATEGORY);
-
-const categories = computed(() => [
-  { id: ALL_CATEGORY, title: "全部" },
-  ...displayGroups.value.map((group) => ({ id: group.id, title: group.title })),
-]);
-
-const filteredGroups = computed(() => {
-  const keyword = query.value.trim().toLowerCase();
-  const source = keyword
-    ? libraryGroups.value
-        .map((group) => {
-          const groupMatched = group.title.toLowerCase().includes(keyword);
-          return {
-            ...group,
-            items: groupMatched
-              ? group.items
-              : group.items.filter((item) => getShapeLibrarySearchText(item).includes(keyword)),
-          };
-        })
-        .filter((group) => group.items.length > 0)
-    : displayGroups.value;
-
-  if (!keyword && activeCategory.value !== ALL_CATEGORY) {
-    return source.filter((group) => group.id === activeCategory.value);
-  }
-  return source;
-});
-
-function selectCategory(id: string) {
-  activeCategory.value = id;
+function toggleCategory(id: string) {
+  const next = new Set(openCategories.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  openCategories.value = next;
   try {
-    localStorage.setItem(CATEGORY_KEY, id);
+    localStorage.setItem(CATEGORY_STATE_KEY, JSON.stringify([...next]));
   } catch (error) {
-    console.warn("保存图形库分类失败", error);
+    console.warn("保存图形库分类状态失败", error);
   }
 }
 
+function isCategoryOpen(id: string) {
+  return openCategories.value.has(id);
+}
+
 const panelClass = computed(() => [
-  "fixed z-20 rounded-lg border border-base-200 bg-base-100/95 shadow-xl backdrop-blur overflow-hidden transition-[width] duration-200 ease-out",
+  "fixed z-20 rounded-xl border border-base-200/80 bg-base-100/95 shadow-xl backdrop-blur overflow-hidden transition-[width] duration-200 ease-out",
   dragging.value ? "select-none" : "",
   collapsed.value ? "w-14" : "w-64",
 ]);
@@ -132,9 +122,8 @@ const panelStyle = computed(() => ({
 
 onMounted(() => {
   loadCollapsedState();
-  loadRecentTools();
   loadPanelPosition();
-  loadCategory();
+  loadCategoryState();
   window.addEventListener("resize", clampPanelToViewport);
 });
 
@@ -305,16 +294,20 @@ function saveCollapsedState() {
   }
 }
 
-function loadCategory() {
+function loadCategoryState() {
   try {
-    const saved = localStorage.getItem(CATEGORY_KEY);
-    // Groups arrive asynchronously after editor init, so don't validate against
-    // categories here (they are still empty at mount time).
-    if (saved) activeCategory.value = saved;
+    const saved = localStorage.getItem(CATEGORY_STATE_KEY);
+    if (!saved) return;
+    const ids = JSON.parse(saved) as string[];
+    if (Array.isArray(ids)) openCategories.value = new Set(ids.filter((id) => typeof id === "string"));
   } catch (error) {
-    console.warn("读取图形库分类失败", error);
+    console.warn("读取图形库分类状态失败", error);
   }
 }
+
+watch(allItems, () => {
+  loadRecentTools();
+}, { immediate: true });
 
 function loadRecentTools() {
   try {
@@ -395,67 +388,53 @@ function rememberShape(tool: string) {
     </div>
 
     <div v-else class="flex h-[calc(100%-2.5rem)] flex-col">
-      <div class="p-2">
-        <input v-model="query" class="input input-bordered input-xs w-full" type="search"
-          placeholder="搜索图形、BPMN、架构..." />
+      <div class="px-3 pb-2 pt-3">
+        <input v-model="query" class="input input-bordered input-sm w-full" type="search" placeholder="搜索图形" />
       </div>
 
-      <div class="flex gap-1 overflow-x-auto px-2 pb-2">
-        <button
-          v-for="category in categories"
-          :key="category.id"
-          type="button"
-          class="btn btn-xs shrink-0"
-          :class="activeCategory === category.id && !query ? 'btn-active' : 'btn-ghost'"
-          @click="selectCategory(category.id)"
-        >{{ category.title }}</button>
-      </div>
+      <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <section v-for="group in displayGroups" :key="group.id" class="mb-1 rounded-lg border border-base-200/70">
+          <button type="button" class="flex w-full items-center justify-between px-2.5 py-2 text-left text-xs font-semibold"
+            :aria-expanded="query ? true : isCategoryOpen(group.id)" @click="toggleCategory(group.id)">
+            <span>{{ group.title }}</span>
+            <span class="text-base-content/45">{{ (query || isCategoryOpen(group.id)) ? '−' : '+' }}</span>
+          </button>
+          <div v-if="query || isCategoryOpen(group.id)" class="grid grid-cols-3 gap-1.5 px-2 pb-2">
+            <ShapeLibraryItemView v-for="item in group.items" :key="item.tool" :item="item"
+              :active="activeTool === item.tool" @select="handleSelect" @drag-start="handleDragStart" />
+          </div>
+        </section>
 
-      <p class="px-2 pb-2 text-[11px] leading-relaxed text-base-content/50">
-        拖拽创建，点击进入连续绘制模式
-      </p>
-
-      <div class="flex-1 overflow-y-auto px-2 pb-3">
-        <ShapeLibraryGroupView v-for="group in filteredGroups" :key="group.id" :group="group" :active-tool="activeTool"
-          @select="handleSelect" @drag-start="handleDragStart" />
-
-        <div v-if="filteredGroups.length === 0" class="py-8 text-center text-xs text-base-content/50">
+        <div v-if="displayGroups.length === 0" class="py-8 text-center text-xs text-base-content/50">
           未找到匹配图形
         </div>
       </div>
-
-      <ShapeLibraryShortcuts :groups="libraryGroups" />
     </div>
   </aside>
 
-  <PanelFlyoutWrapper v-else-if="mode === 'flyout'" panel-id="shape-library" title="图形库" icon="shapes" :width="256">
-    <div class="flex flex-col">
-      <div class="p-2">
-        <input v-model="query" class="input input-bordered input-xs w-full" type="search"
-          placeholder="搜索图形、BPMN、架构..." />
+  <PanelFlyoutWrapper v-else-if="mode === 'flyout'" panel-id="shape-library" title="图形库" icon="shapes" :width="352">
+    <div class="flex min-h-0 flex-1 flex-col">
+      <div class="px-3 pb-2 pt-3">
+        <input v-model="query" class="input input-bordered input-sm w-full" type="search" placeholder="搜索图形" />
       </div>
-      <div class="flex gap-1 overflow-x-auto px-2 pb-2">
-        <button
-          v-for="category in categories"
-          :key="category.id"
-          type="button"
-          class="btn btn-xs shrink-0"
-          :class="activeCategory === category.id && !query ? 'btn-active' : 'btn-ghost'"
-          @click="selectCategory(category.id)"
-        >{{ category.title }}</button>
-      </div>
-      <p class="px-2 pb-2 text-[11px] leading-relaxed text-base-content/50">
-        拖拽创建，点击进入连续绘制模式
-      </p>
-      <div class="overflow-y-auto px-2 pb-3" style="max-height: calc(100vh - 14rem)">
-        <ShapeLibraryGroupView v-for="group in filteredGroups" :key="group.id" :group="group" :active-tool="activeTool"
-          @select="handleSelect" @drag-start="handleDragStart" />
-        <div v-if="filteredGroups.length === 0" class="py-8 text-center text-xs text-base-content/50">
+
+      <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <section v-for="group in displayGroups" :key="group.id" class="mb-1 rounded-lg border border-base-200/70">
+          <button type="button" class="flex w-full items-center justify-between px-2.5 py-2 text-left text-xs font-semibold"
+            :aria-expanded="query ? true : isCategoryOpen(group.id)" @click="toggleCategory(group.id)">
+            <span>{{ group.title }}</span>
+            <span class="text-base-content/45">{{ (query || isCategoryOpen(group.id)) ? '−' : '+' }}</span>
+          </button>
+          <div v-if="query || isCategoryOpen(group.id)" class="grid grid-cols-4 gap-1.5 px-2 pb-2">
+            <ShapeLibraryItemView v-for="item in group.items" :key="item.tool" :item="item"
+              :active="activeTool === item.tool" @select="handleSelect" @drag-start="handleDragStart" />
+          </div>
+        </section>
+
+        <div v-if="displayGroups.length === 0" class="py-8 text-center text-xs text-base-content/50">
           未找到匹配图形
         </div>
       </div>
-
-      <ShapeLibraryShortcuts :groups="libraryGroups" />
     </div>
   </PanelFlyoutWrapper>
 </template>

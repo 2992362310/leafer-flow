@@ -1,9 +1,9 @@
 import { type IPointData, type IUI } from "leafer";
 import type { IDrawOptions, IDrawResult } from "../types";
-import { makeGroupSelectionAtomic } from "../core/group-selection";
 import {
   SWIMLANE_DEFAULT_HEADER_SIZE,
   SWIMLANE_DEFAULT_LANES,
+  SWIMLANE_LANE_COUNT_ATTR,
   Swimlane,
   createSwimlaneVisuals,
   layoutSwimlane,
@@ -33,6 +33,7 @@ export class DrawSwimlane extends DrawBase {
       name: "泳道",
       swimlaneDirection: "x",
       swimlaneHeaderSize: SWIMLANE_DEFAULT_HEADER_SIZE,
+      [SWIMLANE_LANE_COUNT_ATTR]: SWIMLANE_DEFAULT_LANES,
     });
     group.add(createSwimlaneVisuals({
       width: 1,
@@ -42,7 +43,6 @@ export class DrawSwimlane extends DrawBase {
       headerSize: SWIMLANE_DEFAULT_HEADER_SIZE,
       stroke: this.stroke,
     }));
-    makeGroupSelectionAtomic(group);
     return group;
   }
 

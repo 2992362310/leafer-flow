@@ -167,10 +167,21 @@ function createDocumentRuntime(limits = {}) {
     structuredClone,
     window: { addEventListener() { }, removeEventListener() { } },
   });
+  const curvedTextShape = {
+    CURVED_TEXT_DOCUMENT_TYPE: 'CurvedText',
+    CURVED_TEXT_TEXT_ATTR: 'curvedText',
+    CURVED_TEXT_CURVATURE_ATTR: 'curvedTextCurvature',
+    CURVED_TEXT_FONT_SIZE_ATTR: 'curvedTextFontSize',
+    CURVED_TEXT_FILL_ATTR: 'curvedTextFill',
+    CURVED_TEXT_FONT_WEIGHT_ATTR: 'curvedTextFontWeight',
+    CURVED_TEXT_LETTER_SPACING_ATTR: 'curvedTextLetterSpacing',
+    layoutCurvedText() { },
+  };
   const { registerBuiltinNodeTypes } = loadModule('packages/core/src/core/builtin-node-types.ts', {
     './flow-graph-view': { createFlowGraphNode() { throw new Error('Rendering not available in document test'); } },
     './flow-node-shape': { FLOW_BOX_SIZE_PROP: '__flowBoxSize', FLOW_SHAPE_KIND_PROP: '__flowShapeKind' },
     './swimlane-shape': swimlaneShape,
+    '../tools/draw-curved-text': curvedTextShape,
     leafer: { PropertyEvent: { CHANGE: 'property.change' } },
     '../document/image-filters': imageFilters,
   }, { structuredClone });

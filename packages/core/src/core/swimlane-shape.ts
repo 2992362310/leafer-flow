@@ -15,6 +15,7 @@ export type SwimlaneDirection = "x" | "y";
 /** Serialized attributes on the swimlane group (custom attrs serialize via leafer). */
 export const SWIMLANE_DIRECTION_ATTR = "swimlaneDirection";
 export const SWIMLANE_HEADER_SIZE_ATTR = "swimlaneHeaderSize";
+export const SWIMLANE_LANE_COUNT_ATTR = "swimlaneLaneCount";
 /** Attribute marking a generated visual child and its role in the layout. */
 export const SWIMLANE_ROLE_ATTR = "swimlaneRole";
 
@@ -122,14 +123,21 @@ export function createSwimlaneVisuals(options: SwimlaneVisualOptions): IUI[] {
   return visuals;
 }
 
-/** Read the direction/header attributes with fallbacks for legacy nodes. */
-export function getSwimlaneLayoutAttrs(group: IUI): { direction: SwimlaneDirection; headerSize: number } {
+/** Read the swimlane layout attributes with fixed defaults. */
+export function getSwimlaneLayoutAttrs(group: IUI): {
+  direction: SwimlaneDirection;
+  headerSize: number;
+  laneCount: number;
+} {
   const attrs = group as unknown as Record<string, unknown>;
   const direction = attrs[SWIMLANE_DIRECTION_ATTR] === "y" ? "y" : "x";
   const headerSize = typeof attrs[SWIMLANE_HEADER_SIZE_ATTR] === "number"
     ? Math.max(attrs[SWIMLANE_HEADER_SIZE_ATTR] as number, 16)
     : SWIMLANE_DEFAULT_HEADER_SIZE;
-  return { direction, headerSize };
+  const laneCount = typeof attrs[SWIMLANE_LANE_COUNT_ATTR] === "number"
+    ? Math.min(12, Math.max(1, Math.round(attrs[SWIMLANE_LANE_COUNT_ATTR] as number)))
+    : SWIMLANE_DEFAULT_LANES;
+  return { direction, headerSize, laneCount };
 }
 
 function childrenByRole(group: IUI): Record<string, IUI[]> {
@@ -146,12 +154,86 @@ function childrenByRole(group: IUI): Record<string, IUI[]> {
  * Reposition the swimlane visuals for the group's current size. Safe to call
  * repeatedly (draw-time updates, canvas resize via hydrate listener).
  */
+export function getSwimlaneZone(group: IUI, point: { x: number; y: number }): number {
+  const width = Math.max(Number((group as unknown as { width?: number }).width) || SWIMLANE_MIN_SIZE, 1);
+  const height = Math.max(Number((group as unknown as { height?: number }).height) || SWIMLANE_MIN_SIZE, 1);
+  const { direction, headerSize, laneCount } = getSwimlaneLayoutAttrs(group);
+  const bounds = group.getBounds("box", "world");
+  const localX = point.x - bounds.x;
+  const localY = point.y - bounds.y;
+
+  if (direction === "x") {
+    const laneSpan = Math.max((width - headerSize) / laneCount, 1);
+    return Math.min(laneCount - 1, Math.max(0, Math.floor((localX - headerSize) / laneSpan)));
+  }
+
+  const laneSpan = Math.max((height - headerSize) / laneCount, 1);
+  return Math.min(laneCount - 1, Math.max(0, Math.floor((localY - headerSize) / laneSpan)));
+}
+
+export function getSwimlaneZoneBounds(group: IUI, zone: number): { x: number; y: number; width: number; height: number } {
+  const width = Math.max(Number((group as unknown as { width?: number }).width) || SWIMLANE_MIN_SIZE, 1);
+  const height = Math.max(Number((group as unknown as { height?: number }).height) || SWIMLANE_MIN_SIZE, 1);
+  const { direction, headerSize, laneCount } = getSwimlaneLayoutAttrs(group);
+  const bounds = group.getBounds("box", "world");
+
+  if (direction === "x") {
+    const laneSpan = (width - headerSize) / laneCount;
+    return {
+      x: bounds.x + headerSize + zone * laneSpan,
+      y: bounds.y + headerSize,
+      width: laneSpan,
+      height: Math.max(height - headerSize, 1),
+    };
+  }
+
+  const laneSpan = (height - headerSize) / laneCount;
+  return {
+    x: bounds.x + headerSize,
+    y: bounds.y + headerSize + zone * laneSpan,
+    width: Math.max(width - headerSize, 1),
+    height: laneSpan,
+  };
+}
+
+export function rebuildSwimlaneVisuals(group: IUI): void {
+  const children = (group as unknown as { children?: IUI[] }).children ?? [];
+  for (const child of [...children]) {
+    if (typeof (child as unknown as Record<string, unknown>)[SWIMLANE_ROLE_ATTR] === "string") {
+      child.remove();
+    }
+  }
+  const attrs = group as unknown as Record<string, unknown>;
+  const width = Number((group as unknown as { width?: number }).width) || SWIMLANE_MIN_SIZE;
+  const height = Number((group as unknown as { height?: number }).height) || SWIMLANE_MIN_SIZE;
+  const direction = attrs[SWIMLANE_DIRECTION_ATTR] === "y" ? "y" : "x";
+  const headerSize = typeof attrs[SWIMLANE_HEADER_SIZE_ATTR] === "number"
+    ? Math.max(attrs[SWIMLANE_HEADER_SIZE_ATTR] as number, 16)
+    : SWIMLANE_DEFAULT_HEADER_SIZE;
+  const laneCount = typeof attrs[SWIMLANE_LANE_COUNT_ATTR] === "number"
+    ? Math.min(12, Math.max(1, Math.round(attrs[SWIMLANE_LANE_COUNT_ATTR] as number)))
+    : SWIMLANE_DEFAULT_LANES;
+  const stroke = typeof attrs.stroke === "string" ? attrs.stroke : undefined;
+  (group as unknown as { add: (items: IUI[]) => void }).add(createSwimlaneVisuals({
+    width,
+    height,
+    laneCount,
+    direction,
+    headerSize,
+    stroke,
+  }));
+}
+
 export function layoutSwimlane(group: IUI): void {
   const width = Number((group as unknown as { width?: number }).width) || SWIMLANE_MIN_SIZE;
   const height = Number((group as unknown as { height?: number }).height) || SWIMLANE_MIN_SIZE;
-  const { direction, headerSize } = getSwimlaneLayoutAttrs(group);
+  const { direction, headerSize, laneCount: configuredLaneCount } = getSwimlaneLayoutAttrs(group);
   const { frame, "lane-body": bodies, "lane-title": titles, "lane-label": labels } = childrenByRole(group);
-  const laneCount = Math.max(bodies.length, titles.length, labels.length);
+  let laneCount = configuredLaneCount;
+  const visualsExist = bodies.length + titles.length + labels.length;
+  if (visualsExist && laneCount !== bodies.length) {
+    laneCount = Math.max(bodies.length, titles.length, labels.length);
+  }
   if (!laneCount) return;
 
   const laneSpan = direction === "x"

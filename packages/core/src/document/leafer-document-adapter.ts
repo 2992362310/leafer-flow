@@ -298,7 +298,13 @@ export class LeaferDocumentAdapter {
     }
 
     private documentChildren(node: IUI): IUI[] {
-        return this.children(node).filter((child) => !this.visualChildren.has(child));
+        return this.children(node).filter((child) => {
+            if (this.visualChildren.has(child)) return false;
+            const attrs = child as unknown as Record<string, unknown>;
+            if (attrs.curvedTextRole === "char") return false;
+            if (typeof attrs.swimlaneRole === "string") return false;
+            return true;
+        });
     }
 
     private rememberNode(model: DocumentNode, runtime: IUI) {

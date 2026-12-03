@@ -7,6 +7,7 @@ import "@leafer-in/motion-path";
 import "@leafer-in/motion-text";
 import "./core/swimlane-shape";
 import type { IExecuteCommand, TCallback } from "./types";
+import { getSwimlaneZone, getSwimlaneZoneBounds } from "./core/swimlane-shape";
 import { TOOL_NAME } from "./constants";
 import { HistoryManager } from "./core/history";
 import { AutoSave } from "./core/auto-save";
@@ -239,7 +240,72 @@ export default class Editor {
   }
 
   private saveAfterTransform() {
+    this.nestSelectedElement();
     this.commitInteraction({ syncConnectorLabels: true });
+  }
+
+  private nestSelectedElement() {
+    const selected = (this.app.editor?.list as IUI[] | undefined)?.[0];
+    if (!selected || selected.tag === "SimulateElement") return;
+
+    const selectedId = this.renderer.getId(selected);
+    if (!selectedId) return;
+
+    const selectedBounds = selected.getBounds("box", "world");
+    const center = { x: selectedBounds.x + selectedBounds.width / 2, y: selectedBounds.y + selectedBounds.height / 2 };
+    const target = this.findContainerAtPoint(center, selected);
+    if (!target) return;
+
+    const targetId = this.renderer.getId(target);
+    if (!targetId || targetId === selectedId) return;
+
+    const targetNode = this.document.getNode(targetId);
+    if (!targetNode || !this.nodeTypes.get(targetNode.type, targetNode.version)?.acceptsChildren) return;
+
+    try {
+      this.documentCommands.placeElement(selectedId, targetId, "inside");
+      if (target.tag === "Swimlane") {
+        const zone = getSwimlaneZone(target, center);
+        const zoneBounds = getSwimlaneZoneBounds(target, zone);
+        const selectedBounds = selected.getBounds("box", "world");
+        const selectedWidth = Math.max(selectedBounds.width, 1);
+        const selectedHeight = Math.max(selectedBounds.height, 1);
+        const localX = zoneBounds.x - target.getBounds("box", "world").x;
+        const localY = zoneBounds.y - target.getBounds("box", "world").y;
+        const x = localX + Math.max((zoneBounds.width - selectedWidth) / 2, 8);
+        const y = localY + Math.max((zoneBounds.height - selectedHeight) / 2, 8);
+        this.documentCommands.updateNode(selectedId, { x, y, width: selectedWidth, height: selectedHeight });
+      }
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes("does not accept")) throw error;
+    }
+  }
+
+  private findContainerAtPoint(point: { x: number; y: number }, source: IUI): IUI | undefined {
+    let target: IUI | undefined;
+    const visit = (items: IUI[]) => {
+      for (const item of [...items].reverse()) {
+        if (item === source) continue;
+        const attrs = item as unknown as Record<string, unknown>;
+        if (item.tag !== "Flow" && item.tag !== "Swimlane") {
+          const children = attrs.children as IUI[] | undefined;
+          if (children) visit(children);
+          continue;
+        }
+        const bounds = item.getBounds("box", "world");
+        if (
+          point.x >= bounds.x && point.x <= bounds.x + bounds.width
+          && point.y >= bounds.y && point.y <= bounds.y + bounds.height
+        ) {
+          target = item;
+          return;
+        }
+        const children = attrs.children as IUI[] | undefined;
+        if (children) visit(children);
+      }
+    };
+    visit(this.app.tree.children as IUI[]);
+    return target;
   }
 
   commitInteraction(options: {

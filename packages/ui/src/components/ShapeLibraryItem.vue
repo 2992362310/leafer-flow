@@ -38,25 +38,23 @@ const shortcut = computed(() => {
 const buttonClass = () => [
   "btn",
   "relative",
-  props.compact ? "btn-xs h-8 w-8 p-0" : "h-16 flex-col gap-1 px-1 text-xs",
+  props.compact
+    ? "btn-xs h-8 w-8 p-0"
+    : "h-[68px] w-full min-w-0 flex-col gap-1 px-1 py-1 text-[11px]",
   props.active ? "btn-primary" : "btn-ghost",
 ];
 
-function handlePointerDown(evt: PointerEvent) {
+function handleClick(evt: MouseEvent) {
   if (evt.button !== 0) return;
   emit("select", props.item);
-}
-
-function handleClick(evt: MouseEvent) {
-  if (evt.detail === 0) emit("select", props.item);
 }
 </script>
 
 <template>
   <button :draggable="!compact" :class="buttonClass()" :title="`${item.label}${shortcut ? ` (${shortcut})` : ''}：拖拽到画布或点击选择工具`"
-    @pointerdown="handlePointerDown" @click="handleClick" @dragstart="emit('dragStart', $event, item)">
-    <Icon :name="item.icon" :class="compact ? 'h-4 w-4' : 'h-5 w-5'" />
-    <span v-if="!compact" class="max-w-full truncate">{{ item.label }}</span>
-    <span v-if="shortcut" class="absolute bottom-0.5 right-1 text-[9px] opacity-60 font-mono">{{ shortcut }}</span>
+    :aria-label="item.label"
+    @click="handleClick" @dragstart="emit('dragStart', $event, item)">
+    <Icon :name="item.icon" :class="compact ? 'h-4 w-4' : 'h-6 w-6'" />
+    <span v-if="!compact" class="w-full break-words text-center leading-tight">{{ item.label }}</span>
   </button>
 </template>

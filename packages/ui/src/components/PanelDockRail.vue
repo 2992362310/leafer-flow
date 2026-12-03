@@ -46,8 +46,6 @@ function handleDragEnd() {
 </script>
 
 <template>
-  <div v-if="activeFlyoutId" class="fixed inset-0 z-30" @click="handlePanelToggle(activeFlyoutId!)" />
-
   <aside v-if="dockedPanels.length > 0"
     class="fixed right-2 top-16 z-40 rounded-xl border border-base-200 bg-base-100/85 p-1 shadow-lg backdrop-blur-sm">
     <div class="mb-1 px-1 text-center text-[10px] text-base-content/45">面板</div>

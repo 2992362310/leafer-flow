@@ -18,7 +18,7 @@ const emit = defineEmits<{
     <div class="sticky top-0 z-10 bg-base-100/95 py-1 text-[11px] font-semibold text-base-content/60">
       {{ group.title }}
     </div>
-    <div class="grid grid-cols-2 gap-1.5">
+    <div class="grid grid-cols-3 gap-1.5">
       <ShapeLibraryItem
         v-for="item in group.items"
         :key="`${group.id}-${item.tool}`"

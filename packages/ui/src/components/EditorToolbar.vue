@@ -16,8 +16,6 @@ const emit = defineEmits<{
 }>();
 
 const SHAPE_LIBRARY_PANEL_ID = "shape-library";
-/** Group ids rendered in the shape library panel instead of the toolbar. */
-const LIBRARY_TOOLBAR_GROUP_IDS = new Set(["shapes", "flow", "bpmn", "architecture"]);
 
 const panelDock = usePanelDock();
 const shapeLibraryDocked = computed(() => panelDock.isPanelDocked(SHAPE_LIBRARY_PANEL_ID));
@@ -67,7 +65,8 @@ const selectTool = computed<ToolItem>(() => {
 
 const viewTools = computed(() => {
   const viewGroup = (props.groups ?? []).find((group) => group.id === "view");
-  return viewGroup ? toToolItems(viewGroup.items) : [];
+  const panItem = viewGroup?.items.find((item) => item.tool === TOOL_NAME.PAN);
+  return panItem ? toToolItems([panItem]) : [];
 });
 
 /** Keep connector as a first-class primary tool, not buried in shape groups. */
@@ -81,7 +80,7 @@ const connectorTool = computed(() => {
 
 const visibleGroups = computed(() =>
   (props.groups ?? [])
-    .filter((group) => group.id !== "view" && !LIBRARY_TOOLBAR_GROUP_IDS.has(group.id))
+    .filter((group) => group.id !== "view")
     .map((group) => ({
       ...group,
       items: toToolItems(group.items.filter((item) => item.tool !== TOOL_NAME.DRAW_ARROW)),

@@ -2,7 +2,24 @@ import type { NodeTypeRegistry } from "./node-type-registry";
 import type { JsonObject } from "../document/model";
 import { createFlowGraphNode } from "./flow-graph-view";
 import { FLOW_BOX_SIZE_PROP, FLOW_SHAPE_KIND_PROP, type FlowNodeKind } from "./flow-node-shape";
-import { SWIMLANE_ROLE_ATTR, layoutSwimlane } from "./swimlane-shape";
+import {
+    SWIMLANE_DIRECTION_ATTR,
+    SWIMLANE_HEADER_SIZE_ATTR,
+    SWIMLANE_LANE_COUNT_ATTR,
+    SWIMLANE_ROLE_ATTR,
+    layoutSwimlane,
+    rebuildSwimlaneVisuals,
+} from "./swimlane-shape";
+import {
+    CURVED_TEXT_CURVATURE_ATTR,
+    CURVED_TEXT_DOCUMENT_TYPE,
+    CURVED_TEXT_FILL_ATTR,
+    CURVED_TEXT_FONT_SIZE_ATTR,
+    CURVED_TEXT_FONT_WEIGHT_ATTR,
+    CURVED_TEXT_LETTER_SPACING_ATTR,
+    CURVED_TEXT_TEXT_ATTR,
+    layoutCurvedText,
+} from "../tools/draw-curved-text";
 import type { FlowGraphNode, FlowGraphNodeStyle } from "./flow-graph";
 import type { IUI } from "leafer";
 import { PropertyEvent } from "leafer";
@@ -49,6 +66,62 @@ export function registerBuiltinNodeTypes(registry: NodeTypeRegistry) {
         });
     }
     registry.register({
+        type: CURVED_TEXT_DOCUMENT_TYPE,
+        version: 1,
+        label: "弧形文字",
+        acceptsChildren: false,
+        defaults: {
+            text: "弧形文字", curvature: 0.6, fontSize: 20,
+            fill: "#1f2937", fontWeight: "bold", letterSpacing: 0,
+            width: 200, height: 80,
+        },
+        validate(data) {
+            if (typeof data.text !== "string") throw new Error("Curved text is required");
+            for (const key of ["width", "height"]) {
+                if (typeof data[key] !== "number" || !Number.isFinite(data[key]) || data[key] <= 0) {
+                    throw new Error("Curved text dimensions must be positive");
+                }
+            }
+        },
+        render(node) {
+            const data = structuredClone(node.data);
+            delete data.customData;
+            return {
+                tag: CURVED_TEXT_DOCUMENT_TYPE,
+                editable: true,
+                name: "弧形文字",
+                ...data,
+                [CURVED_TEXT_TEXT_ATTR]: String(data.text ?? "弧形文字"),
+                [CURVED_TEXT_CURVATURE_ATTR]: Number(data.curvature ?? 0.6),
+                [CURVED_TEXT_FONT_SIZE_ATTR]: Number(data.fontSize ?? 20),
+                [CURVED_TEXT_FILL_ATTR]: String(data.fill ?? "#1f2937"),
+                [CURVED_TEXT_FONT_WEIGHT_ATTR]: String(data.fontWeight ?? "bold"),
+                [CURVED_TEXT_LETTER_SPACING_ATTR]: Number(data.letterSpacing ?? 0),
+            };
+        },
+        hydrate(runtime) {
+            runtime.on(PropertyEvent.CHANGE, (event: PropertyEvent) => {
+                if (["width", "height", CURVED_TEXT_TEXT_ATTR, CURVED_TEXT_CURVATURE_ATTR,
+                    CURVED_TEXT_FONT_SIZE_ATTR, CURVED_TEXT_FILL_ATTR,
+                    CURVED_TEXT_FONT_WEIGHT_ATTR, CURVED_TEXT_LETTER_SPACING_ATTR].includes(event.attrName)) {
+                    layoutCurvedText(runtime);
+                }
+            });
+            layoutCurvedText(runtime);
+        },
+        read(view, previous) {
+            const attrs = view as unknown as Record<string, unknown>;
+            const next = structuredClone(previous);
+            if (typeof attrs[CURVED_TEXT_TEXT_ATTR] === "string") next.text = attrs[CURVED_TEXT_TEXT_ATTR];
+            if (typeof attrs[CURVED_TEXT_CURVATURE_ATTR] === "number") next.curvature = attrs[CURVED_TEXT_CURVATURE_ATTR];
+            if (typeof attrs[CURVED_TEXT_FONT_SIZE_ATTR] === "number") next.fontSize = attrs[CURVED_TEXT_FONT_SIZE_ATTR];
+            if (typeof attrs[CURVED_TEXT_FILL_ATTR] === "string") next.fill = attrs[CURVED_TEXT_FILL_ATTR];
+            if (typeof attrs[CURVED_TEXT_FONT_WEIGHT_ATTR] === "string") next.fontWeight = attrs[CURVED_TEXT_FONT_WEIGHT_ATTR];
+            if (typeof attrs[CURVED_TEXT_LETTER_SPACING_ATTR] === "number") next.letterSpacing = attrs[CURVED_TEXT_LETTER_SPACING_ATTR];
+            return next;
+        },
+    });
+    registry.register({
         type: "Flow",
         version: 1,
         label: "自动布局容器",
@@ -79,7 +152,8 @@ export function registerBuiltinNodeTypes(registry: NodeTypeRegistry) {
         label: "泳道",
         acceptsChildren: true,
         defaults: {
-            swimlaneDirection: "x", swimlaneHeaderSize: 32, width: 540, height: 320, name: "泳道",
+            swimlaneDirection: "x", swimlaneHeaderSize: 32, swimlaneLaneCount: 3,
+            width: 540, height: 320, name: "泳道",
         },
         validate(data) {
             for (const key of ["width", "height"]) {
@@ -105,12 +179,22 @@ export function registerBuiltinNodeTypes(registry: NodeTypeRegistry) {
             void node;
             // Canvas drag-resize between re-renders must keep lanes aligned.
             runtime.on(PropertyEvent.CHANGE, (event: PropertyEvent) => {
-                if (event.attrName === "width" || event.attrName === "height") layoutSwimlane(runtime);
+                if (["width", "height", SWIMLANE_DIRECTION_ATTR, SWIMLANE_HEADER_SIZE_ATTR,
+                    SWIMLANE_LANE_COUNT_ATTR].includes(event.attrName)) {
+                    rebuildSwimlaneVisuals(runtime);
+                    layoutSwimlane(runtime);
+                }
             });
+            rebuildSwimlaneVisuals(runtime);
+            layoutSwimlane(runtime);
         },
         read(view, previous) {
-            // Lane geometry lives in the child document nodes; keep group attrs.
-            return { ...previous, ...view };
+            const attrs = view as unknown as Record<string, unknown>;
+            const next = structuredClone(previous);
+            if (typeof attrs[SWIMLANE_DIRECTION_ATTR] === "string") next[SWIMLANE_DIRECTION_ATTR] = attrs[SWIMLANE_DIRECTION_ATTR];
+            if (typeof attrs[SWIMLANE_HEADER_SIZE_ATTR] === "number") next[SWIMLANE_HEADER_SIZE_ATTR] = attrs[SWIMLANE_HEADER_SIZE_ATTR];
+            if (typeof attrs[SWIMLANE_LANE_COUNT_ATTR] === "number") next[SWIMLANE_LANE_COUNT_ATTR] = attrs[SWIMLANE_LANE_COUNT_ATTR];
+            return next;
         },
     });
     registry.register({

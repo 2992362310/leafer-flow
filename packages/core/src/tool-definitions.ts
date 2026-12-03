@@ -30,6 +30,12 @@ interface ToolLibraryConfig {
   height?: number;
 }
 
+interface ToolToolbarConfig {
+  groupId: ToolbarGroupId;
+  groupTitle?: string;
+  order?: number;
+}
+
 type ToolRegistrationConfig =
   | {
     type: "class";
@@ -47,8 +53,8 @@ type ToolRegistrationConfig =
 interface BaseToolDefinition {
   tool: ToolName;
   label: string;
-  toolbarGroupId?: ToolbarGroupId;
-  toolbarGroupTitle?: string;
+  /** false keeps a library tool out of the primary toolbar. */
+  toolbar?: false | ToolToolbarConfig;
   library?: ToolLibraryConfig;
 }
 
@@ -66,6 +72,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_RECT,
     label: "矩形",
+    toolbar: false,
     registration: { type: "class", toolKind: "rect" },
     library: {
       groupId: "basic",
@@ -79,6 +86,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_ARROW,
     label: "连接线",
+    toolbar: { groupId: "core", groupTitle: "核心工具", order: 20 },
     registration: { type: "class", toolKind: "arrow" },
   },
   {
@@ -201,6 +209,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_TEXT,
     label: "文本",
+    toolbar: false,
     registration: { type: "class", toolKind: "text" },
     library: {
       groupId: "basic",
@@ -214,6 +223,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_FREEHAND,
     label: "自由绘制",
+    toolbar: false,
     registration: { type: "class", toolKind: "freehand" },
     library: {
       groupId: "basic",
@@ -227,6 +237,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_CONTAINER,
     label: "布局容器",
+    toolbar: false,
     registration: { type: "class", toolKind: "container" },
     library: {
       groupId: "layout",
@@ -240,6 +251,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_CURVED_TEXT,
     label: "弧形文字",
+    toolbar: false,
     registration: { type: "class", toolKind: "curved-text" },
     library: {
       groupId: "layout",
@@ -253,6 +265,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_SWIMLANE,
     label: "泳道",
+    toolbar: false,
     registration: { type: "class", toolKind: "swimlane" },
     library: {
       groupId: "layout",

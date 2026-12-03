@@ -447,3 +447,34 @@ test('flow container validates layout settings and nests children', () => {
     id: 'child-2', type: 'Rect', version: 1, data: { width: 1, height: 1 }, children: [],
   }, 'child-1'), /does not accept children/);
 });
+
+test('curved text and swimlane are first-class container nodes', () => {
+  const { nodeTypes, commands, document } = createDocumentRuntime();
+
+  const curved = nodeTypes.get('CurvedText', 1);
+  assert.ok(curved, 'curved text node type is registered');
+  assert.equal(curved.acceptsChildren, false);
+  curved.validate({ text: '标题', width: 200, height: 80, curvature: 0.6 });
+  const curvedRender = curved.render({
+    id: 'curved-1', type: 'CurvedText', version: 1,
+    data: { text: '标题', width: 200, height: 80, curvature: 0.6 }, children: [],
+  });
+  assert.equal(curvedRender.tag, 'CurvedText');
+  assert.equal(curvedRender.curvedText, '标题');
+
+  const swimlane = nodeTypes.get('Swimlane', 1);
+  assert.ok(swimlane, 'swimlane node type is registered');
+  assert.equal(swimlane.acceptsChildren, true);
+  swimlane.validate({ width: 540, height: 320, swimlaneDirection: 'x', swimlaneHeaderSize: 32, swimlaneLaneCount: 3 });
+  assert.throws(() => swimlane.validate({ width: 540, height: 320, swimlaneDirection: 'diagonal' }), /x or y/);
+
+  const swimlaneId = commands.insertNode({
+    id: 'swimlane-1', type: 'Swimlane', version: 1,
+    data: { width: 540, height: 320, swimlaneDirection: 'x', swimlaneHeaderSize: 32, swimlaneLaneCount: 3 },
+    children: [],
+  });
+  commands.insertNode({
+    id: 'lane-child', type: 'Rect', version: 1, data: { width: 80, height: 40 }, children: [],
+  }, swimlaneId);
+  assert.equal(document.getNode(swimlaneId).children[0].id, 'lane-child');
+});

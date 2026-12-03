@@ -38,29 +38,29 @@ export function createToolContribution(
 }
 
 function createToolbarContribution(definition: ToolDefinition, order: number) {
+  if (!definition.toolbar) return undefined;
+
   const library = definition.library;
   const icon = library?.icon ?? getClassToolIcon(definition);
   if (!icon) return undefined;
 
   return {
-    groupId: getToolbarGroupId(definition),
-    groupTitle: getToolbarGroupTitle(definition),
+    groupId: definition.toolbar?.groupId ?? getToolbarGroupId(definition),
+    groupTitle: definition.toolbar?.groupTitle ?? getToolbarGroupTitle(definition),
     icon,
     tip: createToolTip(definition),
     shortcut: getToolShortcutLabel(definition.tool),
-    order,
+    order: definition.toolbar?.order ?? order,
   };
 }
 
 function getToolbarGroupId(definition: ToolDefinition) {
-  if (definition.toolbarGroupId) return definition.toolbarGroupId;
   if (!definition.library) return "core";
   if (definition.library.groupId === "basic") return "shapes";
   return definition.library.groupId;
 }
 
 function getToolbarGroupTitle(definition: ToolDefinition) {
-  if (definition.toolbarGroupTitle) return definition.toolbarGroupTitle;
   if (!definition.library) return "核心工具";
   if (definition.library.groupId === "basic") return "基础图形";
   return definition.library.groupTitle;

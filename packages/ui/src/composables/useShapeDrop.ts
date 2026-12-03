@@ -58,9 +58,16 @@ export function useShapeDrop({
     const rect = editorElement.value.getBoundingClientRect();
     const width = item.width ?? 120;
     const height = item.height ?? 72;
+    const tree = editor.value.app.tree;
+    const scaleX = tree.scaleX || 1;
+    const scaleY = tree.scaleY || scaleX;
+    const screenCenter = {
+      x: evt.clientX - rect.left,
+      y: evt.clientY - rect.top,
+    };
     const startPoint = {
-      x: evt.clientX - rect.left - width / 2,
-      y: evt.clientY - rect.top - height / 2,
+      x: ((screenCenter.x - (tree.x ?? 0)) / scaleX) - width / 2,
+      y: ((screenCenter.y - (tree.y ?? 0)) / scaleY) - height / 2,
     };
 
     const element = editor.value.createElementFromTool(item.tool, startPoint, { width, height });
