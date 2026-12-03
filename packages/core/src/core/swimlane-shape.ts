@@ -32,10 +32,13 @@ const OUTLINE_STROKE = "#6366f1";
 /** Custom leafer tag so fresh-drawn elements persist with type "Swimlane". */
 export class Swimlane extends Group {}
 
-// Leafer resolves tags via prototype.__tag; register so UICreator can
-// instantiate this class when rendering document nodes of type "Swimlane".
-// eslint-disable-next-line no-underscore-dangle -- leafer's tag protocol uses prototype.__tag
-(Swimlane.prototype as unknown as { __tag?: string }).__tag = "Swimlane";
+// Leafer resolves tags via prototype.__tag, defined as a getter-only accessor
+// on ancestor prototypes (assignment throws in strict mode); subclasses
+// override it with their own getter, so mirror that pattern here.
+Object.defineProperty(Swimlane.prototype, "__tag", {
+  get: () => "Swimlane",
+  configurable: true,
+});
 UICreator.register(Swimlane);
 
 interface SwimlaneVisualOptions {
