@@ -180,15 +180,20 @@ export function createPanelDock() {
     return dockedIds.value.includes(id);
   }
 
-  /** 收纳到右侧槽：面板进入停靠列表并立即以 flyout 弹出，用户能看到它被收去哪里。 */
-  function dockPanel(id: PanelId) {
-    if (!panelMetaMap.value.has(id)) return;
+  /**
+   * 收纳到右侧槽：面板进入停靠列表，成为右侧栏里的固定项。
+   * 默认立即以 flyout 弹出，用户能看到它被收去哪里；`open: false` 只固定不展开。
+   * @returns 是否成功收纳（面板未注册时返回 false）。
+   */
+  function dockPanel(id: PanelId, options: { open?: boolean } = {}) {
+    if (!panelMetaMap.value.has(id)) return false;
     if (!isPanelDocked(id)) {
       dockedIds.value = normalizeDockedIds([...dockedIds.value, id]);
       setFloatHidden(id, false);
       persist();
     }
-    activeFlyoutId.value = id;
+    if (options.open !== false) activeFlyoutId.value = id;
+    return true;
   }
 
   /** 移出右侧槽：恢复为浮动形态并保持可见。 */
@@ -244,12 +249,18 @@ export function createPanelDock() {
     setFloatHidden(id, false);
   }
 
-  /** 关闭面板：停靠面板收起 flyout，浮动面板隐藏。 */
+  /**
+   * 关闭面板：面板不会凭空消失。
+   * - 已在右侧槽：收起 flyout，图标仍留在栏里，随时可以再展开。
+   * - 还在浮动：收进右侧栏成为固定项，图标留在栏里，随时可以再点开。
+   */
   function closePanel(id: PanelId) {
     if (isPanelDocked(id)) {
       if (activeFlyoutId.value === id) activeFlyoutId.value = null;
       return;
     }
+    if (dockPanel(id, { open: false })) return;
+    // 面板已不在注册表里（例如插件被禁用），只能彻底隐藏。
     setFloatHidden(id, true);
   }
 

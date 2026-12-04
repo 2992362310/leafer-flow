@@ -40,7 +40,7 @@ function handleDragEnd() {
 <template>
   <aside v-if="dockedPanels.length > 0"
     class="fixed right-2 top-16 z-40 rounded-xl border border-base-200 bg-base-100/85 p-1 shadow-lg backdrop-blur-sm">
-    <div class="mb-1 px-1 text-center text-[10px] text-base-content/45">面板</div>
+    <div class="mb-1 px-1 text-center text-[10px] text-base-content/45">固定</div>
     <div class="flex flex-col items-center gap-1">
       <button v-for="panel in dockedPanels" :key="panel.id" class="btn btn-sm btn-square transition-colors" :class="[
         isFlyoutOpen(panel.id) ? 'btn-primary' : 'btn-ghost',

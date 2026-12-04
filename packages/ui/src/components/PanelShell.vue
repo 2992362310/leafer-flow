@@ -137,7 +137,8 @@ function handleHeaderMouseDown(event: MouseEvent) {
             <Icon :name="isCollapsed ? 'arrow-down' : 'arrow-up'" class="h-3.5 w-3.5" />
           </button>
 
-          <button v-if="!hideClose" type="button" class="btn btn-ghost btn-xs btn-square" title="关闭" aria-label="关闭"
+          <button v-if="!hideClose" type="button" class="btn btn-ghost btn-xs btn-square"
+            :title="isFlyout ? '收起' : '收起到右侧栏'" :aria-label="isFlyout ? '收起' : '收起到右侧栏'"
             @click.stop="panel.close()">
             ✕
           </button>
