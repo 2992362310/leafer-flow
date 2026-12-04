@@ -8,7 +8,7 @@ export {
     EditorPanel,
     LayerPanel,
     PanelDockRail,
-    PanelFlyoutWrapper,
+    PanelShell,
     StatusBar,
     ViewControls,
     SelectionMarquee,

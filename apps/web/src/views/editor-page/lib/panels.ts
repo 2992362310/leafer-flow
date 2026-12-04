@@ -32,16 +32,11 @@ function toPanelDef(contribution: PanelContribution): PanelDef {
       return ctx.panelDock.getPanelMode(id) !== "hidden";
     },
     getBindings: (ctx) => {
-      const bindings: Record<string, unknown> = {
-        open: ctx.panelDock.getPanelMode(id) !== "hidden",
-        ...(staticProps ?? {}),
-      };
+      // 面板自身通过 PanelShell 读取模式与显隐，这里只注入业务数据。
+      const bindings: Record<string, unknown> = { ...(staticProps ?? {}) };
       if (needsEditor) bindings.editor = ctx.editor;
       return bindings;
     },
-    getListeners: (ctx) => ({
-      close: () => ctx.panelDock.closePanel(id),
-    }),
   };
 }
 
@@ -50,7 +45,6 @@ function applyPanelExtensions(def: PanelDef): PanelDef {
     return {
       ...def,
       getListeners: (ctx) => ({
-        close: () => ctx.panelDock.closePanel("plugin-market"),
         changed: ctx.onPluginMarketChanged,
       }),
     };
@@ -60,7 +54,6 @@ function applyPanelExtensions(def: PanelDef): PanelDef {
     return {
       ...def,
       getBindings: (ctx) => ({
-        open: ctx.panelDock.getPanelMode("diagram-lint") !== "hidden",
         editor: ctx.editor,
         issues: ctx.diagramLintIssues,
         generatedAt: ctx.diagramLintGeneratedAt,

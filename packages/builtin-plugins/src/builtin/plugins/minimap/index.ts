@@ -34,6 +34,7 @@ export const minimapPlugin: EditorPluginModule = {
       id: "toggleMinimap",
       label: "切换缩略图",
       pluginId: PLUGIN_ID,
+      panelId: "minimap-panel",
       run: (editor) => {
         dispatchPanelToggle(editor, "minimap-panel");
         return { success: true, message: "已执行" };

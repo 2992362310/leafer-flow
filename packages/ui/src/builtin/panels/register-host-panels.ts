@@ -2,11 +2,7 @@ import { defineAsyncComponent, type Component } from "vue";
 import type Editor from "@leafer-flow/core/editor";
 import { BUILTIN_PLUGIN_ID } from "@leafer-flow/core/constants";
 
-import {
-  ALIGN_PANEL_SECTIONS,
-  EXPORT_PANEL_SECTIONS,
-  LAYER_TOOLS_PANEL_SECTIONS,
-} from "../action-tool-panels";
+import { ALIGN_PANEL_SECTIONS } from "../action-tool-panels";
 
 export function registerHostPanels(
   editor: Editor,
@@ -97,39 +93,5 @@ export function registerHostPanels(
     component: defineAsyncComponent(() => import("../../components/ConnectorPanel.vue")),
     needsEditor: true,
     order: 39,
-  });
-
-  editor.panels.register({
-    id: "layer-tools-panel",
-    label: "图层与状态",
-    icon: "layer",
-    pluginId: BUILTIN_PLUGIN_ID,
-    component: defineAsyncComponent(() => import("../../components/ActionToolPanel.vue")),
-    needsEditor: true,
-    order: 41,
-    props: {
-      panelId: "layer-tools-panel",
-      title: "图层与状态",
-      icon: "layer",
-      layout: "list",
-      sections: LAYER_TOOLS_PANEL_SECTIONS,
-    },
-  });
-
-  editor.panels.register({
-    id: "export-panel",
-    label: "导出",
-    icon: "export",
-    pluginId: BUILTIN_PLUGIN_ID,
-    component: defineAsyncComponent(() => import("../../components/ActionToolPanel.vue")),
-    needsEditor: true,
-    order: 42,
-    props: {
-      panelId: "export-panel",
-      title: "导出",
-      icon: "export",
-      layout: "list",
-      sections: EXPORT_PANEL_SECTIONS,
-    },
   });
 }

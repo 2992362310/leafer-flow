@@ -6,7 +6,6 @@ import type { LintIssue } from "@leafer-flow/builtin-plugins/builtin/plugins/dia
 import type { SelectionMarqueeState } from "@leafer-flow/ui/composables";
 
 export function usePageState() {
-  const elementCount = ref(0);
   const zoomPercent = ref(100);
   const activeTool = ref<string>(TOOL_NAME.SELECT);
 
@@ -19,10 +18,6 @@ export function usePageState() {
 
 
   function refreshEditorStats(currentEditor: Editor) {
-    const nodes = currentEditor.document.snapshot().nodes;
-    const countNodes = (items: typeof nodes): number =>
-      items.reduce((count, node) => count + 1 + countNodes(node.children), 0);
-    elementCount.value = countNodes(nodes);
     zoomPercent.value = getZoomPercent(currentEditor);
   }
 
@@ -35,7 +30,6 @@ export function usePageState() {
   }
 
   return {
-    elementCount,
     zoomPercent,
     activeTool,
     diagramLintIssues,

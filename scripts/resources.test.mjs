@@ -198,54 +198,48 @@ test('default media limits support larger files while bounding total document as
   }), /Document resource size limit/);
 });
 
-test('image filter projection preserves the embedded asset and filter settings', async () => {
+test('node projection preserves assets and filters but drops transient playback state', async () => {
   const { document, commands, resources, adapter } = createNodeProjection();
-  const asset = await resources.prepare(new Blob(['filtered-image'], { type: 'image/png' }));
+
+  const filteredAsset = await resources.prepare(new Blob(['filtered-image'], { type: 'image/png' }));
   commands.insertNode({
     id: 'filtered-image', type: 'Image', version: 1,
-    data: { assetId: asset.id, width: 80, height: 40, imageFilters: { exposure: 0.4, contrast: 0, saturation: -0.2 } },
+    data: { assetId: filteredAsset.id, width: 80, height: 40, imageFilters: { exposure: 0.4, contrast: 0, saturation: -0.2 } },
     children: [],
-  }, undefined, [asset]);
+  }, undefined, [filteredAsset]);
+
+  const videoAsset = await resources.prepare(new Blob(['video-content'], { type: 'video/mp4' }));
+  commands.insertNode({
+    id: 'video', type: 'Video', version: 1,
+    data: { assetId: videoAsset.id, width: 640, height: 360, muted: true, loop: false },
+    children: [],
+  }, undefined, [videoAsset]);
 
   const snapshot = document.snapshot();
   adapter.render(snapshot);
-  const view = adapter.getNode('filtered-image');
-  assert.equal(view.fill.type, 'image');
-  assert.equal(view.fill.url, resources.resolve(asset.id));
-  assert.deepEqual(structuredClone(view.fill.filter), [
+
+  const image = adapter.getNode('filtered-image');
+  assert.equal(image.fill.type, 'image');
+  assert.equal(image.fill.url, resources.resolve(filteredAsset.id));
+  assert.deepEqual(structuredClone(image.fill.filter), [
     { type: 'exposure', value: 0.4 },
     { type: 'saturation', value: -0.2 },
   ]);
 
+  const video = adapter.getNode('video');
+  assert.equal(video.tag, 'Video');
+  assert.equal(video.url, `${resources.resolve(videoAsset.id)}#video`);
+  video.currentTime = 3;
+  video.paused = false;
+
   const roundTrip = adapter.readInteraction(snapshot);
-  assert.equal(roundTrip.nodes[0].data.assetId, asset.id);
+  assert.equal(roundTrip.nodes[0].data.assetId, filteredAsset.id);
   assert.equal(roundTrip.nodes[0].data.imageFilters.exposure, 0.4);
   assert.equal(roundTrip.nodes[0].data.imageFilters.saturation, -0.2);
   assert.equal(roundTrip.nodes[0].data.fill, undefined);
-  assert.equal(Object.keys(roundTrip.assets).length, 1);
-});
-
-test('video node projection preserves its asset but not transient playback state', async () => {
-  const { document, commands, resources, adapter } = createNodeProjection();
-  const asset = await resources.prepare(new Blob(['video-content'], { type: 'video/mp4' }));
-  commands.insertNode({
-    id: 'video', type: 'Video', version: 1,
-    data: { assetId: asset.id, width: 640, height: 360, muted: true, loop: false },
-    children: [],
-  }, undefined, [asset]);
-
-  const snapshot = document.snapshot();
-  adapter.render(snapshot);
-  const view = adapter.getNode('video');
-  assert.equal(view.tag, 'Video');
-  assert.equal(view.url, `${resources.resolve(asset.id)}#video`);
-  view.currentTime = 3;
-  view.paused = false;
-
-  const roundTrip = adapter.readInteraction(snapshot);
-  assert.equal(roundTrip.nodes[0].data.assetId, asset.id);
-  assert.equal(roundTrip.nodes[0].data.muted, true);
-  assert.equal(roundTrip.nodes[0].data.currentTime, undefined);
-  assert.equal(roundTrip.nodes[0].data.paused, undefined);
-  assert.equal(Object.keys(roundTrip.assets).length, 1);
+  assert.equal(roundTrip.nodes[1].data.assetId, videoAsset.id);
+  assert.equal(roundTrip.nodes[1].data.muted, true);
+  assert.equal(roundTrip.nodes[1].data.currentTime, undefined, '播放进度不回写文档');
+  assert.equal(roundTrip.nodes[1].data.paused, undefined, '播放状态不回写文档');
+  assert.equal(Object.keys(roundTrip.assets).length, 2);
 });

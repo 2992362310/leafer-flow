@@ -1,18 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import type { DiagramLintUpdatedEventDetail, LintFixSummary, LintIssue } from "./types";
-import { usePanelDock } from "@leafer-flow/ui/composables";
+import { usePanelController } from "@leafer-flow/ui/composables";
+import { PanelShell } from "@leafer-flow/ui/components";
 import type { Editor } from "@leafer-flow/core";
 
 const props = defineProps<{
-  open: boolean;
   editor?: Editor;
   issues?: LintIssue[];
   generatedAt?: number;
-}>();
-
-const emits = defineEmits<{
-  close: [];
 }>();
 
 const EVENT_NAME = "leafer-flow:diagram-lint-updated";
@@ -24,8 +20,11 @@ const ruleFilter = ref<string>("all");
 const activeIssueId = ref<string | null>(null);
 const resolvedIssues = computed(() => props.issues ?? cachedIssues.value);
 const resolvedGeneratedAt = computed(() => props.generatedAt ?? cachedGeneratedAt.value);
-const { isPanelDocked, togglePanel } = usePanelDock();
+const panel = usePanelController("diagram-lint");
+const initialPosition = { x: Math.max(window.innerWidth - 420, 24), y: 72 };
 const fixSummary = ref<LintFixSummary | null>(null);
+/** 修复摘要默认折叠，避免长期占用面板高度。 */
+const fixSummaryOpen = ref(false);
 
 const summary = computed(() => {
   const all = resolvedIssues.value;
@@ -154,7 +153,7 @@ function onUpdated(event: Event) {
 }
 
 function onPanelKeydown(event: KeyboardEvent) {
-  if (!props.open) return;
+  if (panel.mode.value === "hidden") return;
   const target = event.target as HTMLElement;
   if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT") return;
 
@@ -205,124 +204,122 @@ watch(filteredIssues, () => {
 </script>
 
 <template>
-  <div v-if="open && !isPanelDocked('diagram-lint')"
-    class="fixed inset-0 z-30 flex items-center justify-end bg-black/20" @click.self="emits('close')">
-    <div class="h-full w-[380px] bg-base-100 shadow-2xl border-l border-base-200 flex flex-col">
-      <div class="px-4 py-3 border-b border-base-200 flex items-center justify-between">
-        <div>
-          <h3 class="text-sm font-semibold">规范检查结果</h3>
-          <p class="text-xs text-base-content/60">最近更新：{{ formatTime(resolvedGeneratedAt) }}</p>
-        </div>
-        <div class="flex items-center gap-1">
-          <button class="btn btn-xs" :disabled="!hasIssues" @click="navigateIssue(-1)">上一条</button>
-          <button class="btn btn-xs" :disabled="!hasIssues" @click="navigateIssue(1)">下一条</button>
-          <button class="btn btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('diagram-lint')">
-            <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
-          </button>
-          <button class="btn btn-xs" @click="emits('close')">关闭</button>
-        </div>
-      </div>
+  <PanelShell panel-id="diagram-lint" title="规范检查结果" icon="warning" :width="380" :float-width="380"
+    fill-height :panel-width="380" :panel-height="720"
+    :initial-position="initialPosition">
+    <template #actions>
+      <button class="btn btn-xs" :disabled="!hasIssues" @click.stop="navigateIssue(-1)">上一条</button>
+      <button class="btn btn-xs" :disabled="!hasIssues" @click.stop="navigateIssue(1)">下一条</button>
+    </template>
 
-      <div class="px-4 py-2 border-b border-base-200 flex items-center gap-2">
-        <select v-model="severityFilter" class="select select-xs w-28">
-          <option value="all">全部级别</option>
-          <option value="error">仅严重</option>
-          <option value="warning">仅提示</option>
-        </select>
-        <label class="label cursor-pointer gap-1 py-0">
-          <input v-model="onlyFixable" type="checkbox" class="checkbox checkbox-xs" />
-          <span class="label-text text-xs">仅可修复</span>
-        </label>
-        <select v-model="ruleFilter" class="select select-xs flex-1 min-w-0">
-          <option v-for="rule in ruleOptions" :key="rule" :value="rule">
-            {{ rule === 'all' ? '全部规则' : rule }}
-          </option>
-        </select>
-      </div>
+    <div class="border-b border-base-200 px-4 py-2 text-[11px] text-base-content/60">
+      最近更新：{{ formatTime(resolvedGeneratedAt) }}
+    </div>
 
-      <div class="px-4 py-2 border-b border-base-200 grid grid-cols-4 gap-2 text-[11px]">
-        <div class="rounded border px-2 py-1"
-          :class="fixSummary ? 'border-success/30 bg-success/10 text-success' : 'border-base-300'">
-          剩余 {{ remainingCount }}
-        </div>
-        <div class="rounded border border-red-200 bg-red-50 px-2 py-1 text-red-700">严重 {{ summary.error }}</div>
-        <div class="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-700">提示 {{ summary.warning }}</div>
-        <button class="rounded border px-2 py-1 text-left transition hover:bg-base-200 disabled:opacity-50"
-          :disabled="summary.fixable === 0" @click="fixAll()">
-          一键修复 {{ summary.fixable }}
-        </button>
-      </div>
+    <div class="border-b border-base-200 px-4 py-2 flex items-center gap-2">
+      <select v-model="severityFilter" class="select select-xs w-28">
+        <option value="all">全部级别</option>
+        <option value="error">仅严重</option>
+        <option value="warning">仅提示</option>
+      </select>
+      <label class="label cursor-pointer gap-1 py-0">
+        <input v-model="onlyFixable" type="checkbox" class="checkbox checkbox-xs" />
+        <span class="label-text text-xs">仅可修复</span>
+      </label>
+      <select v-model="ruleFilter" class="select select-xs flex-1 min-w-0">
+        <option v-for="rule in ruleOptions" :key="rule" :value="rule">
+          {{ rule === 'all' ? '全部规则' : rule }}
+        </option>
+      </select>
+    </div>
 
-      <div class="px-4 py-2 border-b border-base-200 flex items-center gap-2">
-        <button class="btn btn-xs" :disabled="!activeIssueId" @click="activeIssueId && fixNext(activeIssueId)">
-          修复并下一条 (F)
-        </button>
-        <button class="btn btn-xs" :disabled="summary.fixable === 0" @click="fixPipeline()">
-          自动连续修复
-        </button>
+    <div class="border-b border-base-200 px-4 py-2 grid grid-cols-4 gap-2 text-[11px]">
+      <div class="rounded border px-2 py-1"
+        :class="fixSummary ? 'border-success/30 bg-success/10 text-success' : 'border-base-300'">
+        剩余 {{ remainingCount }}
       </div>
+      <div class="rounded border border-red-200 bg-red-50 px-2 py-1 text-red-700">严重 {{ summary.error }}</div>
+      <div class="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-700">提示 {{ summary.warning }}</div>
+      <button class="rounded border px-2 py-1 text-left transition hover:bg-base-200 disabled:opacity-50"
+        :disabled="summary.fixable === 0" @click="fixAll()">
+        一键修复 {{ summary.fixable }}
+      </button>
+    </div>
 
-      <div v-if="fixSummary" class="px-4 py-2 border-b border-base-200 text-[11px] text-base-content/75">
-        <div>
-          最近修复：模式 {{ fixSummary.mode }}，已修复 {{ fixSummary.fixedCount }}，跳过 {{ fixSummary.skippedCount }}，剩余 {{
-            fixSummary.remainingCount }}
-        </div>
-        <div v-if="fixSummary.touchedRules.length > 0" class="mt-1">
+    <div class="border-b border-base-200 px-4 py-2 flex items-center gap-2">
+      <button class="btn btn-xs" :disabled="!activeIssueId" @click="activeIssueId && fixNext(activeIssueId)">
+        修复并下一条 (F)
+      </button>
+      <button class="btn btn-xs" :disabled="summary.fixable === 0" @click="fixPipeline()">
+        自动连续修复
+      </button>
+    </div>
+
+    <div v-if="fixSummary" class="border-b border-base-200 px-4 py-2 text-[11px] text-base-content/75">
+      <button class="flex w-full items-center justify-between gap-2 text-left"
+        :aria-expanded="fixSummaryOpen" @click="fixSummaryOpen = !fixSummaryOpen">
+        <span>最近修复：已修复 {{ fixSummary.fixedCount }} · 跳过 {{ fixSummary.skippedCount }} · 剩余 {{
+          fixSummary.remainingCount }}</span>
+        <span class="shrink-0 opacity-60">{{ fixSummaryOpen ? "−" : "+" }}</span>
+      </button>
+      <div v-if="fixSummaryOpen" class="mt-1 space-y-1">
+        <div>模式 {{ fixSummary.mode }}</div>
+        <div v-if="fixSummary.touchedRules.length > 0">
           规则：{{ fixSummary.touchedRules.join('，') }}
         </div>
-        <div v-if="fixSummary.note" class="mt-1 text-warning">
+        <div v-if="fixSummary.note" class="text-warning">
           {{ fixSummary.note }}
         </div>
       </div>
+    </div>
 
-      <div class="p-3 overflow-y-auto flex-1">
-        <div class="mb-3" v-if="groupedByRule.length > 0">
-          <div class="text-[11px] text-base-content/60 mb-2">规则分布</div>
-          <div class="flex flex-wrap gap-2">
-            <button v-for="item in groupedByRule" :key="item.ruleId" class="badge badge-outline h-auto py-1 px-2 gap-1"
-              @click="ruleFilter = item.ruleId">
-              <span>{{ item.ruleId }}</span>
-              <span>({{ item.total }})</span>
-            </button>
-            <button class="badge badge-outline h-auto py-1 px-2" @click="ruleFilter = 'all'">清空筛选</button>
-          </div>
-        </div>
-
-        <div v-if="!hasIssues" class="text-xs text-base-content/60 p-3 border border-dashed rounded-lg">
-          暂无检查结果。先执行“规范检查 Pro -> 执行规范检查”。
-        </div>
-
-        <div v-else class="space-y-2">
-          <button v-for="issue in filteredIssues" :key="issue.id"
-            class="w-full text-left rounded-lg border px-3 py-2 transition hover:shadow-sm" :class="[
-              levelClass(issue.severity),
-              activeIssueId === issue.id ? 'ring-2 ring-offset-1 ring-primary/50' : '',
-            ]" @click="selectIssue(issue.id, true)">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] font-medium">{{ levelLabel(issue.severity) }} · {{ issue.ruleId }}</span>
-              <span v-if="issue.fixable" class="badge badge-outline badge-xs">可修复</span>
-            </div>
-            <p class="text-xs mt-1">{{ issue.message }}</p>
-            <p class="text-[11px] opacity-80 mt-1">目标：{{ issue.targetIds.join(', ') }}</p>
-            <div v-if="issue.meta?.flowUnclosed?.pathIds?.length" class="mt-2 flex flex-wrap items-center gap-1">
-              <span class="text-[11px] opacity-70">路径：</span>
-              <button v-for="(nodeId, index) in issue.meta.flowUnclosed.pathIds" :key="`${issue.id}-${nodeId}-${index}`"
-                class="badge badge-outline badge-xs" @click.stop="focusPathNode(issue.id, nodeId)">
-                {{ nodeId }}
-              </button>
-            </div>
-            <div class="mt-2" v-if="issue.fixable">
-              <button class="btn btn-xs" @click.stop="fixIssue(issue.id)">修复此问题</button>
-              <button class="btn btn-xs ml-1" @click.stop="fixNext(issue.id)">修复并下一条</button>
-            </div>
-            <div class="mt-2" v-else>
-              <button class="btn btn-xs btn-ghost" @click.stop="fixRule(issue.ruleId)">
-                尝试修复同类规则
-              </button>
-            </div>
+    <div class="p-3 flex-1">
+      <div class="mb-3" v-if="groupedByRule.length > 0">
+        <div class="mb-2 text-[11px] text-base-content/60">规则分布</div>
+        <div class="flex flex-wrap gap-2">
+          <button v-for="item in groupedByRule" :key="item.ruleId" class="badge badge-outline h-auto py-1 px-2 gap-1"
+            @click="ruleFilter = item.ruleId">
+            <span>{{ item.ruleId }}</span>
+            <span>({{ item.total }})</span>
           </button>
+          <button class="badge badge-outline h-auto py-1 px-2" @click="ruleFilter = 'all'">清空筛选</button>
         </div>
       </div>
+
+      <div v-if="!hasIssues" class="text-xs text-base-content/60 p-3 border border-dashed rounded-lg">
+        暂无检查结果。先执行“规范检查 Pro -> 执行规范检查”。
+      </div>
+
+      <div v-else class="space-y-2">
+        <button v-for="issue in filteredIssues" :key="issue.id"
+          class="w-full text-left rounded-lg border px-3 py-2 transition hover:shadow-sm" :class="[
+            levelClass(issue.severity),
+            activeIssueId === issue.id ? 'ring-2 ring-offset-1 ring-primary/50' : '',
+          ]" @click="selectIssue(issue.id, true)">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-medium">{{ levelLabel(issue.severity) }} · {{ issue.ruleId }}</span>
+            <span v-if="issue.fixable" class="badge badge-outline badge-xs">可修复</span>
+          </div>
+          <p class="text-xs mt-1">{{ issue.message }}</p>
+          <p class="text-[11px] opacity-80 mt-1">目标：{{ issue.targetIds.join(', ') }}</p>
+          <div v-if="issue.meta?.flowUnclosed?.pathIds?.length" class="mt-2 flex flex-wrap items-center gap-1">
+            <span class="text-[11px] opacity-70">路径：</span>
+            <button v-for="(nodeId, index) in issue.meta.flowUnclosed.pathIds" :key="`${issue.id}-${nodeId}-${index}`"
+              class="badge badge-outline badge-xs" @click.stop="focusPathNode(issue.id, nodeId)">
+              {{ nodeId }}
+            </button>
+          </div>
+          <div v-if="issue.fixable" class="mt-2">
+            <button class="btn btn-xs" @click.stop="fixIssue(issue.id)">修复此问题</button>
+            <button class="btn btn-xs ml-1" @click.stop="fixNext(issue.id)">修复并下一条</button>
+          </div>
+          <div v-else class="mt-2">
+            <button class="btn btn-xs btn-ghost" @click.stop="fixRule(issue.id)">
+              尝试修复同类规则
+            </button>
+          </div>
+        </button>
+      </div>
     </div>
-  </div>
+  </PanelShell>
 </template>

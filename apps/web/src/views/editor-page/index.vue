@@ -20,7 +20,7 @@ import { usePageSetup, usePageState, useTemplateRoute } from "./lib";
 type LogLevel = "info" | "success" | "warning" | "error";
 
 interface RuntimeLogApi {
-  addLog(options: { message: string; level?: LogLevel; command?: string }): void;
+  addLog(options: { message: string; level?: LogLevel; command?: string; panelId?: string }): void;
 }
 
 const editorRef = useTemplateRef("editorRef");
@@ -33,7 +33,6 @@ const panelDock = providePanelDock();
 const { cleanupAll } = state;
 
 const selectedTool = computed(() => state.activeTool.value);
-const elementCount = computed(() => state.elementCount.value);
 const zoomPercent = computed(() => state.zoomPercent.value);
 const viewControls = computed(() => {
   if (!editor.value) return [];
@@ -85,14 +84,14 @@ onUnmounted(() => {
 <template>
   <section class="w-full h-full" ref="editorRef"></section>
   <EditorLog ref="logRef" />
-  <StatusBar :editor="editor" :selected-tool="selectedTool" :tool-labels="toolLabels" :element-count="elementCount" />
+  <StatusBar :editor="editor" :selected-tool="selectedTool" :tool-labels="toolLabels" />
   <PanelDockRail />
 
   <EditorTopBar :editor="editor" v-model:selected-tool="state.activeTool.value" />
   <EditorActionBar :editor="editor" @open-plugin-market="openMarket('plugin')"
     @open-template-market="openMarket('template')" />
 
-  <LayerPanel :editor="editor" :open="true" />
+  <LayerPanel :editor="editor" />
   <EditorPanel :editor="editor" />
 
   <CanvasLayer :editor="editor" :state="state" />

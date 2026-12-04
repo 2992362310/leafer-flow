@@ -34,6 +34,7 @@ export const agentPlugin: EditorPluginModule = {
       id: "openAgent",
       label: "打开 AI 助手",
       pluginId: PLUGIN_ID,
+      panelId: "agent-chat",
       run: (editor) => {
         dispatchPanelToggle(editor, "agent-chat");
         return { success: true, message: "已执行" };

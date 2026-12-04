@@ -1,13 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import type Editor from "@leafer-flow/core/editor";
-import {
-  useDraggable,
-  useCollapsible,
-  usePanelDock,
-  usePanelMode,
-} from "@leafer-flow/ui/composables";
-import { PanelFlyoutWrapper } from "@leafer-flow/ui/components";
+import { usePanelController } from "@leafer-flow/ui/composables";
+import { PanelShell } from "@leafer-flow/ui/components";
 import { useAgentChat } from "./useAgentChat";
 import { AGENT_PROVIDERS, type AgentConfig } from "./agent-config";
 import { ACTION_NAME } from "@leafer-flow/core/constants";
@@ -29,15 +24,10 @@ interface Props {
 
 const props = defineProps<Props>();
 
-const { position, startDrag, consumeDrag } = useDraggable({
-  initialX: Math.max(8, window.innerWidth - 424),
-  initialY: 70,
-});
-const panelDock = usePanelDock();
-const { isCollapsed, toggleCollapse } = useCollapsible(panelDock.isCollapsed("agent-chat"));
-watch(isCollapsed, (collapsed) => panelDock.setCollapsed("agent-chat", collapsed), { immediate: true });
-const { togglePanel } = panelDock;
-const mode = usePanelMode("agent-chat");
+const panel = usePanelController("agent-chat");
+const initialPosition = { x: Math.max(8, window.innerWidth - 424), y: 70 };
+const mode = panel.mode;
+const isCollapsed = panel.isCollapsed;
 
 const showSettings = ref(false);
 const showMcp = ref(false);
@@ -139,8 +129,8 @@ onUnmounted(() => {
 
 /** 折叠态按钮自身可拖拽：拖拽松手后的 click 不应展开，且标记必须消费掉 */
 function onCollapsedClick() {
-  if (consumeDrag()) return;
-  toggleCollapse();
+  if (panel.consumeDrag()) return;
+  panel.toggleCollapse();
 }
 
 function handleSaveConfig(newConfig: AgentConfig) {
@@ -166,67 +156,66 @@ function handleKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <Transition name="slide-fade">
-    <component :is="mode === 'flyout' ? PanelFlyoutWrapper : 'div'"
-      v-if="mode === 'flyout' || (!isCollapsed && mode === 'float')"
-      v-bind="mode === 'flyout' ? { panelId: 'agent-chat', title: flyoutTitle, icon: 'agent', width: 400, fillHeight: true } : {}"
-      :class="{ 'agent-floating': mode === 'float' }" :style="mode === 'float' ? {
-        left: `clamp(8px, ${position.x}px, calc(100vw - min(25rem, calc(100vw - 1rem)) - 8px))`,
-        top: `clamp(8px, ${position.y}px, max(8px, calc(100dvh - min(42rem, calc(100dvh - 16px)) - 8px)))`,
-      } : {}">
-      <section class="agent-shell" aria-label="AI 助手对话">
-        <header class="agent-header" :class="{ 'agent-header--draggable': mode === 'float' }"
-          @mousedown="mode === 'float' && startDrag($event)">
-          <div class="agent-identity">
-            <div class="agent-mark">
-              <Icon name="agent" class="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div class="min-w-0">
-              <h2>AI 助手</h2>
-              <div class="agent-model" :title="isReady ? `${providerName} · ${config.model}` : '尚未连接模型'">
-                <span class="connection-dot" :class="{ 'connection-dot--ready': isReady }"></span>
-                <span>{{
-                  pendingQuestion
-                    ? '等待你的回答'
-                    : activeTool
-                      ? `调用 ${activeTool}`
-                      : isLoading
-                        ? '思考中'
-                        : isReady
-                          ? config.model
-                          : '尚未连接模型'
-                }}</span>
-              </div>
+  <PanelShell v-if="mode === 'flyout' || (mode === 'float' && !isCollapsed)" panel-id="agent-chat"
+    :title="flyoutTitle" icon="agent" :width="400" :float-width="400" fill-height body-class="overflow-hidden"
+    :max-height="'calc(100dvh - 16px)'" :panel-width="400" :panel-height="672"
+    :initial-position="initialPosition">
+    <template #header>
+      <header class="agent-header" :class="{ 'agent-header--draggable': mode === 'float' }"
+        @mousedown="mode === 'float' && panel.startDrag($event)">
+        <div class="agent-identity">
+          <div class="agent-mark">
+            <Icon name="agent" class="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div class="min-w-0">
+            <h2>AI 助手</h2>
+            <div class="agent-model" :title="isReady ? `${providerName} · ${config.model}` : '尚未连接模型'">
+              <span class="connection-dot" :class="{ 'connection-dot--ready': isReady }"></span>
+              <span>{{
+                pendingQuestion
+                  ? '等待你的回答'
+                  : activeTool
+                    ? `调用 ${activeTool}`
+                    : isLoading
+                      ? '思考中'
+                      : isReady
+                        ? config.model
+                        : '尚未连接模型'
+              }}</span>
             </div>
           </div>
-          <nav class="agent-actions" aria-label="对话操作" @mousedown.stop>
-            <button v-if="shouldRefine && isReady" class="agent-icon-button" title="精炼上下文" aria-label="精炼上下文"
-              :disabled="isBusy" @click="handleRefineContext">
-              <Icon name="compress" class="h-4 w-4" />
-            </button>
-            <button class="agent-icon-button" :class="{ 'is-active': showSettings }" title="设置" aria-label="设置"
-              :aria-pressed="showSettings" :disabled="isBusy" @click="showSettings = !showSettings; showMcp = false">
-              <Icon name="settings" class="h-4 w-4" />
-            </button>
-            <button class="agent-icon-button" :class="{ 'is-active': showMcp || mcpStatus === 'connected' }"
-              title="MCP 连接" aria-label="MCP 连接" :aria-pressed="showMcp" :disabled="isBusy"
-              @click="showMcp = !showMcp; showSettings = false">
-              <Icon :name="mcpStatus === 'connected' ? 'unlock' : 'lock'" class="h-4 w-4" />
-            </button>
-            <button class="agent-icon-button" title="清空历史" aria-label="清空历史"
-              :disabled="isBusy || !displayMessages.length" @click="handleClearHistory">
-              <Icon name="clear" class="h-4 w-4" />
-            </button>
-            <button v-if="mode === 'float'" class="agent-icon-button" title="收纳到右侧槽" aria-label="收纳到右侧槽"
-              @click="togglePanel('agent-chat')">
-              <Icon name="arrow-up" class="h-4 w-4 rotate-90" />
-            </button>
-            <button v-if="mode === 'float'" class="agent-icon-button" title="折叠" aria-label="折叠"
-              @click.stop="toggleCollapse()">
-              <Icon name="arrow-down" class="h-4 w-4" />
-            </button>
-          </nav>
-        </header>
+        </div>
+        <nav class="agent-actions" aria-label="对话操作" @mousedown.stop>
+          <button v-if="shouldRefine && isReady" class="agent-icon-button" title="精炼上下文" aria-label="精炼上下文"
+            :disabled="isBusy" @click="handleRefineContext">
+            <Icon name="compress" class="h-4 w-4" />
+          </button>
+          <button class="agent-icon-button" :class="{ 'is-active': showSettings }" title="设置" aria-label="设置"
+            :aria-pressed="showSettings" :disabled="isBusy" @click="showSettings = !showSettings; showMcp = false">
+            <Icon name="settings" class="h-4 w-4" />
+          </button>
+          <button class="agent-icon-button" :class="{ 'is-active': showMcp || mcpStatus === 'connected' }"
+            title="MCP 连接" aria-label="MCP 连接" :aria-pressed="showMcp" :disabled="isBusy"
+            @click="showMcp = !showMcp; showSettings = false">
+            <Icon :name="mcpStatus === 'connected' ? 'unlock' : 'lock'" class="h-4 w-4" />
+          </button>
+          <button class="agent-icon-button" title="清空历史" aria-label="清空历史"
+            :disabled="isBusy || !displayMessages.length" @click="handleClearHistory">
+            <Icon name="clear" class="h-4 w-4" />
+          </button>
+          <button v-if="mode === 'float'" class="agent-icon-button" title="收纳到右侧槽" aria-label="收纳到右侧槽"
+            @click="panel.dock()">
+            <Icon name="arrow-up" class="h-4 w-4 rotate-90" />
+          </button>
+          <button v-if="mode === 'float'" class="agent-icon-button" title="折叠" aria-label="折叠"
+            @click.stop="panel.toggleCollapse()">
+            <Icon name="arrow-down" class="h-4 w-4" />
+          </button>
+        </nav>
+      </header>
+    </template>
+
+    <section class="agent-shell" aria-label="AI 助手对话">
 
         <div v-if="isBusy" class="agent-busy-bar" aria-hidden="true"></div>
         <div v-if="isBusy" class="agent-canvas-hint" role="status">
@@ -310,8 +299,7 @@ function handleKeydown(e: KeyboardEvent) {
           </footer>
         </template>
       </section>
-    </component>
-  </Transition>
+  </PanelShell>
   <div v-if="canvasLockActive" class="agent-canvas-lock" @contextmenu.prevent>
     <div class="agent-canvas-lock-card">
       <span class="loading loading-spinner loading-sm" aria-hidden="true"></span>
@@ -324,8 +312,9 @@ function handleKeydown(e: KeyboardEvent) {
     </div>
   </div>
   <button v-if="isCollapsed && mode === 'float'" class="agent-collapsed" :style="{
-    left: `clamp(8px, ${position.x}px, calc(100vw - 120px))`, top: `clamp(8px, ${position.y}px, calc(100dvh - 48px))`,
-  }" @mousedown="startDrag" @click="onCollapsedClick">
+    left: `clamp(8px, ${panel.position.value.x}px, calc(100vw - 120px))`,
+    top: `clamp(8px, ${panel.position.value.y}px, calc(100dvh - 48px))`,
+  }" @mousedown="panel.startDrag" @click="onCollapsedClick">
     <Icon name="agent" class="h-4 w-4" />AI 助手
     <span v-if="isBusy" class="collapsed-busy">
       <span class="loading loading-dots loading-xs" aria-hidden="true"></span>{{ busyLabel }}
@@ -334,20 +323,6 @@ function handleKeydown(e: KeyboardEvent) {
 </template>
 
 <style scoped>
-.agent-floating {
-  position: fixed;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  width: min(25rem, calc(100vw - 1rem));
-  height: min(42rem, calc(100dvh - 16px));
-  max-height: calc(100dvh - 16px);
-  overflow: hidden;
-  border: 1px solid color-mix(in oklab, var(--color-base-content) 13%, var(--color-base-100));
-  border-radius: 8px;
-  box-shadow: 0 16px 56px -16px #00000030, 0 2px 8px #00000008;
-}
-
 .agent-shell {
   --agent-accent: light-dark(#087b6b, #65d9c0);
   --agent-muted: color-mix(in oklab, var(--color-base-content) 48%, transparent);

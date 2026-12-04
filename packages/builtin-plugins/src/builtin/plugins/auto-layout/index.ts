@@ -87,6 +87,7 @@ export const autoLayoutPlugin: EditorPluginModule = {
       id: "toggleAutoLayoutPanel",
       label: "智能布局",
       pluginId: PLUGIN_ID,
+      panelId: "auto-layout-panel",
       run: (editor) => {
         dispatchPanelToggle(editor, "auto-layout-panel");
         return { success: true, message: "已切换智能布局" };

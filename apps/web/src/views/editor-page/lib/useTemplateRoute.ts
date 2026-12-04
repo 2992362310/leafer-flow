@@ -6,7 +6,7 @@ import { canUseTemplateAction } from "../../../editor/plugins/market/plugin-mark
 type LogLevel = "info" | "success" | "warning" | "error";
 
 interface EditorLogRef {
-  addLog(options: { message: string; level?: LogLevel; command?: string }): void;
+  addLog(options: { message: string; level?: LogLevel; command?: string; panelId?: string }): void;
 }
 
 interface UseTemplateRouteOptions {

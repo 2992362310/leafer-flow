@@ -4,13 +4,10 @@ import type { IUI } from "@leafer-ui/interface";
 import type { Editor } from "@leafer-flow/core";
 import { ACTION_NAME } from "@leafer-flow/core/constants";
 import LayerItem from "./LayerItem.vue";
-import { useDraggable, useCollapsible } from "../../composables/useDraggable";
-import { usePanelDock, usePanelMode } from "../../composables/usePanelDock";
-import PanelFlyoutWrapper from "../PanelFlyoutWrapper.vue";
+import PanelShell from "../PanelShell.vue";
 
 const props = defineProps<{
   editor?: Editor;
-  open?: boolean;
 }>();
 
 const treeData = shallowRef<IUI[]>([]);
@@ -36,10 +33,10 @@ const flatRows = computed(() => {
 
 const filter = computed(() => searchText.value.trim().toLowerCase());
 
+/** 这里只按名称过滤；按文本/类型查找并定位居中由「画布搜索」负责。 */
 function matchesFilter(node: IUI, needle: string): boolean {
   if (!needle) return true;
-  const own = `${node.name ?? ""} ${node.tag ?? ""}`.toLowerCase();
-  if (own.includes(needle)) return true;
+  if ((node.name ?? "").toLowerCase().includes(needle)) return true;
   return (node.children ?? []).some((child) => matchesFilter(child, needle));
 }
 
@@ -270,63 +267,27 @@ onUnmounted(() => {
   cleanups.forEach((fn) => fn());
 });
 
-// Draggable & Collapsible Logic
-const { position, isDragging, startDrag } = useDraggable({
-  initialX: window.innerWidth - 260,
-  initialY: 70,
-  snapToViewport: true,
-  snapThreshold: 16,
-  panelWidth: 240,
-  panelHeight: 560,
-  margin: 8,
-});
-const panelDock = usePanelDock();
-const { isCollapsed, toggleCollapse } = useCollapsible(panelDock.isCollapsed("layer-panel"));
-watch(isCollapsed, (collapsed) => panelDock.setCollapsed("layer-panel", collapsed), { immediate: true });
-const { togglePanel } = panelDock;
-const mode = usePanelMode("layer-panel");
+// 默认停靠位置（用户拖拽后的位置由统一的位置存储接管）
+const initialPosition = { x: Math.max(window.innerWidth - 260, 24), y: 70 };
 </script>
 
 <template>
-  <div v-show="mode === 'float' && (props.open ?? true)"
-    class="layer-panel card bg-base-100 shadow-xl border border-base-200 backdrop-blur-sm fixed overflow-hidden transition-[height,width] z-30 flex flex-col"
-    :style="{
-      left: position.x + 'px',
-      top: position.y + 'px',
-      width: '15rem',
-      height: isCollapsed ? 'auto' : '60vh',
-      backgroundColor: 'rgb(var(--color-base-100) / 0.9)',
-    }">
-    <!-- Header / Drag Handle -->
-    <div class="flex justify-between items-center p-2 bg-base-200/50 cursor-move select-none border-b border-base-200"
-      @mousedown="startDrag">
-      <div class="flex items-center gap-2">
-        <Icon name="layer" class="w-4 h-4 opacity-70" />
-        <span class="text-xs font-bold">元素</span>
-        <span class="text-[10px] font-normal opacity-50 ml-1">({{ displayCount }})</span>
-      </div>
-
-      <div class="flex items-center gap-0.5">
-        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('layer-panel')"
-          @mousedown.stop>
-          <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
-        </button>
-
-        <button class="btn btn-ghost btn-xs btn-square" @click.stop="toggleCollapse(isDragging)" @mousedown.stop>
-          <Icon :name="isCollapsed ? 'arrow-down' : 'arrow-up'" class="w-4 h-4" />
-        </button>
-      </div>
-    </div>
+  <PanelShell panel-id="layer-panel" title="元素" icon="layer" :width="256" :float-width="240"
+    :max-height="'60vh'" :panel-width="240" :panel-height="560" :initial-position="initialPosition"
+    collapsible :collapsed-width="240">
+    <template #actions>
+      <span class="text-[10px] opacity-50">({{ displayCount }})</span>
+    </template>
 
     <!-- 搜索过滤 -->
-    <div v-show="!isCollapsed" class="px-2 pt-2" @mousedown.stop>
-      <input v-model="searchText" type="text" placeholder="搜索元素…" spellcheck="false"
+    <div class="px-3 pb-1 pt-2">
+      <input v-model="searchText" type="text" placeholder="按名称过滤…" spellcheck="false"
+        title="按名称过滤元素；想按文本搜索并定位，请用画布搜索面板"
         class="input input-xs input-bordered w-full h-6 min-h-0 text-xs" />
     </div>
 
     <!-- 多选批量操作 -->
-    <div v-show="!isCollapsed && panelSelection.length > 1" class="flex flex-wrap items-center gap-1 px-2 py-1.5 text-[10px]"
-      @mousedown.stop>
+    <div v-if="panelSelection.length > 1" class="flex flex-wrap items-center gap-1 px-3 pb-1.5 text-[10px]">
       <span class="badge badge-xs badge-primary">已选 {{ panelSelection.length }} 项</span>
       <button class="btn btn-xs btn-ghost" title="批量删除" @click="runBatchCommand(ACTION_NAME.DELETE)">删除</button>
       <button class="btn btn-xs btn-ghost" title="批量锁定" @click="runBatchCommand(ACTION_NAME.LOCK_SELECTED)">锁定</button>
@@ -340,8 +301,8 @@ const mode = usePanelMode("layer-panel");
     </div>
 
     <!-- Content -->
-    <div class="flex-1 overflow-y-auto py-2" v-show="!isCollapsed">
-      <div v-if="visibleRoots.length === 0" class="text-center text-xs opacity-40 mt-10">
+    <div class="py-2">
+      <div v-if="visibleRoots.length === 0" class="mt-10 text-center text-xs opacity-40">
         {{ filter ? "没有匹配的元素" : "画布暂无元素" }}
       </div>
 
@@ -350,33 +311,5 @@ const mode = usePanelMode("layer-panel");
         @toggleVisible="handleToggleVisible" @moveUp="handleMoveUp" @moveDown="handleMoveDown" @moveTop="handleMoveTop"
         @moveBottom="handleMoveBottom" />
     </div>
-  </div>
-
-  <PanelFlyoutWrapper v-if="mode === 'flyout'" panel-id="layer-panel" title="元素" icon="layer" :width="256">
-    <div class="py-2" style="max-height: calc(100vh - 10rem)">
-      <div class="px-3 pb-1" @mousedown.stop>
-        <input v-model="searchText" type="text" placeholder="搜索元素…" spellcheck="false"
-          class="input input-xs input-bordered w-full h-6 min-h-0 text-xs" />
-      </div>
-      <div v-if="panelSelection.length > 1" class="flex flex-wrap items-center gap-1 px-3 pb-1.5 text-[10px]" @mousedown.stop>
-        <span class="badge badge-xs badge-primary">已选 {{ panelSelection.length }} 项</span>
-        <button class="btn btn-xs btn-ghost" title="批量删除" @click="runBatchCommand(ACTION_NAME.DELETE)">删除</button>
-        <button class="btn btn-xs btn-ghost" title="批量锁定" @click="runBatchCommand(ACTION_NAME.LOCK_SELECTED)">锁定</button>
-        <button class="btn btn-xs btn-ghost" title="批量解锁" @click="runBatchCommand(ACTION_NAME.UNLOCK_SELECTED)">解锁</button>
-        <button class="btn btn-xs btn-ghost" title="批量隐藏" @click="runBatchCommand(ACTION_NAME.TOGGLE_VISIBLE)">隐藏</button>
-        <button class="btn btn-xs btn-ghost" title="批量上移" @click="runBatchCommand(ACTION_NAME.BRING_FORWARD)">上移</button>
-        <button class="btn btn-xs btn-ghost" title="批量下移" @click="runBatchCommand(ACTION_NAME.SEND_BACKWARD)">下移</button>
-        <button class="btn btn-xs btn-ghost" title="批量置顶" @click="runBatchCommand(ACTION_NAME.BRING_TO_FRONT)">置顶</button>
-        <button class="btn btn-xs btn-ghost" title="批量置底" @click="runBatchCommand(ACTION_NAME.SEND_TO_BACK)">置底</button>
-        <button class="btn btn-xs btn-ghost" title="取消多选" @click="clearSelection">取消</button>
-      </div>
-      <div v-if="visibleRoots.length === 0" class="text-center text-xs opacity-40 mt-10">
-        {{ filter ? "没有匹配的元素" : "画布暂无元素" }}
-      </div>
-      <LayerItem v-for="node in visibleRoots" :key="node.innerId" :node="node" :depth="0" :selectedIds="selectedIds"
-        :treeVersion="treeVersion" :filter="filter" @select="handleSelect" @toggleLock="handleToggleLock"
-        @toggleVisible="handleToggleVisible" @moveUp="handleMoveUp" @moveDown="handleMoveDown" @moveTop="handleMoveTop"
-        @moveBottom="handleMoveBottom" />
-    </div>
-  </PanelFlyoutWrapper>
+  </PanelShell>
 </template>

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
+import { onMounted, onUnmounted, ref, shallowRef } from "vue";
 import { LeaferEvent } from "leafer";
 import type Editor from "@leafer-flow/core/editor";
-import { useDraggable, usePanelDock } from "@leafer-flow/ui/composables";
+import { PanelShell } from "@leafer-flow/ui/components";
 
 interface Props {
   editor: Editor;
@@ -10,16 +10,11 @@ interface Props {
 
 const props = defineProps<Props>();
 
-// UI 状态
-const { position, startDrag } = useDraggable({
-  initialX: window.innerWidth - 220,
-  initialY: window.innerHeight - 200,
-});
-const panelDock = usePanelDock();
-const { isPanelDocked, togglePanel } = panelDock;
+const initialPosition = {
+  x: Math.max(window.innerWidth - 220, 24),
+  y: Math.max(window.innerHeight - 200, 24),
+};
 
-const isCollapsed = ref(panelDock.isCollapsed("minimap-panel"));
-watch(isCollapsed, (collapsed) => panelDock.setCollapsed("minimap-panel", collapsed), { immediate: true });
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 
 // 缩略图尺寸
@@ -566,44 +561,16 @@ function navigateToPoint(mapX: number, mapY: number) {
   updateViewport();
   renderMinimap();
 }
-
-function toggleCollapse() {
-  isCollapsed.value = !isCollapsed.value;
-  panelDock.setCollapsed("minimap-panel", isCollapsed.value);
-}
 </script>
 
 <template>
-  <div v-if="!isPanelDocked('minimap-panel')"
-    class="card shadow-lg border border-base-200 bg-base-100/95 backdrop-blur-sm fixed overflow-hidden z-10" :style="{
-      left: `${position.x}px`,
-      top: `${position.y}px`,
-      width: isCollapsed ? '2rem' : `${MINIMAP_WIDTH + 16}px`,
-      height: isCollapsed ? '2rem' : `${MINIMAP_HEIGHT + 32}px`,
-    }">
-    <!-- 标题栏 -->
-    <div
-      class="flex items-center justify-between px-2 py-1 bg-base-200/50 cursor-move select-none border-b border-base-200"
-      @mousedown="startDrag">
-      <span v-if="!isCollapsed" class="flex items-center gap-1 text-[10px] font-medium">
-        <Icon name="map" class="h-3.5 w-3.5" />
-        缩略图
-      </span>
-      <div class="flex items-center gap-0.5">
-        <button class="btn btn-ghost btn-xs btn-square h-4 w-4 min-h-0" title="收纳到右侧槽"
-          @click.stop="togglePanel('minimap-panel')">
-          <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
-        </button>
-        <button class="btn btn-ghost btn-xs btn-square h-4 w-4 min-h-0" @click.stop="toggleCollapse">
-          <span class="text-[10px]">{{ isCollapsed ? "□" : "−" }}</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- 缩略图内容 -->
-    <div v-if="!isCollapsed" class="p-1">
+  <PanelShell panel-id="minimap-panel" title="缩略图" icon="map" :width="196" :float-width="196"
+    :max-height="'172px'" :panel-width="196" :panel-height="152"
+    :initial-position="initialPosition"
+    collapsible :collapsed-width="48">
+    <div class="p-1">
       <canvas ref="canvasRef" :width="MINIMAP_WIDTH" :height="MINIMAP_HEIGHT"
         class="cursor-pointer border border-base-300 rounded" @mousedown="handleMouseDown" />
     </div>
-  </div>
+  </PanelShell>
 </template>

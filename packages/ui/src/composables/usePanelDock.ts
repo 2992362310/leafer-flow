@@ -7,9 +7,23 @@ export interface PanelMeta {
   icon: string;
 }
 
+export interface PanelPosition {
+  x: number;
+  y: number;
+}
+
 const STORAGE_KEY = "leafer-flow-docked-panels";
 const HIDDEN_FLOAT_KEY = "leafer-flow-hidden-float-panels";
 const COLLAPSED_KEY = "leafer-flow-collapsed-panels";
+const POSITION_KEY = "leafer-flow-panel-positions";
+
+/** Legacy per-panel position keys, migrated into the unified position store. */
+const LEGACY_POSITION_KEYS: Record<string, string> = {
+  "action-bar": "leafer-flow-action-bar-position",
+  "status-bar": "leafer-flow-status-bar-position",
+  "event-log": "leafer-flow-event-log-position",
+  "shape-library": "leafer-flow-shape-library-position",
+};
 
 const basePanelMeta: Record<PanelId, PanelMeta> = {
   "shape-library": { id: "shape-library", label: "图形库", icon: "shapes" },
@@ -20,11 +34,16 @@ const basePanelMeta: Record<PanelId, PanelMeta> = {
   "status-bar": { id: "status-bar", label: "状态信息", icon: "info" },
 };
 
+/**
+ * 面板状态机：float（浮动）/ flyout（右侧槽弹出）/ hidden（不渲染）。
+ * 所有面板的显隐、收纳、折叠与位置都由这里统一持有。
+ */
 export function createPanelDock() {
   const panelMetaMap = shallowRef(new Map(Object.entries(basePanelMeta)));
   const dockedIds = ref<PanelId[]>([]);
   const hiddenFloatIds = ref<PanelId[]>([]);
   const collapsedIds = ref<PanelId[]>([]);
+  const positions = ref<Record<PanelId, PanelPosition>>({});
   const activeFlyoutId = ref<PanelId | null>(null);
   let initialized = false;
 
@@ -32,70 +51,90 @@ export function createPanelDock() {
     return typeof value === "string" && value.trim().length > 0;
   }
 
+  function readJson<T>(key: string, fallback: T): T {
+    if (typeof window === "undefined") return fallback;
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw) as T;
+      return parsed ?? fallback;
+    } catch (error) {
+      console.warn(`读取面板状态失败: ${key}`, error);
+      return fallback;
+    }
+  }
+
+  function writeJson(key: string, value: unknown) {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch (error) {
+      console.warn(`保存面板状态失败: ${key}`, error);
+    }
+  }
+
   function ensureInitialized() {
     if (initialized) return;
     initialized = true;
     if (typeof window === "undefined") return;
 
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) {
-        dockedIds.value = [];
-        persist();
-      } else {
-        const parsed = JSON.parse(raw) as string[];
-        if (Array.isArray(parsed)) {
-          const filtered = parsed.filter((id) => isPanelId(id));
-          dockedIds.value = normalizeDockedIds(filtered);
-          if (dockedIds.value.length !== parsed.length
-            || dockedIds.value.some((id, index) => id !== parsed[index])) persist();
-        }
-      }
-
-      const hiddenRaw = window.localStorage.getItem(HIDDEN_FLOAT_KEY);
-      if (hiddenRaw) {
-        const hidden = JSON.parse(hiddenRaw) as string[];
-        if (Array.isArray(hidden)) hiddenFloatIds.value = hidden.filter(isPanelId);
-      } else {
-        hiddenFloatIds.value = ["shape-library"];
-        persistHiddenFloats();
-      }
-
-      const collapsedRaw = window.localStorage.getItem(COLLAPSED_KEY);
-      if (collapsedRaw) {
-        const collapsed = JSON.parse(collapsedRaw) as string[];
-        if (Array.isArray(collapsed)) collapsedIds.value = collapsed.filter(isPanelId);
-      }
-    } catch (error) {
-      console.warn("读取停靠面板状态失败", error);
+    const parsed = readJson<unknown>(STORAGE_KEY, []);
+    if (Array.isArray(parsed)) {
+      const filtered = parsed.filter((id): id is PanelId => typeof id === "string" && isPanelId(id));
+      dockedIds.value = normalizeDockedIds(filtered);
+      if (dockedIds.value.length !== parsed.length
+        || dockedIds.value.some((id, index) => id !== parsed[index])) persist();
+    } else {
+      dockedIds.value = [];
+      persist();
     }
+
+    const hidden = readJson<unknown>(HIDDEN_FLOAT_KEY, ["shape-library"]);
+    hiddenFloatIds.value = Array.isArray(hidden) ? hidden.filter(isPanelId) : ["shape-library"];
+    if (!Array.isArray(hidden)) persistHiddenFloats();
+
+    const collapsed = readJson<unknown>(COLLAPSED_KEY, []);
+    collapsedIds.value = Array.isArray(collapsed) ? collapsed.filter(isPanelId) : [];
+
+    positions.value = readPositions();
+  }
+
+  function readPositions(): Record<PanelId, PanelPosition> {
+    const stored = readJson<Record<string, PanelPosition>>(POSITION_KEY, {});
+    const next: Record<PanelId, PanelPosition> = {};
+
+    for (const [id, position] of Object.entries(stored ?? {})) {
+      if (!isPanelId(id)) continue;
+      if (!position || typeof position.x !== "number" || typeof position.y !== "number") continue;
+      next[id] = { x: position.x, y: position.y };
+    }
+
+    // One-time migration from the legacy per-panel position keys.
+    for (const [id, legacyKey] of Object.entries(LEGACY_POSITION_KEYS)) {
+      if (next[id]) continue;
+      const legacy = readJson<PanelPosition | null>(legacyKey, null);
+      if (legacy && typeof legacy.x === "number" && typeof legacy.y === "number") {
+        next[id] = { x: legacy.x, y: legacy.y };
+      }
+    }
+
+    return next;
   }
 
   function persist() {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(dockedIds.value));
-    } catch (error) {
-      console.warn("保存停靠面板状态失败", error);
-    }
+    writeJson(STORAGE_KEY, dockedIds.value);
   }
 
   function persistHiddenFloats() {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(HIDDEN_FLOAT_KEY, JSON.stringify(hiddenFloatIds.value));
-    } catch (error) {
-      console.warn("保存浮动面板显隐状态失败", error);
-    }
+    writeJson(HIDDEN_FLOAT_KEY, hiddenFloatIds.value);
   }
 
   function persistCollapsed() {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsedIds.value));
-    } catch (error) {
-      console.warn("保存面板折叠状态失败", error);
-    }
+    writeJson(COLLAPSED_KEY, collapsedIds.value);
+  }
+
+  function persistPositions() {
+    writeJson(POSITION_KEY, positions.value);
   }
 
   ensureInitialized();
@@ -133,22 +172,31 @@ export function createPanelDock() {
     }
   }
 
+  function getPanelMeta(id: PanelId) {
+    return panelMetaMap.value.get(id) ?? null;
+  }
+
   function isPanelDocked(id: PanelId) {
     return dockedIds.value.includes(id);
   }
 
+  /** 收纳到右侧槽：面板进入停靠列表并立即以 flyout 弹出，用户能看到它被收去哪里。 */
   function dockPanel(id: PanelId) {
-    if (!panelMetaMap.value.has(id) || isPanelDocked(id)) return;
-    dockedIds.value = normalizeDockedIds([...dockedIds.value, id]);
-    // Keep the panel visible as a flyout after docking; otherwise it becomes "hidden".
+    if (!panelMetaMap.value.has(id)) return;
+    if (!isPanelDocked(id)) {
+      dockedIds.value = normalizeDockedIds([...dockedIds.value, id]);
+      setFloatHidden(id, false);
+      persist();
+    }
     activeFlyoutId.value = id;
-    persist();
   }
 
+  /** 移出右侧槽：恢复为浮动形态并保持可见。 */
   function undockPanel(id: PanelId) {
     if (!isPanelDocked(id)) return;
     dockedIds.value = dockedIds.value.filter((item) => item !== id);
     if (activeFlyoutId.value === id) activeFlyoutId.value = null;
+    setFloatHidden(id, false);
     persist();
   }
 
@@ -179,11 +227,6 @@ export function createPanelDock() {
     persistHiddenFloats();
   }
 
-  function toggleFlyout(id: PanelId) {
-    if (!panelMetaMap.value.has(id) || !isPanelDocked(id)) return;
-    activeFlyoutId.value = activeFlyoutId.value === id ? null : id;
-  }
-
   function closeFlyout() {
     activeFlyoutId.value = null;
   }
@@ -192,6 +235,7 @@ export function createPanelDock() {
     return activeFlyoutId.value === id;
   }
 
+  /** 打开面板：停靠面板以 flyout 打开，浮动面板恢复浮动形态。 */
   function openPanel(id: PanelId) {
     if (isPanelDocked(id)) {
       activeFlyoutId.value = id;
@@ -200,20 +244,22 @@ export function createPanelDock() {
     setFloatHidden(id, false);
   }
 
+  /** 关闭面板：停靠面板收起 flyout，浮动面板隐藏。 */
   function closePanel(id: PanelId) {
     if (isPanelDocked(id)) {
-      closeFlyout();
+      if (activeFlyoutId.value === id) activeFlyoutId.value = null;
       return;
     }
     setFloatHidden(id, true);
   }
 
+  /** 切换面板：当前可见则关闭，已隐藏则按停靠状态重新打开。 */
   function togglePanel(id: PanelId) {
-    if (isPanelDocked(id)) {
-      toggleFlyout(id);
+    if (getPanelMode(id) === "hidden") {
+      openPanel(id);
       return;
     }
-    setFloatHidden(id, !isFloatHidden(id));
+    closePanel(id);
   }
 
   function isCollapsed(id: PanelId) {
@@ -223,12 +269,24 @@ export function createPanelDock() {
   function setCollapsed(id: PanelId, collapsed: boolean) {
     const next = collapsedIds.value.filter((item) => item !== id);
     if (collapsed) next.push(id);
+    if (next.length === collapsedIds.value.length && next.every((item, index) => item === collapsedIds.value[index])) {
+      return;
+    }
     collapsedIds.value = next;
     persistCollapsed();
   }
 
   function toggleCollapsed(id: PanelId) {
     setCollapsed(id, !isCollapsed(id));
+  }
+
+  function getPanelPosition(id: PanelId): PanelPosition | null {
+    return positions.value[id] ?? null;
+  }
+
+  function setPanelPosition(id: PanelId, position: PanelPosition) {
+    positions.value = { ...positions.value, [id]: { x: position.x, y: position.y } };
+    persistPositions();
   }
 
   function getPanelMode(id: PanelId): PanelMode {
@@ -239,6 +297,7 @@ export function createPanelDock() {
   return {
     dockedPanels,
     syncPanels,
+    getPanelMeta,
     activeFlyoutId,
     isPanelDocked,
     isFloatHidden,
@@ -253,6 +312,8 @@ export function createPanelDock() {
     isCollapsed,
     setCollapsed,
     toggleCollapsed,
+    getPanelPosition,
+    setPanelPosition,
     getPanelMode,
   };
 }

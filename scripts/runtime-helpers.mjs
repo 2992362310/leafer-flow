@@ -37,6 +37,7 @@ Object.defineProperty(SHARED_DEPS, './core/ui-transitions', {
  */
 const CACHE_DIR = new URL('../node_modules/.cache/leafer-test-runtime/', import.meta.url);
 const compiledCache = new Map();
+const outputCache = new Map();
 let lazyRequire = null;
 
 function loadCompiler() {
@@ -73,6 +74,7 @@ function compileModule(filename) {
       if (!script.cachedDataRejected) {
         compiled = script;
         compiledCache.set(filename, compiled);
+        outputCache.set(filename, cached.outputText);
         return compiled;
       }
     }
@@ -87,8 +89,64 @@ function compileModule(filename) {
       cachedData: compiled.cachedData ? compiled.cachedData.toString('base64') : null,
     });
     compiledCache.set(filename, compiled);
+    outputCache.set(filename, outputText);
   }
   return compiled;
+}
+
+/** 取某个源文件编译后的 CommonJS 文本（供依赖分析使用）。 */
+function transpiledSource(filename) {
+  compileModule(filename);
+  return outputCache.get(filename) ?? '';
+}
+
+/**
+ * 从编译后的 CommonJS 里找出「被 new 出来的依赖类」：
+ * 返回 相对模块路径 → 导出名集合。
+ *
+ * 这样 core 里新增/改名注册表时，测试桩不用再手工同步——
+ * 桩件直接按 editor.ts 自己的 import 生成。
+ */
+function detectInstantiatedClasses(source) {
+  const namespaces = new Map();
+  const requirePattern = /(?:const|var|let)\s+(\w+)\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g;
+  for (const match of source.matchAll(requirePattern)) {
+    namespaces.set(match[1], match[2]);
+  }
+
+  const result = new Map();
+  const newPattern = /new\s+(\w+)\.(\w+)\s*\(/g;
+  for (const match of source.matchAll(newPattern)) {
+    const path = namespaces.get(match[1]);
+    if (!path || !path.startsWith('.')) continue;
+    if (!result.has(path)) result.set(path, new Set());
+    result.get(path).add(match[2]);
+  }
+  return result;
+}
+
+/**
+ * 通用桩类：任意方法都是 no-op，任意属性访问都返回一个函数。
+ * 用于「只需要能 new 出来、方法随便调」的注册表类依赖。
+ */
+function createAutoStubClass() {
+  class AutoStub {
+    toString() { return '[AutoStub]'; }
+  }
+  const instanceHandler = {
+    get(target, prop) {
+      if (prop in target) return target[prop];
+      if (typeof prop === 'symbol') return undefined;
+      return () => undefined;
+    },
+  };
+  return new Proxy(AutoStub, {
+    construct(_target, _args) {
+      const instance = Object.create(AutoStub.prototype);
+      instance.constructor = AutoStub;
+      return new Proxy(instance, instanceHandler);
+    },
+  });
 }
 
 function loadModule(filename, dependencies = {}, globals = {}) {
@@ -127,12 +185,12 @@ function createHistory(initial) {
   };
 }
 
-function createOverlayRegistry() {
+function createPanelRegistry() {
   const toggle = loadModule('packages/core/src/api/panel-toggle.ts');
-  const { OverlayPanelRegistry } = loadModule('packages/core/src/core/overlay-panel-registry.ts', {
+  const { PanelRegistry } = loadModule('packages/core/src/core/panel-registry.ts', {
     '../api/panel-toggle': toggle,
   });
-  return new OverlayPanelRegistry();
+  return new PanelRegistry();
 }
 
 function createDocumentRuntime(limits = {}) {
@@ -309,7 +367,7 @@ function createPluginManager() {
       },
     },
     menus: registry, actionButtons: registry, viewControls: registry,
-    propertyPanels: registry, overlayPanels: registry, nodeTypes: registry,
+    propertyPanels: registry, panels: registry, nodeTypes: registry,
   };
   return { manager: new PluginManager(editor), commands, removed };
 }
@@ -360,7 +418,6 @@ function createEditor(options = {}) {
     editor: Object.assign(createEmitter(), { config: {} }),
     destroy() { disposed.push('app'); },
   });
-  class Registry { }
   const dependencies = {
     leafer: { App: class { constructor() { return app; } } },
     './constants': { TOOL_NAME: {} },
@@ -387,14 +444,37 @@ function createEditor(options = {}) {
       createDocumentConnector: () => null,
     },
   };
-  for (const [filename, name] of [
-    ['tool-registry', 'ToolRegistry'], ['command-registry', 'CommandRegistry'],
-    ['menu-registry', 'MenuRegistry'], ['action-button-registry', 'ActionButtonRegistry'],
-    ['view-control-registry', 'ViewControlRegistry'], ['property-panel-registry', 'PropertyPanelRegistry'],
-    ['overlay-panel-registry', 'OverlayPanelRegistry'],
-  ]) dependencies[`./core/${filename}`] = { [name]: Registry };
+
+  // 注册表一类的依赖（editor.ts 里直接 new 出来的）不再手工列桩：
+  // 从 editor.ts 自己的 import 里解析出模块与导出名，缺失的用通用桩补齐。
+  // 这样 core 里给注册表改名或新增注册表时，测试不会因为"缺桩"整片报错。
+  const instantiated = detectInstantiatedClasses(transpiledSource('packages/core/src/editor.ts'));
+  for (const [path, names] of instantiated) {
+    const stub = dependencies[path] ?? {};
+    for (const name of names) {
+      if (!stub[name]) stub[name] = createAutoStubClass();
+    }
+    dependencies[path] = stub;
+  }
+
   const { default: Editor } = loadModule('packages/core/src/editor.ts', dependencies, { window: {} });
   return { editor: new Editor({}), app, disposed, geometryHandlers };
 }
 
-export { loadModule, uiVue, builtinRequire, coreRequire, createHistory, createOverlayRegistry, createDocumentRuntime, createNodeProjection, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient, createPluginManager, createEmitter, createAutoSave, createEditor };
+/**
+ * 给等待外部事件驱动的 promise 加一道硬超时。
+ *
+ * node:test 自带的 timeout 选项挡不住这类挂死：它的定时器是 unref 的，
+ * 事件循环照样会被抽干，然后整个文件里剩余的用例全被判定成 cancelled。
+ * 这里用一个普通 setTimeout（非 unref）占住事件循环，超时后主动 reject，
+ * 失败被限制在单个用例内，不会连坐后面的用例。
+ */
+function withTimeout(promise, ms, label) {
+  let timer;
+  const guard = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} 超时（${ms}ms）`)), ms);
+  });
+  return Promise.race([promise, guard]).finally(() => clearTimeout(timer));
+}
+
+export { loadModule, uiVue, builtinRequire, coreRequire, createHistory, createDocumentRuntime, createNodeProjection, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient, createPluginManager, createEmitter, createAutoSave, createEditor, withTimeout, transpiledSource, detectInstantiatedClasses, createPanelRegistry };

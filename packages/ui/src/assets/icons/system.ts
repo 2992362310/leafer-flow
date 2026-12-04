@@ -81,6 +81,22 @@ export const systemIcons = {
     viewBox: "0 0 24 24",
     title: "SVG 文件",
   },
+  // 导出三种格式各用一个可区分的图形：位图像素格、矢量路径、文档页。
+  "export-png": {
+    path: "M4 4h16v16H4zM4 12h16M12 4v16",
+    viewBox: "0 0 24 24",
+    title: "导出 PNG",
+  },
+  "export-svg": {
+    path: "M4 18c0-6 4-12 8-12s8 6 8 12M4 18h.01M20 18h.01",
+    viewBox: "0 0 24 24",
+    title: "导出 SVG",
+  },
+  "export-pdf": {
+    path: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9.5 13h5M9.5 16.5h5",
+    viewBox: "0 0 24 24",
+    title: "导出 PDF",
+  },
   "arrow-down": {
     path: "M19 9l-7 7-7-7",
     viewBox: "0 0 24 24",

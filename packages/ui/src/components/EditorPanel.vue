@@ -1,33 +1,17 @@
 <script setup lang="ts">
-import { computed, toRef, watch } from "vue";
+import { computed, toRef } from "vue";
 import type { Editor } from "@leafer-flow/core";
-import { useCollapsible, useDraggable } from "../composables/useDraggable";
+import { ACTION_NAME } from "@leafer-flow/core/constants";
 import { useEditorPanelState } from "../composables/useEditorPanelState";
+import { usePanelController } from "../composables/usePanelController";
 import type { PropertyPanelContext } from "@leafer-flow/core/api/property-panel";
 import PropertyPanelHost from "./EditorPanel/PropertyPanelHost.vue";
-import { usePanelDock, usePanelMode } from "../composables/usePanelDock";
-import PanelFlyoutWrapper from "./PanelFlyoutWrapper.vue";
-import FloatingPanelShell from "./FloatingPanelShell.vue";
+import PanelShell from "./PanelShell.vue";
 
 const props = defineProps<{ editor: Editor | undefined }>();
 
 const panelState = useEditorPanelState({ editor: toRef(props, "editor") });
-
-const { position, isDragging, startDrag } = useDraggable({
-  initialX: 340,
-  initialY: 110,
-  snapToViewport: true,
-  snapThreshold: 16,
-  panelWidth: 256,
-  panelHeight: 520,
-  margin: 8,
-});
-const panelDock = usePanelDock();
-const { isCollapsed, toggleCollapse } = useCollapsible(panelDock.isCollapsed("property-panel"));
-watch(isCollapsed, (collapsed) => panelDock.setCollapsed("property-panel", collapsed), { immediate: true });
-const { togglePanel } = panelDock;
-const mode = usePanelMode("property-panel");
-const isDocked = computed(() => mode.value !== "float");
+const panel = usePanelController("property-panel");
 
 const propertyPanelContext = computed<PropertyPanelContext | null>(() => {
   if (!props.editor) return null;
@@ -51,57 +35,47 @@ const visiblePanels = computed(() => {
   if (!props.editor || !context) return [];
   return props.editor.propertyPanels.listMatched(context);
 });
+
+/** 浮动形态只在选中元素时出现；收纳到右侧槽后即使没有选中也保留占位提示。 */
+const visible = computed(() => panel.mode.value === "flyout" || panelState.hasSelection.value);
+
+/** 翻转只对图形有效，连线由连线中心与属性面板的连线分区处理。 */
+const canFlip = computed(() => panelState.hasSelection.value && !panelState.hasSelectedConnector.value);
+
+async function runFlip(command: string) {
+  if (!props.editor) return;
+  await props.editor.commands.execute(command);
+}
 </script>
 
 <template>
-  <Transition name="slide-fade">
-    <FloatingPanelShell v-if="panelState.hasSelection.value && propertyPanelContext && mode === 'float'" title="属性"
-      icon="sliders" :position="position" :width="256" max-height="min(70vh, 38rem)" :z-index="10"
-      @drag-start="startDrag">
-      <template #actions>
-        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('property-panel')">
-          <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
-        </button>
-        <button class="btn btn-ghost btn-xs btn-square" @click.stop="toggleCollapse(isDragging)" @mousedown.stop
-          :title="isCollapsed ? '展开属性' : '折叠属性'">
-          <span class="text-sm">{{ isCollapsed ? "∨" : "∧" }}</span>
-        </button>
-      </template>
+  <PanelShell v-if="visible" panel-id="property-panel" title="属性" icon="sliders" :width="256" :float-width="256"
+    :max-height="'min(70vh, 38rem)'" :panel-width="256" :panel-height="520"
+    :initial-position="{ x: 340, y: 110 }" collapsible :collapsed-width="160">
+    <div class="p-3 pt-2">
+      <div v-if="panelState.isMultiSelection.value" class="alert alert-info py-2 px-3 text-xs">
+        已选择 {{ panelState.selectedElements.value.length }} 个元素，可批量修改样式
+      </div>
 
-      <div class="min-h-0 flex-1 overflow-y-auto p-3 pt-2" v-show="!isCollapsed">
-        <div v-if="panelState.isMultiSelection.value" class="alert alert-info py-2 px-3 text-xs">
-          已选择 {{ panelState.selectedElements.value.length }} 个元素，可批量修改样式
+      <div v-if="!panelState.hasSelection.value" class="py-6 text-center text-xs opacity-50">请先选中元素</div>
+
+      <template v-else>
+        <div v-if="canFlip" class="mb-2 flex gap-1.5">
+          <button class="btn btn-xs btn-ghost bg-base-200/45 hover:bg-base-200 flex-1"
+            title="水平翻转选中元素" @click="runFlip(ACTION_NAME.FLIP_HORIZONTAL)">
+            <Icon name="flip-horizontal" class="h-3.5 w-3.5" />
+            水平翻转
+          </button>
+          <button class="btn btn-xs btn-ghost bg-base-200/45 hover:bg-base-200 flex-1"
+            title="垂直翻转选中元素" @click="runFlip(ACTION_NAME.FLIP_VERTICAL)">
+            <Icon name="flip-vertical" class="h-3.5 w-3.5" />
+            垂直翻转
+          </button>
         </div>
 
         <PropertyPanelHost v-if="props.editor && propertyPanelContext" :editor="props.editor"
           :context="propertyPanelContext" :panel-state="panelState" :panels="visiblePanels" />
-      </div>
-    </FloatingPanelShell>
-  </Transition>
-
-  <PanelFlyoutWrapper v-if="mode === 'flyout'" panel-id="property-panel" title="属性" icon="sliders" :width="256">
-    <div class="p-3 pt-2">
-      <div v-if="!panelState.hasSelection.value" class="text-xs opacity-50 text-center py-6">请先选中元素</div>
-      <template v-else-if="props.editor && propertyPanelContext">
-        <div v-if="panelState.isMultiSelection.value" class="alert alert-info py-2 px-3 text-xs mb-3">
-          已选择 {{ panelState.selectedElements.value.length }} 个元素，可批量修改样式
-        </div>
-        <PropertyPanelHost :editor="props.editor" :context="propertyPanelContext" :panel-state="panelState"
-          :panels="visiblePanels" />
       </template>
     </div>
-  </PanelFlyoutWrapper>
+  </PanelShell>
 </template>
-
-<style scoped>
-.slide-fade-enter-active,
-.slide-fade-leave-active {
-  transition: all 0.2s ease;
-}
-
-.slide-fade-enter-from,
-.slide-fade-leave-to {
-  transform: translateX(-16px);
-  opacity: 0;
-}
-</style>

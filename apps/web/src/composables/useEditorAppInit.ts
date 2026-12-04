@@ -5,7 +5,7 @@ import { initEditor, type Editor } from "../editor";
 type LogLevel = "info" | "success" | "warning" | "error";
 
 interface EditorLogRef {
-  addLog(options: { message: string; level?: LogLevel; command?: string }): void;
+  addLog(options: { message: string; level?: LogLevel; command?: string; panelId?: string }): void;
 }
 
 interface UseEditorAppInitOptions {

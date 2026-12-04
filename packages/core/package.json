@@ -47,6 +47,7 @@
     "./core/flow-graph": "./src/core/flow-graph.ts",
     "./core/flow-node-shape": "./src/core/flow-node-shape.ts",
     "./core/history": "./src/core/history.ts",
+    "./core/shortcut-catalog": "./src/core/shortcut-catalog.ts",
     "./core/shortcut-config": "./src/core/shortcut-config.ts",
     "./core/style-presets": "./src/core/style-presets.ts",
     "./core/tool-shortcuts": "./src/core/tool-shortcuts.ts",

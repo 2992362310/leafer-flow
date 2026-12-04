@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { Editor } from "@leafer-flow/core";
-import { useDraggable, usePanelDock, usePanelMode } from "@leafer-flow/ui/composables";
-import { PanelFlyoutWrapper } from "@leafer-flow/ui/components";
+import { usePanelController } from "@leafer-flow/ui/composables";
+import { PanelShell } from "@leafer-flow/ui/components";
 import {
   disablePlugin,
   enablePlugin,
@@ -16,11 +16,9 @@ import PluginConfigDialog from "./PluginConfigDialog.vue";
 
 const props = defineProps<{
   editor?: Editor;
-  open: boolean;
 }>();
 
 const emits = defineEmits<{
-  close: [];
   changed: [item: PluginMarketViewItem];
 }>();
 
@@ -33,18 +31,9 @@ const items = ref<PluginMarketViewItem[]>([]);
 const pendingPluginId = ref<string | null>(null);
 const configuringPluginId = ref<string | null>(null);
 const configuringPluginConfig = ref<any>(null);
-const { togglePanel } = usePanelDock();
-const mode = usePanelMode("plugin-market");
-
-const { position, startDrag } = useDraggable({
-  initialX: Math.max(window.innerWidth - 420, 24),
-  initialY: 72,
-  snapToViewport: true,
-  snapThreshold: 16,
-  panelWidth: 400,
-  panelHeight: 640,
-  margin: 8,
-});
+const panel = usePanelController("plugin-market");
+const mode = panel.mode;
+const initialPosition = { x: Math.max(window.innerWidth - 420, 24), y: 72 };
 
 const filteredItems = computed(() => {
   const keyword = query.value.trim().toLowerCase();
@@ -92,7 +81,7 @@ const marketStats = computed(() => ({
 }));
 
 watch(
-  () => [props.editor, props.open] as const,
+  () => [props.editor, mode.value] as const,
   () => refreshItems(),
   { immediate: true },
 );
@@ -218,32 +207,11 @@ function handleConfigClose() {
 </script>
 
 <template>
-  <!-- 浮动面板：与 AI 助手一致，无全屏遮罩/侧栏抽屉 -->
-  <div v-if="open && mode === 'float'"
-    class="card shadow-xl border border-base-200 backdrop-blur-sm bg-base-100/90 fixed overflow-hidden z-20 w-[25rem] max-h-[calc(100vh-5rem)] flex flex-col"
-    :style="{ left: `${position.x}px`, top: `${position.y}px` }" @click.stop>
-    <div
-      class="flex justify-between items-center p-2 bg-base-200/50 cursor-move select-none border-b border-base-200 shrink-0"
-      @mousedown="startDrag">
-      <div class="flex items-center gap-2 min-w-0">
-        <Icon name="plugin" class="h-4 w-4 shrink-0" />
-        <div class="min-w-0">
-          <div class="text-xs font-bold leading-4">插件市场</div>
-          <div class="text-[10px] text-base-content/55 truncate">启停后即时刷新工具与图形库</div>
-        </div>
-      </div>
-      <div class="flex gap-1 shrink-0">
-        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('plugin-market')"
-          @mousedown.stop>
-          <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
-        </button>
-        <button class="btn btn-ghost btn-xs btn-square" title="关闭" @click.stop="emits('close')" @mousedown.stop>
-          ✕
-        </button>
-      </div>
-    </div>
-
-    <div class="p-3 border-b border-base-200 space-y-2 shrink-0">
+  <!-- 统一面板外壳：浮动与右侧槽弹出共用一份内容 -->
+  <PanelShell panel-id="plugin-market" title="插件市场" subtitle="启停后即时刷新工具与图形库" icon="plugin"
+    :width="400" :float-width="400" :max-height="'calc(100vh - 5rem)'" :panel-width="400" :panel-height="640"
+    :initial-position="initialPosition" body-class="overflow-hidden">
+    <div class="shrink-0 space-y-2 border-b border-base-200 p-3">
       <PluginMarketStats :total="marketStats.total" :active="marketStats.active" :required="marketStats.required"
         :property-panel="marketStats.propertyPanel" :filtered="marketStats.filtered" />
       <input v-model="query" class="input input-sm input-bordered w-full" placeholder="搜索插件、分类、能力或贡献项..." />
@@ -272,45 +240,17 @@ function handleConfigClose() {
       </div>
     </div>
 
-    <div class="flex-1 overflow-y-auto p-3 space-y-2">
+    <div class="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
       <PluginMarketCard v-for="item in filteredItems" :key="item.manifest.id" :item="item"
         :editor-ready="Boolean(editor)" :pending="pendingPluginId === item.manifest.id"
         :expanded="isExpanded(item.manifest.id)" @toggle="handleToggle" @toggle-expanded="toggleExpanded"
         @configure="handleConfigure" />
-      <div v-if="filteredItems.length === 0" class="text-center text-sm text-base-content/50 py-8">
+      <div v-if="filteredItems.length === 0" class="py-8 text-center text-sm text-base-content/50">
         没有找到匹配的插件
       </div>
     </div>
 
     <PluginConfigDialog v-if="configuringPluginId && configuringPluginConfig" :plugin-id="configuringPluginId"
       :config="configuringPluginConfig" :editor="editor" @close="handleConfigClose" />
-  </div>
-
-  <PanelFlyoutWrapper v-if="mode === 'flyout'" panel-id="plugin-market" title="插件市场" icon="plugin" :width="400">
-    <div class="flex flex-col">
-      <div class="p-3 border-b border-base-200 space-y-2">
-        <PluginMarketStats :total="marketStats.total" :active="marketStats.active" :required="marketStats.required"
-          :property-panel="marketStats.propertyPanel" :filtered="marketStats.filtered" />
-        <input v-model="query" class="input input-sm input-bordered w-full" placeholder="搜索插件、分类、能力或贡献项..." />
-        <div class="flex flex-wrap gap-1.5">
-          <button v-for="capability in capabilityOptions" :key="capability" class="btn btn-xs h-6 min-h-0 rounded-full"
-            :class="selectedCapability === capability ? 'btn-primary' : 'btn-ghost'"
-            @click="selectedCapability = capability">
-            {{ capability === "all" ? "全部能力" : capabilityLabel(capability) }}
-          </button>
-        </div>
-      </div>
-      <div class="flex-1 overflow-y-auto p-3 space-y-2" style="max-height: calc(100vh - 16rem)">
-        <PluginMarketCard v-for="item in filteredItems" :key="item.manifest.id" :item="item"
-          :editor-ready="Boolean(editor)" :pending="pendingPluginId === item.manifest.id"
-          :expanded="isExpanded(item.manifest.id)" @toggle="handleToggle" @toggle-expanded="toggleExpanded"
-          @configure="handleConfigure" />
-        <div v-if="filteredItems.length === 0" class="text-center text-sm text-base-content/50 py-8">
-          没有找到匹配的插件
-        </div>
-      </div>
-    </div>
-    <PluginConfigDialog v-if="configuringPluginId && configuringPluginConfig" :plugin-id="configuringPluginId"
-      :config="configuringPluginConfig" :editor="editor" @close="handleConfigClose" />
-  </PanelFlyoutWrapper>
+  </PanelShell>
 </template>

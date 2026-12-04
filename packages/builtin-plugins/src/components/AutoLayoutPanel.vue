@@ -1,37 +1,19 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import type { Editor } from "@leafer-flow/core";
-import { useDraggable, usePanelDock, usePanelMode } from "@leafer-flow/ui/composables";
-import { PanelFlyoutWrapper } from "@leafer-flow/ui/components";
+import { PanelShell } from "@leafer-flow/ui/components";
 
 type LayoutScope = "selection" | "global";
 type LayoutDirection = "auto" | "TB" | "LR" | "BT" | "RL";
 
 const props = defineProps<{
-  open: boolean;
   editor?: Editor;
 }>();
 
-const emit = defineEmits<{
-  close: [];
-}>();
-
-const { togglePanel } = usePanelDock();
-const mode = usePanelMode("auto-layout-panel");
-
 const scope = ref<LayoutScope>("selection");
+const initialPosition = { x: Math.max(window.innerWidth - 320, 24), y: 140 };
 const direction = ref<LayoutDirection>("auto");
 const notice = ref("");
-
-const { position, startDrag } = useDraggable({
-  initialX: Math.max(window.innerWidth - 320, 24),
-  initialY: 140,
-  snapToViewport: true,
-  snapThreshold: 16,
-  panelWidth: 288,
-  panelHeight: 280,
-  margin: 8,
-});
 
 const scopeOptions: { value: LayoutScope; label: string }[] = [
   { value: "selection", label: "选区" },
@@ -67,29 +49,12 @@ async function apply(nextDirection: LayoutDirection) {
 </script>
 
 <template>
-  <div v-if="open && mode === 'float'"
-    class="card shadow-xl border border-base-200 backdrop-blur-sm bg-base-100/90 fixed overflow-hidden z-20 w-72"
-    :style="{ left: `${position.x}px`, top: `${position.y}px` }" @click.stop>
-    <div class="flex justify-between items-center p-2 bg-base-200/50 cursor-move select-none border-b border-base-200"
-      @mousedown="startDrag">
-      <div class="flex items-center gap-2">
-        <Icon name="auto-layout" class="h-4 w-4" />
-        <span class="text-xs font-bold">智能布局</span>
-      </div>
-      <div class="flex gap-1">
-        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽"
-          @click.stop="togglePanel('auto-layout-panel')" @mousedown.stop>
-          <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
-        </button>
-        <button class="btn btn-ghost btn-xs btn-square" title="关闭" @click.stop="emit('close')" @mousedown.stop>
-          ✕
-        </button>
-      </div>
-    </div>
-
-    <div class="p-3 space-y-4">
+  <PanelShell panel-id="auto-layout-panel" title="智能布局" icon="auto-layout" :width="288" :float-width="288"
+    :max-height="'min(60vh, 24rem)'" :panel-width="288" :panel-height="280"
+    :initial-position="initialPosition">
+    <div class="space-y-4 p-3">
       <div>
-        <div class="text-xs font-medium mb-2">范围</div>
+        <div class="mb-2 text-xs font-medium">范围</div>
         <div class="join w-full">
           <button v-for="option in scopeOptions" :key="option.value" class="btn btn-sm join-item flex-1"
             :class="{ 'btn-primary': scope === option.value }" @click="scope = option.value">
@@ -99,7 +64,7 @@ async function apply(nextDirection: LayoutDirection) {
       </div>
 
       <div>
-        <div class="text-xs font-medium mb-2">方向（点选即应用）</div>
+        <div class="mb-2 text-xs font-medium">方向（点选即应用）</div>
         <div class="flex flex-wrap gap-1.5">
           <button v-for="option in directionOptions" :key="option.value" class="btn btn-sm"
             :class="direction === option.value ? 'btn-primary' : 'btn-ghost bg-base-200/45'"
@@ -111,33 +76,5 @@ async function apply(nextDirection: LayoutDirection) {
 
       <div v-if="notice" class="text-[11px] text-base-content/60">{{ notice }}</div>
     </div>
-  </div>
-
-  <PanelFlyoutWrapper v-else-if="mode === 'flyout'" panel-id="auto-layout-panel" title="智能布局" icon="auto-layout"
-    :width="288">
-    <div class="p-3 space-y-4">
-      <div>
-        <div class="text-xs font-medium mb-2">范围</div>
-        <div class="join w-full">
-          <button v-for="option in scopeOptions" :key="option.value" class="btn btn-sm join-item flex-1"
-            :class="{ 'btn-primary': scope === option.value }" @click="scope = option.value">
-            {{ option.label }}
-          </button>
-        </div>
-      </div>
-
-      <div>
-        <div class="text-xs font-medium mb-2">方向（点选即应用）</div>
-        <div class="flex flex-wrap gap-1.5">
-          <button v-for="option in directionOptions" :key="option.value" class="btn btn-sm"
-            :class="direction === option.value ? 'btn-primary' : 'btn-ghost bg-base-200/45'"
-            @click="apply(option.value)">
-            {{ option.label }}
-          </button>
-        </div>
-      </div>
-
-      <div v-if="notice" class="text-[11px] text-base-content/60">{{ notice }}</div>
-    </div>
-  </PanelFlyoutWrapper>
+  </PanelShell>
 </template>

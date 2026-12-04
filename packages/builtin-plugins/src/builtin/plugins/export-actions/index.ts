@@ -2,7 +2,6 @@ import { ACTION_NAME } from "@leafer-flow/core/constants";
 import type { ActionButtonGroupContribution } from "@leafer-flow/core/api/action-button";
 import type { CommandContribution } from "@leafer-flow/core/api/command";
 import type { EditorPluginModule } from "@leafer-flow/core/api/plugin";
-import { dispatchPanelToggle } from "@leafer-flow/core/api/panel-toggle";
 import { doExportPNG, doExportSVG, doExportPDF } from "@leafer-flow/core/action/do-file";
 
 const PLUGIN_ID = "leafer-flow.export-actions";
@@ -29,16 +28,6 @@ const EXPORT_COMMANDS: CommandContribution[] = [
     warning: false,
     run: doExportPDF,
   },
-  {
-    id: "toggleExportPanel",
-    label: "导出",
-    pluginId: PLUGIN_ID,
-    warning: false,
-    run: (editor) => {
-      dispatchPanelToggle(editor, "export-panel");
-      return { success: true, message: "已切换导出面板" };
-    },
-  },
 ];
 
 const EXPORT_BUTTONS: ActionButtonGroupContribution = {
@@ -51,11 +40,22 @@ const EXPORT_BUTTONS: ActionButtonGroupContribution = {
   order: 20,
   items: [
     {
-      id: "toggle-export-panel",
-      label: "导出",
-      command: "toggleExportPanel",
-      icon: "export",
-      panelId: "export-panel",
+      id: "export-png",
+      label: "导出 PNG",
+      command: ACTION_NAME.EXPORT_PNG,
+      icon: "export-png",
+    },
+    {
+      id: "export-svg",
+      label: "导出 SVG",
+      command: ACTION_NAME.EXPORT_SVG,
+      icon: "export-svg",
+    },
+    {
+      id: "export-pdf",
+      label: "导出 PDF",
+      command: ACTION_NAME.EXPORT_PDF,
+      icon: "export-pdf",
     },
   ],
 };

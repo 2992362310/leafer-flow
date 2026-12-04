@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadModule } from './runtime-helpers.mjs';
 
-test('connector orthogonal routing avoids multiple obstacles and handles blocked endpoints', () => {
+test('connector orthogonal routing avoids obstacles and keeps a clearance margin', () => {
   const { routeAroundObstacles, intersectsBounds } = loadModule('packages/core/src/core/connector-routing.ts');
   const obstacles = [
     { x: 70, y: -30, width: 40, height: 60 },
@@ -10,9 +10,18 @@ test('connector orthogonal routing avoids multiple obstacles and handles blocked
   ];
   const points = routeAroundObstacles({ x: 0, y: 0 }, { x: 260, y: 0 }, obstacles);
   assert.ok(points && points.length > 2);
+  const box = obstacles[0];
+  const right = box.x + box.width;
+  const bottom = box.y + box.height;
   for (let index = 1; index < points.length; index++) {
-    assert.ok(points[index - 1].x === points[index].x || points[index - 1].y === points[index].y);
-    assert.ok(obstacles.every(bounds => !intersectsBounds(points[index - 1], points[index], bounds)));
+    const a = points[index - 1];
+    const b = points[index];
+    assert.ok(a.x === b.x || a.y === b.y, ` segment ${index} is axis aligned`);
+    assert.ok(obstacles.every(bounds => !intersectsBounds(a, b, bounds)), ` segment ${index} misses every obstacle`);
+    // 距离每个轴对齐段到障碍物的距离必须 >= 默认留白（20），绕行不贴着障碍边。
+    const dx = Math.max(Math.min(a.x, b.x) - right, box.x - Math.max(a.x, b.x), 0);
+    const dy = Math.max(Math.min(a.y, b.y) - bottom, box.y - Math.max(a.y, b.y), 0);
+    assert.ok(Math.hypot(dx, dy) >= 20 - 1e-6, ` segment ${index} keeps clearance (got ${Math.hypot(dx, dy)})`);
   }
   assert.ok(
     routeAroundObstacles({ x: 80, y: 0 }, { x: 260, y: 0 }, obstacles),
@@ -68,24 +77,6 @@ test('route crossing detection works for diagonal and orthogonal segments', () =
   assert.equal(routing.routeCrossesObstacles([{ x: 0, y: 0 }, { x: 200, y: 0 }], [box]), true);
   assert.equal(routing.routeCrossesObstacles([{ x: 0, y: 60 }, { x: 200, y: 60 }], [box]), false);
   assert.equal(routing.routeCrossesObstacles([], [box]), false);
-});
-
-test('detour routes keep a clearance margin instead of hugging obstacle edges', () => {
-  const routing = loadModule('packages/core/src/core/connector-routing.ts');
-  const box = { x: 70, y: -30, width: 40, height: 60 };
-  const points = routing.routeAroundObstacles({ x: 0, y: 0 }, { x: 260, y: 0 }, [box]);
-  assert.ok(points && points.length > 2);
-  // Distance from each axis-aligned segment to the obstacle box must be >= the
-  // default clearance (20). The route rides the padded grid at exactly 20.
-  const right = box.x + box.width;
-  const bottom = box.y + box.height;
-  for (let index = 1; index < points.length; index++) {
-    const a = points[index - 1];
-    const b = points[index];
-    const dx = Math.max(Math.min(a.x, b.x) - right, box.x - Math.max(a.x, b.x), 0);
-    const dy = Math.max(Math.min(a.y, b.y) - bottom, box.y - Math.max(a.y, b.y), 0);
-    assert.ok(Math.hypot(dx, dy) >= 20 - 1e-6, ` segment ${index} keeps clearance (got ${Math.hypot(dx, dy)})`);
-  }
 });
 
 test('routing prefers a longer lane over crossing an existing connector route', () => {

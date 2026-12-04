@@ -80,9 +80,25 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 
 应用通过 `createBuiltinPlugins({ canUseTemplateAction })` 注入模板使用权限；插件不导入市场服务。不传策略的宿主默认允许模板使用。Web 应用显式传入原有购买策略。
 
-默认属性面板和宿主浮层由应用调用 `registerDefaultPropertyPanels`、`registerHostOverlayPanels` 注册。市场浮层组件作为参数传入，通用界面包不依赖应用页面。
+默认属性面板和宿主面板由应用调用 `registerDefaultPropertyPanels`、`registerHostPanels` 注册。市场面板组件作为参数传入，通用界面包不依赖应用页面。
 
 字段面板注册只保存字段描述；`PropertyPanelHost` 在没有自定义组件时使用 `SchemaPropertyPanel` 渲染。
+
+### 面板协议
+
+所有面板共用一套外壳与状态机，新增面板不再自带标题栏、拖拽或显隐逻辑。
+
+| 层                | 入口                                                                        | 职责                                                             |
+| ----------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| 注册              | `editor.panels.register({ id, label, icon, component })`                    | 面板元数据唯一来源，停靠槽图标与标题都从这里取                     |
+| 状态机            | `usePanelDock()`                                                            | `float` / `flyout` / `hidden` 三态、停靠顺序、折叠与位置持久化   |
+| 控制器            | `usePanelController(panelId)`                                               | 面板侧唯一 API：模式、位置、折叠、收纳/移出/关闭                  |
+| 外壳              | `PanelShell`                                                                | 同一个组件渲染浮动卡片与右侧槽弹出，标题栏动作一致               |
+| 内容              | 面板组件的默认插槽                                                          | 只写一份 body，浮动与弹出共用；标题栏定制走 `#header` / `#actions` |
+
+动作语义固定：`open` 打开（停靠面板以 flyout 打开）、`close` 关闭、`toggle` 在隐藏与可见之间切换、`dock` 收纳进右侧槽并立即弹出、`undock` 移出槽位恢复浮动。
+
+位置统一存放在 `leafer-flow-panel-positions`，旧版本按面板分散的坐标键会在首次启动时迁移。
 
 ## 跨包接口
 
@@ -99,18 +115,18 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 
 | 入口                          | 职责                                     |
 | ----------------------------- | ---------------------------------------- |
-| `@leafer-flow/ui`             | 常用 UI 组件、默认属性面板与宿主浮层装配 |
+| `@leafer-flow/ui`             | 常用 UI 组件、默认属性面板与宿主面板装配 |
 | `@leafer-flow/ui/components`  | 对外通用组件的命名导出                   |
 | `@leafer-flow/ui/composables` | 对外交互与状态组合函数                   |
 | `@leafer-flow/ui/context`     | 命令、面板可见性及注入上下文             |
 | `@leafer-flow/ui/icons`       | 图标数据与内置名称类型                   |
 
 ```ts
-import { EditorPanel, LayerPanel, ViewControls } from "@leafer-flow/ui";
-import { usePanelDock } from "@leafer-flow/ui/composables";
+import { EditorPanel, LayerPanel, PanelShell, ViewControls } from "@leafer-flow/ui";
+import { usePanelDock, usePanelController } from "@leafer-flow/ui/composables";
 ```
 
-属性表单、图层条目和宿主浮层实现属于包内细节，不再逐文件暴露。宿主浮层继续从装配模块按需加载，不纳入公共组件聚合入口。
+属性表单、图层条目和面板内容属于包内细节，不再逐文件暴露。面板外壳统一为 `PanelShell`，业务面板不自行实现标题栏、拖拽与显隐。
 
 通用 UI 不依赖应用路由：`EditorActionBar` 发出 `openPluginMarket` / `openTemplateMarket` 事件，Web 页面决定执行面板命令还是跳转市场页面。页面组件只组合 UI、状态和应用策略；内部模块直接从 `lib` 导入，页面出口只导出页面视图，避免循环引用。
 

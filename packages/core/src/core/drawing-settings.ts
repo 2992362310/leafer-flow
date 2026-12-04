@@ -2,6 +2,17 @@ import type { ConnectorRouteType } from "./connector";
 
 export type { ConnectorRouteType };
 
+/** Shared connector route options so every panel lists the same routes. */
+export const CONNECTOR_ROUTE_OPTIONS: Array<{ value: ConnectorRouteType; label: string }> = [
+  { value: "orthogonal", label: "直角线" },
+  { value: "bezier", label: "曲线" },
+  { value: "straight", label: "直线" },
+  { value: "elbow", label: "肘形线" },
+  { value: "arc", label: "圆弧线" },
+  { value: "smooth", label: "平滑线" },
+  { value: "custom", label: "自定义" },
+];
+
 let connectorRouteType: ConnectorRouteType = "orthogonal";
 let freehandSmoothness = 1;
 let snapEnabled = true;

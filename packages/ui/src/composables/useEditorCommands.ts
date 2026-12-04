@@ -8,7 +8,7 @@ import type { IExecuteArg, IExecuteCommand } from "@leafer-flow/core/types";
 type LogLevel = "info" | "success" | "warning" | "error";
 
 interface EditorLogRef {
-  addLog(options: { message: string; level?: LogLevel; command?: string }): void;
+  addLog(options: { message: string; level?: LogLevel; command?: string; panelId?: string }): void;
 }
 
 export interface PageCommands {
@@ -82,10 +82,11 @@ export function useEditorCommands({
     });
   }
 
-  function logResult(result: CommandResult, warning = true) {
+  function logResult(result: CommandResult, warning = true, panelId?: string) {
     logRef.value?.addLog({
       message: result.message,
       level: result.success ? "success" : warning ? "warning" : "error",
+      panelId,
     });
   }
 
@@ -93,9 +94,11 @@ export function useEditorCommands({
     const currentEditor = editor.value;
     if (!currentEditor) return;
 
-    logRef.value?.addLog({ message: `执行操作: ${action}` });
+    // 命令如果控制某个面板，日志条目带上面板 id，方便从日志跳回面板。
+    const panelId = currentEditor.commands.get(action)?.panelId;
+    logRef.value?.addLog({ message: `执行操作: ${action}`, panelId });
     const result = await currentEditor.commands.execute(action);
-    logResult(result, result.warning);
+    logResult(result, result.warning, panelId);
     if (result.refreshZoom) refreshEditorStats(currentEditor);
   }
 

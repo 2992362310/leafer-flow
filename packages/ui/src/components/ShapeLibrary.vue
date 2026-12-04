@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import type { ShapeLibraryGroup, ShapeLibraryItem } from "@leafer-flow/core/shape-library";
 import { getShapeLibrarySearchText, SHAPE_DROP_MIME } from "@leafer-flow/core/shape-library";
 import ShapeLibraryItemView from "./ShapeLibraryItem.vue";
-import { usePanelDock, usePanelMode } from "../composables/usePanelDock";
-import PanelFlyoutWrapper from "./PanelFlyoutWrapper.vue";
+import PanelShell from "./PanelShell.vue";
 
 const props = defineProps<{
   activeTool?: string;
@@ -15,42 +14,27 @@ const emit = defineEmits<{
   tool: [tool: string];
 }>();
 
-const SHAPE_LIBRARY_POSITION_KEY = "leafer-flow-shape-library-position";
-const DEFAULT_PANEL_POSITION = { x: 12, y: 96 };
-const PANEL_MARGIN = 8;
-const SNAP_THRESHOLD = 16;
-
-interface PanelPosition {
-  x: number;
-  y: number;
-}
-
-interface DragState {
-  pointerId: number;
-  startX: number;
-  startY: number;
-  originX: number;
-  originY: number;
-}
-
-const panelDock = usePanelDock();
-const query = ref("");
-const collapsed = ref(panelDock.isCollapsed("shape-library"));
-const panelRef = ref<HTMLElement | null>(null);
-const panelPosition = ref<PanelPosition>({ ...DEFAULT_PANEL_POSITION });
-const dragging = ref(false);
-let dragState: DragState | null = null;
-let dragRafId: number | null = null;
-let pendingDragPosition: PanelPosition | null = null;
-let suppressCollapsedClick = false;
-
-const mode = usePanelMode("shape-library");
-
 const CATEGORY_STATE_KEY = "leafer-flow-shape-library-open-categories";
+const RECENT_KEY = "leafer-flow-shape-library-recent";
+const RECENT_LIMIT = 8;
+
+const query = ref("");
+const openCategories = ref<Set<string>>(new Set(["basic"]));
+const recentTools = ref<string[]>([]);
 
 const libraryGroups = computed(() => props.groups ?? []);
 
-const openCategories = ref<Set<string>>(new Set(["basic"]));
+/** 最近使用的图形，从全部分组里按记录顺序取回完整条目。 */
+const recentItems = computed<ShapeLibraryItem[]>(() => {
+  if (recentTools.value.length === 0) return [];
+  const index = new Map<string, ShapeLibraryItem>();
+  for (const group of libraryGroups.value) {
+    for (const item of group.items) index.set(item.tool, item);
+  }
+  return recentTools.value
+    .map((tool) => index.get(tool))
+    .filter((item): item is ShapeLibraryItem => Boolean(item));
+});
 
 const displayGroups = computed<ShapeLibraryGroup[]>(() => {
   const keyword = query.value.trim().toLowerCase();
@@ -86,34 +70,20 @@ function isCategoryOpen(id: string) {
   return openCategories.value.has(id);
 }
 
-const panelClass = computed(() => [
-  "fixed z-20 rounded-xl border border-base-200/80 bg-base-100/95 shadow-xl backdrop-blur overflow-hidden transition-[width] duration-200 ease-out",
-  dragging.value ? "select-none" : "",
-  collapsed.value ? "w-28" : "w-64",
-]);
-
-const panelStyle = computed(() => ({
-  left: `${panelPosition.value.x}px`,
-  top: `${panelPosition.value.y}px`,
-  height: collapsed.value ? "3rem" : "calc(100vh - 12rem)",
-}));
-
-onMounted(() => {
-  loadPanelPosition();
-  loadCategoryState();
-  window.addEventListener("resize", clampPanelToViewport);
-});
-
-onBeforeUnmount(() => {
-  if (dragRafId !== null) {
-    window.cancelAnimationFrame(dragRafId);
-  }
-  stopPanelDrag();
-  window.removeEventListener("resize", clampPanelToViewport);
-});
-
 function handleSelect(item: ShapeLibraryItem) {
+  rememberRecent(item.tool);
   emit("tool", item.tool);
+}
+
+/** 记录最近使用，最多保留 RECENT_LIMIT 个，重复使用会置顶。 */
+function rememberRecent(tool: string) {
+  const next = [tool, ...recentTools.value.filter((item) => item !== tool)].slice(0, RECENT_LIMIT);
+  recentTools.value = next;
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch (error) {
+    console.warn("保存图形库最近使用失败", error);
+  }
 }
 
 function handleDragStart(evt: DragEvent, item: ShapeLibraryItem) {
@@ -121,145 +91,6 @@ function handleDragStart(evt: DragEvent, item: ShapeLibraryItem) {
   evt.dataTransfer.effectAllowed = "copy";
   evt.dataTransfer.setData(SHAPE_DROP_MIME, JSON.stringify(item));
   evt.dataTransfer.setData("text/plain", item.tool);
-}
-
-function toggleCollapsed() {
-  if (suppressCollapsedClick) {
-    suppressCollapsedClick = false;
-    return;
-  }
-  collapsed.value = !collapsed.value;
-  panelDock.setCollapsed("shape-library", collapsed.value);
-  requestAnimationFrame(clampPanelToViewport);
-}
-
-function handlePanelDragStart(evt: PointerEvent) {
-  if (evt.button !== 0) return;
-
-  suppressCollapsedClick = false;
-  dragging.value = true;
-  dragState = {
-    pointerId: evt.pointerId,
-    startX: evt.clientX,
-    startY: evt.clientY,
-    originX: panelPosition.value.x,
-    originY: panelPosition.value.y,
-  };
-
-  window.addEventListener("pointermove", handlePanelDragMove);
-  window.addEventListener("pointerup", handlePanelDragEnd);
-  window.addEventListener("pointercancel", handlePanelDragEnd);
-}
-
-function handlePanelDragMove(evt: PointerEvent) {
-  if (!dragState || evt.pointerId !== dragState.pointerId) return;
-
-  const dx = evt.clientX - dragState.startX;
-  const dy = evt.clientY - dragState.startY;
-  if (Math.abs(dx) >= 4 || Math.abs(dy) >= 4) suppressCollapsedClick = true;
-
-  pendingDragPosition = clampPanelPosition({
-    x: dragState.originX + evt.clientX - dragState.startX,
-    y: dragState.originY + evt.clientY - dragState.startY,
-  });
-
-  if (dragRafId === null) {
-    dragRafId = window.requestAnimationFrame(() => {
-      dragRafId = null;
-      if (!pendingDragPosition) return;
-      panelPosition.value = pendingDragPosition;
-      pendingDragPosition = null;
-    });
-  }
-}
-
-function handlePanelDragEnd(evt: PointerEvent) {
-  if (dragState && evt.pointerId !== dragState.pointerId) return;
-  if (dragRafId !== null) {
-    window.cancelAnimationFrame(dragRafId);
-    dragRafId = null;
-    if (pendingDragPosition) {
-      panelPosition.value = pendingDragPosition;
-      pendingDragPosition = null;
-    }
-  }
-  stopPanelDrag();
-  panelPosition.value = applyEdgeSnap(panelPosition.value);
-  savePanelPosition();
-}
-
-function stopPanelDrag() {
-  dragging.value = false;
-  dragState = null;
-  pendingDragPosition = null;
-  window.removeEventListener("pointermove", handlePanelDragMove);
-  window.removeEventListener("pointerup", handlePanelDragEnd);
-  window.removeEventListener("pointercancel", handlePanelDragEnd);
-}
-
-function getPanelSize() {
-  const rect = panelRef.value?.getBoundingClientRect();
-  return {
-    width: rect?.width ?? (collapsed.value ? 56 : 256),
-    height: rect?.height ?? Math.max(window.innerHeight - 192, 120),
-  };
-}
-
-function clampPanelPosition(position: PanelPosition): PanelPosition {
-  const { width, height } = getPanelSize();
-  const maxX = Math.max(PANEL_MARGIN, window.innerWidth - width - PANEL_MARGIN);
-  const maxY = Math.max(PANEL_MARGIN, window.innerHeight - height - PANEL_MARGIN);
-
-  return {
-    x: Math.min(Math.max(position.x, PANEL_MARGIN), maxX),
-    y: Math.min(Math.max(position.y, PANEL_MARGIN), maxY),
-  };
-}
-
-function clampPanelToViewport() {
-  panelPosition.value = clampPanelPosition(panelPosition.value);
-  savePanelPosition();
-}
-
-function applyEdgeSnap(position: PanelPosition): PanelPosition {
-  const clamped = clampPanelPosition(position);
-  const { width, height } = getPanelSize();
-  const maxX = Math.max(PANEL_MARGIN, window.innerWidth - width - PANEL_MARGIN);
-  const maxY = Math.max(PANEL_MARGIN, window.innerHeight - height - PANEL_MARGIN);
-
-  let nextX = clamped.x;
-  let nextY = clamped.y;
-
-  if (Math.abs(nextX - PANEL_MARGIN) <= SNAP_THRESHOLD) nextX = PANEL_MARGIN;
-  if (Math.abs(nextX - maxX) <= SNAP_THRESHOLD) nextX = maxX;
-  if (Math.abs(nextY - PANEL_MARGIN) <= SNAP_THRESHOLD) nextY = PANEL_MARGIN;
-  if (Math.abs(nextY - maxY) <= SNAP_THRESHOLD) nextY = maxY;
-
-  return { x: nextX, y: nextY };
-}
-
-function loadPanelPosition() {
-  try {
-    const raw = localStorage.getItem(SHAPE_LIBRARY_POSITION_KEY);
-    if (!raw) {
-      panelPosition.value = clampPanelPosition(DEFAULT_PANEL_POSITION);
-      return;
-    }
-
-    const position = JSON.parse(raw) as Partial<PanelPosition>;
-    if (typeof position.x !== "number" || typeof position.y !== "number") return;
-    panelPosition.value = clampPanelPosition({ x: position.x, y: position.y });
-  } catch (error) {
-    console.warn("读取图形库位置失败", error);
-  }
-}
-
-function savePanelPosition() {
-  try {
-    localStorage.setItem(SHAPE_LIBRARY_POSITION_KEY, JSON.stringify(panelPosition.value));
-  } catch (error) {
-    console.warn("保存图形库位置失败", error);
-  }
 }
 
 function loadCategoryState() {
@@ -273,83 +104,61 @@ function loadCategoryState() {
   }
 }
 
+function loadRecentState() {
+  try {
+    const saved = localStorage.getItem(RECENT_KEY);
+    if (!saved) return;
+    const tools = JSON.parse(saved) as string[];
+    if (Array.isArray(tools)) {
+      recentTools.value = tools.filter((tool) => typeof tool === "string").slice(0, RECENT_LIMIT);
+    }
+  } catch (error) {
+    console.warn("读取图形库最近使用失败", error);
+  }
+}
+
+onMounted(() => {
+  loadCategoryState();
+  loadRecentState();
+});
 </script>
 
 <template>
-  <aside v-if="mode === 'float'" ref="panelRef" :class="panelClass" :style="panelStyle">
-    <div class="flex touch-none cursor-move items-center justify-between border-b border-base-200"
-      :class="collapsed ? 'h-12 justify-center border-b-0 px-2' : 'px-3 py-2'" title="拖动面板"
-      @pointerdown="handlePanelDragStart">
-      <button v-if="collapsed" type="button"
-        class="btn btn-sm h-9 w-full gap-1.5 border-0 bg-transparent shadow-none cursor-move"
-        title="展开图形库" aria-label="展开图形库" @click.stop="toggleCollapsed" @pointerdown.stop="handlePanelDragStart">
-        <Icon name="shapes" class="h-4 w-4" />
-        <span class="text-sm font-medium">图形库</span>
-      </button>
+  <PanelShell panel-id="shape-library" title="图形库" icon="shapes" :width="352" :float-width="256"
+    :max-height="'calc(100vh - 12rem)'" :panel-width="256" :panel-height="520"
+    :initial-position="{ x: 12, y: 96 }" collapsible :collapsed-width="112" body-class="overflow-hidden">
+    <div class="shrink-0 px-3 pb-2 pt-3">
+      <input v-model="query" type="search" placeholder="搜索图形" class="input input-bordered input-sm w-full" />
+    </div>
 
-      <div v-else class="flex items-center gap-1.5 text-sm font-semibold">
-        <Icon name="shapes" class="h-4 w-4 opacity-75" />
-        <span>图形库</span>
-      </div>
+    <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <section v-if="recentItems.length > 0 && !query" class="mb-1 rounded-lg border border-base-200/70">
+        <div class="flex w-full items-center justify-between px-2.5 py-2 text-left text-xs font-semibold">
+          <span>最近使用</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5 px-2 pb-2">
+          <ShapeLibraryItemView v-for="item in recentItems" :key="`recent-${item.tool}`" :item="item"
+            :active="activeTool === item.tool" @select="handleSelect" @drag-start="handleDragStart" />
+        </div>
+      </section>
 
-      <div v-if="!collapsed" class="flex items-center">
-        <button class="btn btn-xs btn-ghost btn-square" title="折叠图形库"
-          @click="toggleCollapsed" @pointerdown.stop>
-          ‹
+      <section v-for="group in displayGroups" :key="group.id"
+        class="mb-1 rounded-lg border border-base-200/70">
+        <button type="button"
+          class="flex w-full items-center justify-between px-2.5 py-2 text-left text-xs font-semibold"
+          :aria-expanded="query ? true : isCategoryOpen(group.id)" @click="toggleCategory(group.id)">
+          <span>{{ group.title }}</span>
+          <span class="text-base-content/45">{{ (query || isCategoryOpen(group.id)) ? '−' : '+' }}</span>
         </button>
-      </div>
-    </div>
-
-    <div v-if="collapsed" class="h-0 border-0"></div>
-
-    <div v-else class="flex h-[calc(100%-2.5rem)] flex-col">
-      <div class="px-3 pb-2 pt-3">
-        <input v-model="query" class="input input-bordered input-sm w-full" type="search" placeholder="搜索图形" />
-      </div>
-
-      <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        <section v-for="group in displayGroups" :key="group.id" class="mb-1 rounded-lg border border-base-200/70">
-          <button type="button" class="flex w-full items-center justify-between px-2.5 py-2 text-left text-xs font-semibold"
-            :aria-expanded="query ? true : isCategoryOpen(group.id)" @click="toggleCategory(group.id)">
-            <span>{{ group.title }}</span>
-            <span class="text-base-content/45">{{ (query || isCategoryOpen(group.id)) ? '−' : '+' }}</span>
-          </button>
-          <div v-if="query || isCategoryOpen(group.id)" class="grid grid-cols-3 gap-1.5 px-2 pb-2">
-            <ShapeLibraryItemView v-for="item in group.items" :key="item.tool" :item="item"
-              :active="activeTool === item.tool" @select="handleSelect" @drag-start="handleDragStart" />
-          </div>
-        </section>
-
-        <div v-if="displayGroups.length === 0" class="py-8 text-center text-xs text-base-content/50">
-          未找到匹配图形
+        <div v-if="query || isCategoryOpen(group.id)" class="grid grid-cols-3 gap-1.5 px-2 pb-2">
+          <ShapeLibraryItemView v-for="item in group.items" :key="item.tool" :item="item"
+            :active="activeTool === item.tool" @select="handleSelect" @drag-start="handleDragStart" />
         </div>
+      </section>
+
+      <div v-if="displayGroups.length === 0" class="py-8 text-center text-xs text-base-content/50">
+        未找到匹配图形
       </div>
     </div>
-  </aside>
-
-  <PanelFlyoutWrapper v-else-if="mode === 'flyout'" panel-id="shape-library" title="图形库" icon="shapes" :width="352">
-    <div class="flex min-h-0 flex-1 flex-col">
-      <div class="px-3 pb-2 pt-3">
-        <input v-model="query" class="input input-bordered input-sm w-full" type="search" placeholder="搜索图形" />
-      </div>
-
-      <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        <section v-for="group in displayGroups" :key="group.id" class="mb-1 rounded-lg border border-base-200/70">
-          <button type="button" class="flex w-full items-center justify-between px-2.5 py-2 text-left text-xs font-semibold"
-            :aria-expanded="query ? true : isCategoryOpen(group.id)" @click="toggleCategory(group.id)">
-            <span>{{ group.title }}</span>
-            <span class="text-base-content/45">{{ (query || isCategoryOpen(group.id)) ? '−' : '+' }}</span>
-          </button>
-          <div v-if="query || isCategoryOpen(group.id)" class="grid grid-cols-4 gap-1.5 px-2 pb-2">
-            <ShapeLibraryItemView v-for="item in group.items" :key="item.tool" :item="item"
-              :active="activeTool === item.tool" @select="handleSelect" @drag-start="handleDragStart" />
-          </div>
-        </section>
-
-        <div v-if="displayGroups.length === 0" class="py-8 text-center text-xs text-base-content/50">
-          未找到匹配图形
-        </div>
-      </div>
-    </div>
-  </PanelFlyoutWrapper>
+  </PanelShell>
 </template>

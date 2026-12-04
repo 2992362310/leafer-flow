@@ -135,24 +135,6 @@ const DEFAULT_ACTION_BUTTON_GROUPS: ActionButtonGroupContribution[] = [
     ],
   },
   {
-    id: "layer",
-    label: "图层与状态",
-    icon: "layer",
-    pluginId: BUILTIN_PLUGIN_ID,
-    kind: "button",
-    surface: "arrange",
-    order: 20,
-    items: [
-      {
-        id: "toggle-layer-tools-panel",
-        label: "图层与状态",
-        command: "toggleLayerToolsPanel",
-        icon: "layer",
-        panelId: "layer-tools-panel",
-      },
-    ],
-  },
-  {
     id: "panels",
     label: "面板",
     icon: "settings",

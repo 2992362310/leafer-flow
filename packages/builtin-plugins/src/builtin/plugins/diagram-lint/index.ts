@@ -127,6 +127,7 @@ export const diagramLintPlugin: EditorPluginModule = {
       id: "toggleDiagramLint",
       label: "规范检查",
       pluginId: PLUGIN_ID,
+      panelId: "diagram-lint",
       run: (editor) => {
         dispatchPanelToggle(editor, "diagram-lint");
         return { success: true, message: "已切换规范检查" };

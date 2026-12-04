@@ -25,7 +25,9 @@ Do not use this skill for generic LeaferJS code generation. For Leafer framework
 - Graph nodes are `DocumentNode` values. Connectors are `DocumentEdge` values, inserted through `DocumentCommands.connectNodes()` or `insertEdge()`.
 - Batch node and edge insertion is atomic through `DocumentCommands.insertElements()`.
 - Document mutations are projected through `LeaferDocumentAdapter`; do not manually rebuild or mutate renderer children as a substitute.
-- Panel visibility and collapsed state are owned by `usePanelDock()` / `usePanelMode()`.
+- Panel visibility and collapsed state are owned by `usePanelDock()` / `usePanelController()`; every panel renders through the shared `PanelShell` (floating card and right-rail flyout are the same component).
+- Panel shortcut labels live in `packages/core/src/core/shortcut-catalog.ts`; the shortcut panel derives its list from that catalog plus the live `shortcut-config` entries, so never hardcode a shortcut list inside a component.
+- A command that opens or toggles a panel declares `panelId` on its `CommandContribution`; the event log uses it to offer a "locate" action back to that panel.
 - Agent tools must derive shape enums from live tool catalog metadata and call document APIs with stable document IDs.
 
 ## Repository Facts

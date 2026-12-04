@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadModule, uiVue, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient } from './runtime-helpers.mjs';
+import { loadModule, uiVue, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient, withTimeout } from './runtime-helpers.mjs';
 
 test('MCP browser derives granted tools and target requirements from Agent metadata', async () => {
   const { getMcpToolDescriptors, executeMcpRequest } = loadMcpBrowser();
@@ -50,6 +50,9 @@ test('MCP browser derives granted tools and target requirements from Agent metad
   assert.equal(JSON.parse(document.result).id, 'document');
 });
 
+// 这个用例等待由桥接回调驱动的 promise，一旦桩件不满足条件就会永久挂起。
+// withTimeout 用一个非 unref 的定时器占住事件循环，失败只落在本用例内，
+// 不会像 node:test 的 timeout 选项那样让后续用例被整体取消。
 test('MCP browser closes on document changes and discards queued edits after disconnect', async () => {
   let socket;
   class FakeSocket {
@@ -70,6 +73,8 @@ test('MCP browser closes on document changes and discards queued edits after dis
   const { EditorMcpBridge } = loadMcpBrowser({ WebSocket: FakeSocket }, {
     getAgentTools: () => [{
       name: 'create_shape', description: 'test', parameters: { type: 'object', properties: {} },
+      // MCP 授权检查依赖 tool.mcp 标记，缺了它 execute 根本不会被调用。
+      mcp: {},
       execute: async () => { mutations++; started(); await new Promise(resolve => { release = resolve; }); return 'created'; },
     }], validateToolArguments() { },
   });
@@ -77,17 +82,18 @@ test('MCP browser closes on document changes and discards queued edits after dis
   const bridge = new EditorMcpBridge({
     document: { snapshot: () => ({ id: documentId }), subscribe(callback) { listener = callback; return () => { listener = undefined; }; } },
     beginTransaction() { depth++; }, endTransaction() { depth--; },
+    autoSave: { async flush() { } },
   }, (...status) => statuses.push(status));
   bridge.connect({ port: 4318, token: 'mcp-test-token-not-a-real-secret-123456', allowWrite: true });
   socket.onopen();
   socket.onmessage({ data: JSON.stringify({ type: 'ready', sessionId: socket.sent[0].session.id }) });
   assert.equal(statuses.at(-1)[0], 'connected');
   for (const id of ['first', 'second']) socket.onmessage({ data: JSON.stringify({ type: 'request', id, kind: 'tool', name: 'create_shape', arguments: {} }) });
-  await began;
+  await withTimeout(began, 15000, 'MCP 工具执行');
   documentId = 'another'; listener();
   assert.equal(statuses.at(-1)[0], 'disconnected');
   assert.equal(listener, undefined);
-  release(); await bridge.queue;
+  release(); await withTimeout(bridge.queue, 15000, 'MCP 请求队列');
   assert.equal(mutations, 1);
   assert.equal(depth, 0);
   assert.equal(socket.sent.filter(message => message.type === 'result').length, 0);
@@ -741,48 +747,46 @@ test('agent clears selection and fits the view after a drawing turn', async () =
   assert.equal(adjustments.length, 2, ' chat-only turns must not adjust the view');
 });
 
-for (const [mode, outcome] of [['standard', 'success'], ['stream', 'limit']]) {
-  {
-    test(`agent ${mode} closes its history batch on ${outcome}`, async () => {
-      const { AgentService } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
-        './agent-config': { isConfigValid: () => true },
-        './agent-tools': { getAgentTools: () => [] },
-        './agent-client': { requestChat: () => response() },
-        './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
-      }, { AbortController, structuredClone });
-      let depth = 0;
-      let endings = 0;
-      let requests = 0;
-      const editor = {
-        beginTransaction() { depth++; },
-        endTransaction() { depth--; endings++; },
-        autoSave: { async flush() { } },
-      };
-      const service = new AgentService(editor, { maxHistoryMessages: 20 });
-      service.getCanvasContext = () => '';
-      service.executeToolCall = async () => {
-        if (outcome === 'tool failure') throw new Error('tool failed');
-        return { name: 'test', arguments: {}, success: true, result: 'ok' };
-      };
-      const toolCalls = [{ id: 'tool-1', type: 'function', function: { name: 'test', arguments: '{}' } }];
-      function response() {
-        assert.equal(depth, 0, 'network requests must not hold history transactions');
-        requests++;
-        if (outcome === 'request failure' && requests > 1) throw new Error('request failed');
-        return requests === 1 || outcome === 'limit'
-          ? { content: '', toolCalls }
-          : { content: 'done', toolCalls: [] };
+test('agent closes its history batch on success and on round limit', async () => {
+  for (const [mode, outcome] of [['standard', 'success'], ['stream', 'limit']]) {
+    const { AgentService } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
+      './agent-config': { isConfigValid: () => true },
+      './agent-tools': { getAgentTools: () => [] },
+      './agent-client': { requestChat: () => response() },
+      './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+    }, { AbortController, structuredClone });
+    let depth = 0;
+    let endings = 0;
+    let requests = 0;
+    const editor = {
+      beginTransaction() { depth++; },
+      endTransaction() { depth--; endings++; },
+      autoSave: { async flush() { } },
+    };
+    const service = new AgentService(editor, { maxHistoryMessages: 20 });
+    service.getCanvasContext = () => '';
+    service.executeToolCall = async () => {
+      if (outcome === 'tool failure') throw new Error('tool failed');
+      return { name: 'test', arguments: {}, success: true, result: 'ok' };
+    };
+    const toolCalls = [{ id: 'tool-1', type: 'function', function: { name: 'test', arguments: '{}' } }];
+    function response() {
+      assert.equal(depth, 0, 'network requests must not hold history transactions');
+      requests++;
+      if (outcome === 'request failure' && requests > 1) throw new Error('request failed');
+      return requests === 1 || outcome === 'limit'
+        ? { content: '', toolCalls }
+        : { content: 'done', toolCalls: [] };
+    }
+    await service.processMessage('test', mode === 'stream' ? { onToken() { } } : {});
+    assert.equal(depth, 0);
+    assert.equal(endings, outcome === 'limit' ? 40 : 1);
+    if (outcome === 'limit') assert.equal(requests, 40);
+    const history = service.getHistory();
+    for (const [index, message] of history.entries()) {
+      for (const call of message.tool_calls ?? []) {
+        assert.ok(history.slice(index + 1).some(result => result.role === 'tool' && result.tool_call_id === call.id));
       }
-      await service.processMessage('test', mode === 'stream' ? { onToken() { } } : {});
-      assert.equal(depth, 0);
-      assert.equal(endings, outcome === 'limit' ? 40 : 1);
-      if (outcome === 'limit') assert.equal(requests, 40);
-      const history = service.getHistory();
-      for (const [index, message] of history.entries()) {
-        for (const call of message.tool_calls ?? []) {
-          assert.ok(history.slice(index + 1).some(result => result.role === 'tool' && result.tool_call_id === call.id));
-        }
-      }
-    });
+    }
   }
-}
+});

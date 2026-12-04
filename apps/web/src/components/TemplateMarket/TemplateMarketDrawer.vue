@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { Editor } from "@leafer-flow/core";
-import { useDraggable, usePanelDock, usePanelMode } from "@leafer-flow/ui/composables";
-import { PanelFlyoutWrapper } from "@leafer-flow/ui/components";
+import { usePanelController } from "@leafer-flow/ui/composables";
+import { PanelShell } from "@leafer-flow/ui/components";
 import {
   buyTemplate,
   canUseTemplateAction,
@@ -14,11 +14,6 @@ import TemplateMarketStats from "./TemplateMarketStats.vue";
 
 const props = defineProps<{
   editor?: Editor;
-  open: boolean;
-}>();
-
-const emits = defineEmits<{
-  close: [];
 }>();
 
 const query = ref("");
@@ -28,18 +23,9 @@ const refreshKey = ref(0);
 const applyingAction = ref<string | null>(null);
 const notice = ref("");
 
-const { togglePanel } = usePanelDock();
-const mode = usePanelMode("template-market");
-
-const { position, startDrag } = useDraggable({
-  initialX: Math.max(window.innerWidth - 420, 24),
-  initialY: 72,
-  snapToViewport: true,
-  snapThreshold: 16,
-  panelWidth: 400,
-  panelHeight: 640,
-  margin: 8,
-});
+const panel = usePanelController("template-market");
+const mode = panel.mode;
+const initialPosition = { x: Math.max(window.innerWidth - 420, 24), y: 72 };
 
 const allItems = computed(() => {
   void refreshKey.value;
@@ -76,9 +62,9 @@ const professionalItems = computed(() =>
 );
 
 watch(
-  () => props.open,
+  () => mode.value,
   (isOpen) => {
-    if (isOpen) {
+    if (isOpen !== "hidden") {
       refreshKey.value += 1;
       notice.value = "";
     }
@@ -121,31 +107,10 @@ function sectionVisible(items: TemplateMarketItem[]) {
 </script>
 
 <template>
-  <div v-if="open && mode === 'float'"
-    class="card shadow-xl border border-base-200 backdrop-blur-sm bg-base-100/90 fixed overflow-hidden z-20 w-[25rem] max-h-[calc(100vh-5rem)] flex flex-col"
-    :style="{ left: `${position.x}px`, top: `${position.y}px` }" @click.stop>
-    <div
-      class="flex justify-between items-center p-2 bg-base-200/50 cursor-move select-none border-b border-base-200 shrink-0"
-      @mousedown="startDrag">
-      <div class="flex items-center gap-2 min-w-0">
-        <Icon name="template" class="h-4 w-4 shrink-0" />
-        <div class="min-w-0">
-          <div class="text-xs font-bold leading-4">模板市场</div>
-          <div class="text-[10px] text-base-content/55 truncate">业务流程与专业图模板</div>
-        </div>
-      </div>
-      <div class="flex gap-1 shrink-0">
-        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('template-market')"
-          @mousedown.stop>
-          <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
-        </button>
-        <button class="btn btn-ghost btn-xs btn-square" title="关闭" @click.stop="emits('close')" @mousedown.stop>
-          ✕
-        </button>
-      </div>
-    </div>
-
-    <div class="p-3 border-b border-base-200 space-y-2 shrink-0">
+  <PanelShell panel-id="template-market" title="模板市场" subtitle="业务流程与专业图模板" icon="template"
+    :width="400" :float-width="400" :max-height="'calc(100vh - 5rem)'" :panel-width="400" :panel-height="640"
+    :initial-position="initialPosition" body-class="overflow-hidden">
+    <div class="shrink-0 space-y-2 border-b border-base-200 p-3">
       <TemplateMarketStats :total="marketStats.total" :free="marketStats.free" :premium="marketStats.premium"
         :purchased="marketStats.purchased" :filtered="marketStats.filtered" />
       <input v-model="query" class="input input-sm input-bordered w-full" placeholder="搜索模板..." />
@@ -165,7 +130,7 @@ function sectionVisible(items: TemplateMarketItem[]) {
       <div v-if="notice" class="text-[11px] text-primary">{{ notice }}</div>
     </div>
 
-    <div class="flex-1 overflow-y-auto p-3 space-y-4">
+    <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
       <section v-if="sectionVisible(businessItems)" class="space-y-2">
         <h3 class="text-xs font-semibold text-base-content/60">业务流程</h3>
         <TemplateMarketCard v-for="item in businessItems" :key="item.action" :item="item"
@@ -178,48 +143,9 @@ function sectionVisible(items: TemplateMarketItem[]) {
           :applying="applyingAction === item.action" @purchase="purchase" @use="useTemplate" />
       </section>
 
-      <div v-if="filteredItems.length === 0" class="text-center text-sm text-base-content/50 py-8">
+      <div v-if="filteredItems.length === 0" class="py-8 text-center text-sm text-base-content/50">
         没有找到匹配的模板
       </div>
     </div>
-  </div>
-
-  <PanelFlyoutWrapper v-if="mode === 'flyout'" panel-id="template-market" title="模板市场" icon="template" :width="400">
-    <div class="flex flex-col">
-      <div class="p-3 border-b border-base-200 space-y-2">
-        <TemplateMarketStats :total="marketStats.total" :free="marketStats.free" :premium="marketStats.premium"
-          :purchased="marketStats.purchased" :filtered="marketStats.filtered" />
-        <input v-model="query" class="input input-sm input-bordered w-full" placeholder="搜索模板..." />
-        <div class="grid grid-cols-2 gap-2">
-          <select v-model="selectedCategory" class="select select-bordered select-xs w-full">
-            <option value="all">全部分类</option>
-            <option value="business">业务流程</option>
-            <option value="professional">专业图</option>
-          </select>
-          <select v-model="selectedStatus" class="select select-bordered select-xs w-full">
-            <option value="all">全部状态</option>
-            <option value="free">免费</option>
-            <option value="premium">Pro</option>
-            <option value="purchased">已购</option>
-          </select>
-        </div>
-        <div v-if="notice" class="text-[11px] text-primary">{{ notice }}</div>
-      </div>
-      <div class="flex-1 overflow-y-auto p-3 space-y-4" style="max-height: calc(100vh - 16rem)">
-        <section v-if="sectionVisible(businessItems)" class="space-y-2">
-          <h3 class="text-xs font-semibold text-base-content/60">业务流程</h3>
-          <TemplateMarketCard v-for="item in businessItems" :key="item.action" :item="item"
-            :applying="applyingAction === item.action" @purchase="purchase" @use="useTemplate" />
-        </section>
-        <section v-if="sectionVisible(professionalItems)" class="space-y-2">
-          <h3 class="text-xs font-semibold text-base-content/60">专业图</h3>
-          <TemplateMarketCard v-for="item in professionalItems" :key="item.action" :item="item"
-            :applying="applyingAction === item.action" @purchase="purchase" @use="useTemplate" />
-        </section>
-        <div v-if="filteredItems.length === 0" class="text-center text-sm text-base-content/50 py-8">
-          没有找到匹配的模板
-        </div>
-      </div>
-    </div>
-  </PanelFlyoutWrapper>
+  </PanelShell>
 </template>

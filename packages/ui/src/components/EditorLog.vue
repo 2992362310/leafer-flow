@@ -2,17 +2,16 @@
 import { nextTick, ref } from "vue";
 import { formatTime } from "@leafer-flow/core/utils";
 import type { IconName } from "../assets/icons";
-import { useDraggable } from "../composables/useDraggable";
-import { usePanelDock, usePanelMode } from "../composables/usePanelDock";
-import PanelFlyoutWrapper from "./PanelFlyoutWrapper.vue";
-import FloatingPanelShell from "./FloatingPanelShell.vue";
-
-const EVENT_LOG_POSITION_KEY = "leafer-flow-event-log-position";
+import type { PanelId } from "@leafer-flow/core/api/panel";
+import { usePanelDock } from "../composables/usePanelDock";
+import PanelShell from "./PanelShell.vue";
 
 interface LogOptions {
   message: string;
   level?: "info" | "success" | "warning" | "error";
   command?: string;
+  /** 该条日志对应的面板，点击「定位」可把面板唤起。 */
+  panelId?: PanelId;
 }
 
 interface LogEntry extends LogOptions {
@@ -22,15 +21,11 @@ interface LogEntry extends LogOptions {
 
 const eventLog = ref<LogEntry[]>([]);
 const panelDock = usePanelDock();
-const isCollapsed = ref(panelDock.isCollapsed("event-log"));
-const { togglePanel } = panelDock;
-const mode = usePanelMode("event-log");
 
-const { position, startDrag } = useDraggable({
-  initialX: window.innerWidth - 420,
-  initialY: window.innerHeight - 220,
-  onDragEnd: savePosition,
-});
+const initialPosition = {
+  x: Math.max(window.innerWidth - 420, 24),
+  y: Math.max(window.innerHeight - 220, 24),
+};
 
 const levelIcon: Record<NonNullable<LogOptions["level"]>, IconName> = {
   info: "info",
@@ -59,34 +54,14 @@ const addLog = (options: LogOptions) => {
   });
 };
 
-try {
-  const raw = localStorage.getItem(EVENT_LOG_POSITION_KEY);
-  if (raw) {
-    const saved = JSON.parse(raw) as { x?: number; y?: number };
-    if (typeof saved.x === "number" && typeof saved.y === "number") {
-      position.value = { x: saved.x, y: saved.y };
-    }
-  }
-} catch (error) {
-  console.warn("读取日志面板位置失败", error);
-}
-
-function savePosition(next: { x: number; y: number }) {
-  try {
-    localStorage.setItem(EVENT_LOG_POSITION_KEY, JSON.stringify(next));
-  } catch (error) {
-    console.warn("保存日志面板位置失败", error);
-  }
-}
-
 function handleClear() {
   eventLog.value = [];
   addLog({ message: "日志已清空", level: "info" });
 }
 
-function toggleCollapse() {
-  isCollapsed.value = !isCollapsed.value;
-  panelDock.setCollapsed("event-log", isCollapsed.value);
+/** 把日志关联的面板唤起：停靠面板以 flyout 打开，浮动面板恢复浮动。 */
+function focusPanel(panelId: PanelId) {
+  panelDock.openPanel(panelId);
 }
 
 const getLogClass = (log: LogEntry) => {
@@ -112,60 +87,34 @@ defineExpose({
 </script>
 
 <template>
-  <FloatingPanelShell v-if="mode === 'float'" title="事件日志" icon="activity" :position="position" :width="384"
-    max-height="min(50vh, 24rem)" @drag-start="startDrag">
+  <PanelShell panel-id="event-log" title="事件日志" icon="activity" :width="384" :float-width="384"
+    :max-height="'min(50vh, 24rem)'" :panel-width="384" :panel-height="320"
+    :initial-position="initialPosition"
+    collapsible :collapsed-width="160">
     <template #actions>
-      <button type="button" @click.stop="handleClear" class="btn btn-xs btn-ghost btn-square"
-        title="清空日志" aria-label="清空日志">
+      <button type="button" class="btn btn-xs btn-ghost btn-square" title="清空日志" aria-label="清空日志"
+        @click.stop="handleClear">
         <Icon name="clear" class="h-3.5 w-3.5" />
       </button>
-      <button type="button" @click.stop="togglePanel('event-log')" class="btn btn-xs btn-ghost btn-square"
-        title="收纳到右侧槽" aria-label="收纳事件日志到右侧槽">
-        <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
-      </button>
-      <button type="button" @click.stop="toggleCollapse" class="btn btn-xs btn-ghost btn-square"
-        :title="isCollapsed ? '展开日志' : '折叠日志'" :aria-label="isCollapsed ? '展开日志' : '折叠日志'"
-        :aria-expanded="!isCollapsed">
-        <Icon :name="isCollapsed ? 'arrow-up' : 'arrow-down'" class="h-3 w-3" />
-      </button>
     </template>
-    <div v-show="!isCollapsed" class="event-log-container max-h-60 overflow-y-auto p-3 pt-2 text-xs" @click.stop>
+
+    <div class="event-log-container p-3 pt-2 text-xs" @click.stop>
       <div class="space-y-1">
         <div v-for="log in eventLog" :key="log.id" class="flex items-start rounded p-2 transition-colors"
           :class="getLogClass(log)">
-          <Icon :name="getLogIcon(log)" class="h-4 w-4 mr-2 mt-0.5 shrink-0" :class="getLogClass(log)" />
-          <span class="mr-2 whitespace-nowrap font-mono">{{ formatTime(log.timestamp) }}</span>
-          <span class="flex-1 wrap-break-word">{{ log.message }}</span>
-        </div>
-        <div v-if="eventLog.length === 0" class="text-gray-400 text-center py-2">
-          <Icon name="info" class="h-6 w-6 mx-auto mb-1 opacity-50" />
-          暂无事件...
-        </div>
-      </div>
-    </div>
-  </FloatingPanelShell>
-
-  <PanelFlyoutWrapper v-else-if="mode === 'flyout'" panel-id="event-log" title="事件日志" icon="activity" :width="384">
-    <div class="p-3">
-      <div class="mb-2 flex items-center justify-between gap-2">
-        <span class="text-[11px] font-medium opacity-60">最近事件</span>
-        <button type="button" class="btn btn-xs btn-ghost btn-square" title="清空日志" aria-label="清空日志"
-          @click="handleClear">
-          <Icon name="clear" class="h-3.5 w-3.5" />
-        </button>
-      </div>
-      <div class="text-xs space-y-1 max-h-80 overflow-y-auto">
-        <div v-for="log in eventLog" :key="log.id" class="flex items-start p-2 rounded transition-colors"
-          :class="getLogClass(log)">
-          <Icon :name="getLogIcon(log)" class="h-4 w-4 mr-2 mt-0.5 shrink-0" :class="getLogClass(log)" />
+          <Icon :name="getLogIcon(log)" class="mr-2 mt-0.5 h-4 w-4 shrink-0" :class="getLogClass(log)" />
           <span class="mr-2 whitespace-nowrap font-mono">{{ formatTime(log.timestamp) }}</span>
           <span class="flex-1 break-all">{{ log.message }}</span>
+          <button v-if="log.panelId" class="btn btn-ghost btn-xs ml-1 h-5 min-h-0 shrink-0 px-1.5 text-[10px]"
+            title="定位到对应面板" @click.stop="focusPanel(log.panelId)">
+            定位
+          </button>
         </div>
-        <div v-if="eventLog.length === 0" class="text-gray-400 text-center py-2">
-          <Icon name="info" class="h-6 w-6 mx-auto mb-1 opacity-50" />
+        <div v-if="eventLog.length === 0" class="py-2 text-center text-gray-400">
+          <Icon name="info" class="mx-auto mb-1 h-6 w-6 opacity-50" />
           暂无事件...
         </div>
       </div>
     </div>
-  </PanelFlyoutWrapper>
+  </PanelShell>
 </template>

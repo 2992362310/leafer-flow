@@ -181,6 +181,7 @@ const CORE_COMMANDS: CommandContribution[] = [
     label: "搜索",
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
+    panelId: "canvas-search",
     run: (editor) => {
       dispatchPanelToggle(editor, "canvas-search");
       return { success: true, message: "已打开搜索" };
@@ -191,6 +192,7 @@ const CORE_COMMANDS: CommandContribution[] = [
     label: "元素面板",
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
+    panelId: "layer-panel",
     run: (editor) => {
       dispatchPanelToggle(editor, "layer-panel");
       return { success: true, message: "已切换元素面板" };
@@ -201,6 +203,7 @@ const CORE_COMMANDS: CommandContribution[] = [
     label: "插件市场",
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
+    panelId: "plugin-market",
     run: (editor) => {
       dispatchPanelToggle(editor, "plugin-market");
       return { success: true, message: "已切换插件市场" };
@@ -211,6 +214,7 @@ const CORE_COMMANDS: CommandContribution[] = [
     label: "模板市场",
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
+    panelId: "template-market",
     run: (editor) => {
       dispatchPanelToggle(editor, "template-market");
       return { success: true, message: "已切换模板市场" };
@@ -221,6 +225,7 @@ const CORE_COMMANDS: CommandContribution[] = [
     label: "历史面板",
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
+    panelId: "history-panel",
     run: (editor) => {
       dispatchPanelToggle(editor, "history-panel");
       return { success: true, message: "已切换历史面板" };
@@ -231,6 +236,7 @@ const CORE_COMMANDS: CommandContribution[] = [
     label: "快捷键帮助",
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
+    panelId: "shortcut-help",
     run: (editor) => {
       dispatchPanelToggle(editor, "shortcut-help");
       return { success: true, message: "" };
@@ -241,6 +247,7 @@ const CORE_COMMANDS: CommandContribution[] = [
     label: "对齐与分布",
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
+    panelId: "align-panel",
     run: (editor) => {
       dispatchPanelToggle(editor, "align-panel");
       return { success: true, message: "已切换对齐与分布" };
@@ -251,6 +258,7 @@ const CORE_COMMANDS: CommandContribution[] = [
     label: "连线中心",
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
+    panelId: "connector-panel",
     run: (editor) => {
       dispatchPanelToggle(editor, "connector-panel");
       return { success: true, message: "已切换连线中心" };
@@ -261,19 +269,10 @@ const CORE_COMMANDS: CommandContribution[] = [
     label: "打开连线中心",
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
+    panelId: "connector-panel",
     run: (editor) => {
       editor.panels.request("connector-panel", "open");
       return { success: true, message: "已打开连线中心" };
-    },
-  },
-  {
-    id: "toggleLayerToolsPanel",
-    label: "图层与状态",
-    pluginId: BUILTIN_PLUGIN_ID,
-    warning: false,
-    run: (editor) => {
-      dispatchPanelToggle(editor, "layer-tools-panel");
-      return { success: true, message: "已切换图层与状态" };
     },
   },
   ...ROUTE_COMMAND_CONTRIBUTIONS,
