@@ -109,7 +109,7 @@ function sectionVisible(items: TemplateMarketItem[]) {
 <template>
   <PanelShell panel-id="template-market" title="模板市场" subtitle="业务流程与专业图模板" icon="template"
     :width="400" :float-width="400" :max-height="'calc(100vh - 5rem)'" :panel-width="400" :panel-height="640"
-    :initial-position="initialPosition" body-class="overflow-hidden">
+    :initial-position="initialPosition" :scrollable="false">
     <div class="shrink-0 space-y-2 border-b border-base-200 p-3">
       <TemplateMarketStats :total="marketStats.total" :free="marketStats.free" :premium="marketStats.premium"
         :purchased="marketStats.purchased" :filtered="marketStats.filtered" />

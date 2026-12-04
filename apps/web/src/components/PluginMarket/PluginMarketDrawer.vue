@@ -210,7 +210,7 @@ function handleConfigClose() {
   <!-- 统一面板外壳：浮动与右侧槽弹出共用一份内容 -->
   <PanelShell panel-id="plugin-market" title="插件市场" subtitle="启停后即时刷新工具与图形库" icon="plugin"
     :width="400" :float-width="400" :max-height="'calc(100vh - 5rem)'" :panel-width="400" :panel-height="640"
-    :initial-position="initialPosition" body-class="overflow-hidden">
+    :initial-position="initialPosition" :scrollable="false">
     <div class="shrink-0 space-y-2 border-b border-base-200 p-3">
       <PluginMarketStats :total="marketStats.total" :active="marketStats.active" :required="marketStats.required"
         :property-panel="marketStats.propertyPanel" :filtered="marketStats.filtered" />

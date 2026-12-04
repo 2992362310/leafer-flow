@@ -33,6 +33,11 @@ const props = withDefaults(
     panelHeight?: number;
     /** 内容区附加样式类。 */
     bodyClass?: string;
+    /**
+     * 内容区是否允许滚动。
+     * 固定尺寸的部件（如缩略图画布）应设为 false，避免几像素误差就冒出滚动条。
+     */
+    scrollable?: boolean;
   }>(),
   {
     width: 288,
@@ -45,6 +50,7 @@ const props = withDefaults(
     panelWidth: 288,
     panelHeight: 360,
     bodyClass: "",
+    scrollable: true,
   },
 );
 
@@ -149,7 +155,8 @@ function handleHeaderMouseDown(event: MouseEvent) {
       </header>
     </slot>
 
-    <div v-if="!isCollapsed" class="flex min-h-0 flex-1 flex-col overflow-y-auto" :class="bodyClass">
+    <div v-if="!isCollapsed" class="flex min-h-0 flex-1 flex-col"
+      :class="[scrollable ? 'overflow-y-auto' : 'overflow-hidden', bodyClass]">
       <slot />
     </div>
   </section>

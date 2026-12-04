@@ -126,7 +126,7 @@ onMounted(() => {
 <template>
   <PanelShell panel-id="shape-library" title="图形库" icon="shapes" :width="352" :float-width="256"
     :max-height="'calc(100vh - 12rem)'" :panel-width="256" :panel-height="520"
-    :initial-position="{ x: 12, y: 96 }" collapsible :collapsed-width="112" body-class="overflow-hidden">
+    :initial-position="{ x: 12, y: 96 }" collapsible :collapsed-width="112" :scrollable="false">
     <div class="shrink-0 px-3 pb-2 pt-3">
       <input v-model="query" type="search" placeholder="搜索图形" class="input input-bordered input-sm w-full" />
     </div>

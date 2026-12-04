@@ -157,7 +157,7 @@ function handleKeydown(e: KeyboardEvent) {
 
 <template>
   <PanelShell v-if="mode === 'flyout' || (mode === 'float' && !isCollapsed)" panel-id="agent-chat"
-    :title="flyoutTitle" icon="agent" :width="400" :float-width="400" fill-height body-class="overflow-hidden"
+    :title="flyoutTitle" icon="agent" :width="400" :float-width="400" fill-height :scrollable="false"
     :max-height="'calc(100dvh - 16px)'" :panel-width="400" :panel-height="672"
     :initial-position="initialPosition">
     <template #header>

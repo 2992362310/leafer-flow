@@ -567,10 +567,11 @@ function navigateToPoint(mapX: number, mapY: number) {
   <PanelShell panel-id="minimap-panel" title="缩略图" icon="map" :width="196" :float-width="196"
     :max-height="'172px'" :panel-width="196" :panel-height="152"
     :initial-position="initialPosition"
-    collapsible :collapsed-width="48">
+    collapsible :collapsed-width="48" :scrollable="false">
     <div class="p-1">
+      <!-- canvas 默认是 inline，底部会留出基线间隙导致面板溢出；显式 block 去掉它。 -->
       <canvas ref="canvasRef" :width="MINIMAP_WIDTH" :height="MINIMAP_HEIGHT"
-        class="cursor-pointer border border-base-300 rounded" @mousedown="handleMouseDown" />
+        class="block cursor-pointer rounded border border-base-300" @mousedown="handleMouseDown" />
     </div>
   </PanelShell>
 </template>
