@@ -16,4 +16,4 @@ export {
     ContextMenu,
 } from './components';
 export { registerDefaultPropertyPanels } from './builtin/property-panels/default-property-panels';
-export { registerHostOverlayPanels } from './builtin/overlay-panels/register-host-overlay-panels';
+export { registerHostPanels } from './builtin/panels/register-host-panels';

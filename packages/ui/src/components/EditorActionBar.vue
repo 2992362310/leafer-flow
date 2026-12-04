@@ -4,10 +4,10 @@ import PanelFlyoutWrapper from "./PanelFlyoutWrapper.vue";
 import EditorActionBarContent from "./EditorActionBarContent.vue";
 import type { Editor } from "@leafer-flow/core";
 import type { ActionButtonGroupContribution, ActionButtonSurface } from "@leafer-flow/core/api/action-button";
-import type { PanelToggleId } from "@leafer-flow/core/api/panel-toggle";
+import type { PanelId } from "@leafer-flow/core/api/panel";
 import { useCollapsible, useDraggable } from "../composables/useDraggable";
 import { usePanelDock, usePanelMode } from "../composables/usePanelDock";
-import { useInjectedPageCommands, useInjectedPanelVisibility } from "../context";
+import { useInjectedPageCommands } from "../context";
 import FloatingPanelShell from "./FloatingPanelShell.vue";
 
 const ACTION_BAR_POSITION_KEY = "leafer-flow-action-bar-position";
@@ -29,9 +29,8 @@ const emit = defineEmits<{
 }>();
 
 const { handleAction } = useInjectedPageCommands();
-const panelVisibility = useInjectedPanelVisibility();
 const panelDock = usePanelDock();
-const { isPanelDocked, togglePanel } = panelDock;
+const { togglePanel } = panelDock;
 
 const actionButtonGroups = computed(() => props.editor?.actionButtons.list() ?? []);
 
@@ -49,13 +48,9 @@ const activePanelIds = computed(() => {
   const ids = new Set<string>();
   for (const group of actionButtonGroups.value) {
     for (const item of group.items) {
-      const panelId = item.panelId as PanelToggleId | undefined;
+      const panelId = item.panelId as PanelId | undefined;
       if (!panelId) continue;
-      if (panelVisibility.has(panelId) && panelVisibility.isMounted(panelId)) {
-        ids.add(panelId);
-        continue;
-      }
-      if (isPanelDocked(panelId)) ids.add(panelId);
+      if (panelDock.getPanelMode(panelId) !== "hidden") ids.add(panelId);
     }
   }
   return ids;

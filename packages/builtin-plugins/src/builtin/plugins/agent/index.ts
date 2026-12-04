@@ -11,22 +11,21 @@ export const agentPlugin: EditorPluginModule = {
     version: "1.0.0",
     description: "通过自然语言指令快速编辑流程图",
     category: "utility",
-    capabilities: ["command", "action-button", "overlay-panel"],
+    capabilities: ["command", "action-button", "panel"],
     enabledByDefault: true,
   },
   contributes: {
     commands: ["打开 AI 助手"],
     buttons: ["AI 助手"],
-    overlayPanels: ["AI 助手"],
+    panels: ["AI 助手"],
   },
   activate(ctx) {
-    ctx.editor.overlayPanels.register({
+    ctx.editor.panels.register({
       id: "agent-chat",
       label: "AI 助手",
       icon: "agent",
       pluginId: PLUGIN_ID,
       component: defineAsyncComponent(() => import("./AgentChatPanel.vue")),
-      visibilityMode: "self-visible",
       needsEditor: true,
       order: 40,
     });

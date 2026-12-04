@@ -1,13 +1,12 @@
 import type Editor from "../editor";
-
-export type PanelToggleId = string;
+import type { PanelId } from "./panel";
 
 export interface PanelRequest {
-  id: PanelToggleId;
+  id: PanelId;
   action: "open" | "close" | "toggle";
   detail?: unknown;
 }
 
-export function dispatchPanelToggle(editor: Editor, id: PanelToggleId, detail?: unknown) {
-  editor.overlayPanels.request(id, "toggle", detail);
+export function dispatchPanelToggle(editor: Editor, id: PanelId, detail?: unknown) {
+  editor.panels.request(id, "toggle", detail);
 }

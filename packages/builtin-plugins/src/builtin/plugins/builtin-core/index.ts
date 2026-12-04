@@ -12,7 +12,7 @@ export const builtinCorePlugin: EditorPluginModule = {
     version: "1.0.0",
     description: "提供默认命令、右键菜单、顶部操作按钮和属性面板。",
     category: "utility",
-    capabilities: ["command", "menu", "action-button", "property-panel", "overlay-panel"],
+    capabilities: ["command", "menu", "action-button", "property-panel", "panel"],
     enabledByDefault: true,
     required: true,
   },

@@ -42,6 +42,7 @@ const dragging = ref(false);
 let dragState: DragState | null = null;
 let dragRafId: number | null = null;
 let pendingDragPosition: PanelPosition | null = null;
+let suppressCollapsedClick = false;
 
 const mode = usePanelMode("shape-library");
 
@@ -88,13 +89,13 @@ function isCategoryOpen(id: string) {
 const panelClass = computed(() => [
   "fixed z-20 rounded-xl border border-base-200/80 bg-base-100/95 shadow-xl backdrop-blur overflow-hidden transition-[width] duration-200 ease-out",
   dragging.value ? "select-none" : "",
-  collapsed.value ? "w-12" : "w-64",
+  collapsed.value ? "w-28" : "w-64",
 ]);
 
 const panelStyle = computed(() => ({
   left: `${panelPosition.value.x}px`,
   top: `${panelPosition.value.y}px`,
-  height: collapsed.value ? "3.25rem" : "calc(100vh - 12rem)",
+  height: collapsed.value ? "3rem" : "calc(100vh - 12rem)",
 }));
 
 onMounted(() => {
@@ -123,6 +124,10 @@ function handleDragStart(evt: DragEvent, item: ShapeLibraryItem) {
 }
 
 function toggleCollapsed() {
+  if (suppressCollapsedClick) {
+    suppressCollapsedClick = false;
+    return;
+  }
   collapsed.value = !collapsed.value;
   panelDock.setCollapsed("shape-library", collapsed.value);
   requestAnimationFrame(clampPanelToViewport);
@@ -131,6 +136,7 @@ function toggleCollapsed() {
 function handlePanelDragStart(evt: PointerEvent) {
   if (evt.button !== 0) return;
 
+  suppressCollapsedClick = false;
   dragging.value = true;
   dragState = {
     pointerId: evt.pointerId,
@@ -147,6 +153,10 @@ function handlePanelDragStart(evt: PointerEvent) {
 
 function handlePanelDragMove(evt: PointerEvent) {
   if (!dragState || evt.pointerId !== dragState.pointerId) return;
+
+  const dx = evt.clientX - dragState.startX;
+  const dy = evt.clientY - dragState.startY;
+  if (Math.abs(dx) >= 4 || Math.abs(dy) >= 4) suppressCollapsedClick = true;
 
   pendingDragPosition = clampPanelPosition({
     x: dragState.originX + evt.clientX - dragState.startX,
@@ -268,10 +278,13 @@ function loadCategoryState() {
 <template>
   <aside v-if="mode === 'float'" ref="panelRef" :class="panelClass" :style="panelStyle">
     <div class="flex touch-none cursor-move items-center justify-between border-b border-base-200"
-      :class="collapsed ? 'px-0.5 py-1.5' : 'px-3 py-2'" title="拖动面板" @pointerdown="handlePanelDragStart">
-      <button v-if="collapsed" type="button" class="btn btn-ghost btn-sm btn-square cursor-move" title="展开图形库"
-        aria-label="展开图形库" @click.stop="toggleCollapsed" @pointerdown.stop>
-        <Icon name="shapes" class="h-3.5 w-3.5 opacity-75" />
+      :class="collapsed ? 'h-12 justify-center border-b-0 px-2' : 'px-3 py-2'" title="拖动面板"
+      @pointerdown="handlePanelDragStart">
+      <button v-if="collapsed" type="button"
+        class="btn btn-sm h-9 w-full gap-1.5 border-0 bg-transparent shadow-none cursor-move"
+        title="展开图形库" aria-label="展开图形库" @click.stop="toggleCollapsed" @pointerdown.stop="handlePanelDragStart">
+        <Icon name="shapes" class="h-4 w-4" />
+        <span class="text-sm font-medium">图形库</span>
       </button>
 
       <div v-else class="flex items-center gap-1.5 text-sm font-semibold">

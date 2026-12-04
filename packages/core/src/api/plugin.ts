@@ -61,7 +61,7 @@ export interface PluginContributionPreview {
   buttons?: string[];
   viewControls?: string[];
   propertyPanels?: string[];
-  overlayPanels?: string[];
+  panels?: string[];
   canvasOverlays?: string[];
 }
 

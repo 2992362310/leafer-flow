@@ -14,8 +14,8 @@ import {
   ViewControls,
 } from "@leafer-flow/ui";
 import CanvasLayer from "./CanvasLayer.vue";
-import Overlays from "./Overlays.vue";
-import { providePanelVisibility, usePageSetup, usePageState, useTemplateRoute } from "./lib";
+import PanelHost from "./PanelHost.vue";
+import { usePageSetup, usePageState, useTemplateRoute } from "./lib";
 
 type LogLevel = "info" | "success" | "warning" | "error";
 
@@ -30,25 +30,21 @@ const router = useRouter();
 
 const state = usePageState();
 const panelDock = providePanelDock();
-const panelVisibility = providePanelVisibility(state, panelDock);
 const { cleanupAll } = state;
 
 const selectedTool = computed(() => state.activeTool.value);
 const elementCount = computed(() => state.elementCount.value);
-const layerPanelOpen = computed(() => panelVisibility.shouldShowFloat("layer-panel"));
-const showLayerPanel = computed(() => panelVisibility.isMounted("layer-panel"));
 const zoomPercent = computed(() => state.zoomPercent.value);
 const viewControls = computed(() => {
   if (!editor.value) return [];
   return editor.value.viewControls.list();
 });
 
-const { initializeApp, bindEvents, runtime, pageCommands, overlayPanels } = usePageSetup({
+const { initializeApp, bindEvents, runtime, pageCommands, panels } = usePageSetup({
   editor,
   editorElement: editorRef,
   logRef,
   state,
-  panelVisibility,
   panelDock,
 });
 
@@ -96,7 +92,7 @@ onUnmounted(() => {
   <EditorActionBar :editor="editor" @open-plugin-market="openMarket('plugin')"
     @open-template-market="openMarket('template')" />
 
-  <LayerPanel v-if="showLayerPanel" :editor="editor" :open="layerPanelOpen" />
+  <LayerPanel :editor="editor" :open="true" />
   <EditorPanel :editor="editor" />
 
   <CanvasLayer :editor="editor" :state="state" />
@@ -105,5 +101,5 @@ onUnmounted(() => {
     <ViewControls :zoom-percent="zoomPercent" :controls="viewControls" />
   </div>
 
-  <Overlays :editor="editor" :state="state" :panels="overlayPanels" />
+  <PanelHost :editor="editor" :state="state" :panels="panels" />
 </template>

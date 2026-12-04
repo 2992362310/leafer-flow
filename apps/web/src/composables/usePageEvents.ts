@@ -1,14 +1,12 @@
 import { watch, type Ref } from "vue";
 import type { Editor } from "@leafer-flow/core";
 import type { DiagramLintUpdatedEventDetail, LintIssue } from "@leafer-flow/builtin-plugins/builtin/plugins/diagram-lint/types";
-import type { PagePanelId } from "@leafer-flow/ui/context";
+import type { usePanelDock } from "@leafer-flow/ui/composables";
 import type { PageState } from "../views/editor-page/lib/state";
 
 interface UsePageEventsOptions {
   editor: Ref<Editor | undefined>;
-  togglePanel: (id: PagePanelId) => void;
-  openPanel: (id: PagePanelId) => void;
-  closePanel: (id: PagePanelId) => void;
+  panelDock: ReturnType<typeof usePanelDock>;
   diagramLintIssues: Ref<LintIssue[]>;
   diagramLintGeneratedAt: Ref<number>;
   addCleanup: PageState["addCleanup"];
@@ -23,10 +21,10 @@ export function usePageEvents(options: UsePageEventsOptions) {
       watching = true;
       const stop = watch(options.editor, (editor, _previous, onCleanup) => {
         if (!editor) return;
-        onCleanup(editor.overlayPanels.subscribeRequests((request) => {
-          if (request.action === "open") options.openPanel(request.id);
-          else if (request.action === "close") options.closePanel(request.id);
-          else options.togglePanel(request.id);
+        onCleanup(editor.panels.subscribeRequests((request) => {
+          if (request.action === "open") options.panelDock.openPanel(request.id);
+          else if (request.action === "close") options.panelDock.closePanel(request.id);
+          else options.panelDock.togglePanel(request.id);
         }));
       }, { immediate: true, flush: "sync" });
       options.addCleanup(stop);
@@ -43,7 +41,7 @@ export function usePageEvents(options: UsePageEventsOptions) {
       const customEvent = event as CustomEvent<DiagramLintUpdatedEventDetail>;
       options.diagramLintIssues.value = customEvent.detail?.issues ?? [];
       options.diagramLintGeneratedAt.value = customEvent.detail?.generatedAt ?? Date.now();
-      options.openPanel("diagram-lint");
+      options.panelDock.openPanel("diagram-lint");
     };
 
     window.addEventListener(eventName, handleLintUpdated);

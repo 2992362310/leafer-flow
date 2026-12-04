@@ -11,22 +11,21 @@ export const minimapPlugin: EditorPluginModule = {
     version: "1.0.0",
     description: "显示画布缩略图，支持点击导航",
     category: "view",
-    capabilities: ["command", "action-button", "overlay-panel"],
+    capabilities: ["command", "action-button", "panel"],
     enabledByDefault: true,
   },
   contributes: {
     commands: ["切换缩略图"],
     buttons: ["缩略图"],
-    overlayPanels: ["缩略图"],
+    panels: ["缩略图"],
   },
   activate(ctx) {
-    ctx.editor.overlayPanels.register({
+    ctx.editor.panels.register({
       id: "minimap-panel",
       label: "缩略图",
       icon: "map",
       pluginId: PLUGIN_ID,
       component: defineAsyncComponent(() => import("./MinimapPanel.vue")),
-      visibilityMode: "self-visible",
       needsEditor: true,
       order: 50,
     });

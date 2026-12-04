@@ -262,7 +262,7 @@ const CORE_COMMANDS: CommandContribution[] = [
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
     run: (editor) => {
-      editor.overlayPanels.request("connector-panel", "open");
+      editor.panels.request("connector-panel", "open");
       return { success: true, message: "已打开连线中心" };
     },
   },

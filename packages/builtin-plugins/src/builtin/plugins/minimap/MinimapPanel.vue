@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
+import { onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import { LeaferEvent } from "leafer";
 import type Editor from "@leafer-flow/core/editor";
 import { useDraggable, usePanelDock } from "@leafer-flow/ui/composables";
@@ -11,7 +11,7 @@ interface Props {
 const props = defineProps<Props>();
 
 // UI 状态
-const { position, isDragging, startDrag } = useDraggable({
+const { position, startDrag } = useDraggable({
   initialX: window.innerWidth - 220,
   initialY: window.innerHeight - 200,
 });
@@ -21,8 +21,6 @@ const { isPanelDocked, togglePanel } = panelDock;
 const isCollapsed = ref(panelDock.isCollapsed("minimap-panel"));
 watch(isCollapsed, (collapsed) => panelDock.setCollapsed("minimap-panel", collapsed), { immediate: true });
 const canvasRef = ref<HTMLCanvasElement | null>(null);
-const containerRef = ref<HTMLElement | null>(null);
-const viewportRef = ref<HTMLElement | null>(null);
 
 // 缩略图尺寸
 const MINIMAP_WIDTH = 180;
@@ -576,7 +574,7 @@ function toggleCollapse() {
 </script>
 
 <template>
-  <div v-if="!isPanelDocked('minimap-panel')" ref="containerRef"
+  <div v-if="!isPanelDocked('minimap-panel')"
     class="card shadow-lg border border-base-200 bg-base-100/95 backdrop-blur-sm fixed overflow-hidden z-10" :style="{
       left: `${position.x}px`,
       top: `${position.y}px`,

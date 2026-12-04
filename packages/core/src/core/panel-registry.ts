@@ -1,12 +1,12 @@
-import type { OverlayPanelContribution } from "../api/overlay-panel";
+import type { PanelContribution, PanelId } from "../api/panel";
 import type { PanelRequest } from "../api/panel-toggle";
 
-export class OverlayPanelRegistry {
-  private contributions = new Map<string, OverlayPanelContribution>();
+export class PanelRegistry {
+  private contributions = new Map<PanelId, PanelContribution>();
   private listeners = new Set<() => void>();
   private requestListeners = new Set<(request: PanelRequest) => void>();
 
-  register(panel: OverlayPanelContribution): () => void {
+  register(panel: PanelContribution): () => void {
     if (!panel.id.trim()) throw new Error("Panel id must not be empty");
     if (this.contributions.has(panel.id)) throw new Error(`Panel already registered: ${panel.id}`);
     this.contributions.set(panel.id, panel);
@@ -40,7 +40,7 @@ export class OverlayPanelRegistry {
     for (const listener of this.listeners) listener();
   }
 
-  list(): OverlayPanelContribution[] {
+  list(): PanelContribution[] {
     return [...this.contributions.values()].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   }
 

@@ -1,22 +1,22 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { Editor } from "@leafer-flow/core";
-import type { OverlayPanelContribution } from "@leafer-flow/core/api/overlay-panel";
-import { resolveOverlayPanelDefs, useInjectedPanelVisibility, type OverlayPanelContext, type PageState } from "./lib";
+import type { PanelContribution } from "@leafer-flow/core/api/panel";
+import { usePanelDock } from "@leafer-flow/ui/composables";
+import { resolvePanelDefs, type PanelContext, type PageState } from "./lib";
 
 const props = defineProps<{
   editor: Editor | undefined;
   state: PageState;
-  panels: OverlayPanelContribution[];
+  panels: PanelContribution[];
 }>();
 
-const visibility = useInjectedPanelVisibility();
+const panelDock = usePanelDock();
+const panelDefs = computed(() => resolvePanelDefs(props.panels));
 
-const overlayPanelDefs = computed(() => resolveOverlayPanelDefs(props.panels));
-
-const panelContext = computed<OverlayPanelContext>(() => ({
+const panelContext = computed<PanelContext>(() => ({
   editor: props.editor,
-  visibility,
+  panelDock,
   diagramLintIssues: props.state.diagramLintIssues.value,
   diagramLintGeneratedAt: props.state.diagramLintGeneratedAt.value,
   onPluginMarketChanged: () => {
@@ -26,7 +26,7 @@ const panelContext = computed<OverlayPanelContext>(() => ({
 </script>
 
 <template>
-  <template v-for="def in overlayPanelDefs" :key="def.id">
+  <template v-for="def in panelDefs" :key="def.id">
     <component :is="def.component" v-if="def.shouldMount(panelContext)" v-bind="def.getBindings(panelContext)"
       v-on="def.getListeners?.(panelContext) ?? {}" />
   </template>

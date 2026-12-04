@@ -138,7 +138,7 @@ export class PluginManager {
       () => this.editor.unregisterToolsByPlugin(id),
       ...[
         this.editor.commands, this.editor.menus, this.editor.actionButtons,
-        this.editor.viewControls, this.editor.propertyPanels, this.editor.overlayPanels, this.editor.nodeTypes,
+        this.editor.viewControls, this.editor.propertyPanels, this.editor.panels, this.editor.nodeTypes,
       ].map((registry) => () => registry.unregisterByPlugin(id)),
     ];
     for (const cleanup of cleanupSteps) {

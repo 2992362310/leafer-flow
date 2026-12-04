@@ -1,24 +1,16 @@
 <script setup lang="ts">
-import { inject, ref } from "vue";
-import type { DockPanelId } from "../composables/usePanelDock";
+import { ref } from "vue";
+import type { PanelId } from "@leafer-flow/core/api/panel";
 import { usePanelDock } from "../composables/usePanelDock";
-import { PANEL_VISIBILITY_KEY } from "../context";
-
 const { dockedPanels, activeFlyoutId, isFlyoutOpen, togglePanel, moveDockedPanel } = usePanelDock();
-const panelVisibility = inject(PANEL_VISIBILITY_KEY, null);
+const dragSourceId = ref<PanelId | null>(null);
+const dragTargetId = ref<PanelId | null>(null);
 
-const dragSourceId = ref<DockPanelId | null>(null);
-const dragTargetId = ref<DockPanelId | null>(null);
-
-function handlePanelToggle(id: DockPanelId) {
-  if (panelVisibility?.has(id)) {
-    panelVisibility.toggle(id);
-  } else {
-    togglePanel(id);
-  }
+function handlePanelToggle(id: PanelId) {
+  togglePanel(id);
 }
 
-function handleDragStart(id: DockPanelId, evt: DragEvent) {
+function handleDragStart(id: PanelId, evt: DragEvent) {
   dragSourceId.value = id;
   if (evt.dataTransfer) {
     evt.dataTransfer.effectAllowed = "move";
@@ -26,12 +18,12 @@ function handleDragStart(id: DockPanelId, evt: DragEvent) {
   }
 }
 
-function handleDragOver(id: DockPanelId, evt: DragEvent) {
+function handleDragOver(id: PanelId, evt: DragEvent) {
   evt.preventDefault();
   dragTargetId.value = id;
 }
 
-function handleDrop(id: DockPanelId, evt: DragEvent) {
+function handleDrop(id: PanelId, evt: DragEvent) {
   evt.preventDefault();
   if (!dragSourceId.value) return;
   moveDockedPanel(dragSourceId.value, id);

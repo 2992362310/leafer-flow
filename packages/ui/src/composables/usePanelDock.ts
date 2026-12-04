@@ -1,9 +1,8 @@
 import { computed, inject, provide, ref, shallowRef, type InjectionKey } from "vue";
+import type { PanelId, PanelMode } from "@leafer-flow/core/api/panel";
 
-export type DockPanelId = string;
-
-export interface DockPanelMeta {
-  id: DockPanelId;
+export interface PanelMeta {
+  id: PanelId;
   label: string;
   icon: string;
 }
@@ -12,7 +11,7 @@ const STORAGE_KEY = "leafer-flow-docked-panels";
 const HIDDEN_FLOAT_KEY = "leafer-flow-hidden-float-panels";
 const COLLAPSED_KEY = "leafer-flow-collapsed-panels";
 
-const hostPanelMeta: Record<DockPanelId, DockPanelMeta> = {
+const basePanelMeta: Record<PanelId, PanelMeta> = {
   "shape-library": { id: "shape-library", label: "图形库", icon: "shapes" },
   "property-panel": { id: "property-panel", label: "属性", icon: "sliders" },
   "layer-panel": { id: "layer-panel", label: "图层", icon: "layer" },
@@ -22,14 +21,14 @@ const hostPanelMeta: Record<DockPanelId, DockPanelMeta> = {
 };
 
 export function createPanelDock() {
-  const panelMetaMap = shallowRef(new Map(Object.entries(hostPanelMeta)));
-  const dockedIds = ref<DockPanelId[]>([]);
-  const hiddenFloatIds = ref<DockPanelId[]>([]);
-  const collapsedIds = ref<DockPanelId[]>([]);
-  const activeFlyoutId = ref<DockPanelId | null>(null);
+  const panelMetaMap = shallowRef(new Map(Object.entries(basePanelMeta)));
+  const dockedIds = ref<PanelId[]>([]);
+  const hiddenFloatIds = ref<PanelId[]>([]);
+  const collapsedIds = ref<PanelId[]>([]);
+  const activeFlyoutId = ref<PanelId | null>(null);
   let initialized = false;
 
-  function isDockPanelId(value: string): value is DockPanelId {
+  function isPanelId(value: string): value is PanelId {
     return typeof value === "string" && value.trim().length > 0;
   }
 
@@ -46,15 +45,17 @@ export function createPanelDock() {
       } else {
         const parsed = JSON.parse(raw) as string[];
         if (Array.isArray(parsed)) {
-          dockedIds.value = parsed.filter((id) => isDockPanelId(id) && id !== "tool-manager");
-          if (dockedIds.value.length !== parsed.length) persist();
+          const filtered = parsed.filter((id) => isPanelId(id));
+          dockedIds.value = normalizeDockedIds(filtered);
+          if (dockedIds.value.length !== parsed.length
+            || dockedIds.value.some((id, index) => id !== parsed[index])) persist();
         }
       }
 
       const hiddenRaw = window.localStorage.getItem(HIDDEN_FLOAT_KEY);
       if (hiddenRaw) {
         const hidden = JSON.parse(hiddenRaw) as string[];
-        if (Array.isArray(hidden)) hiddenFloatIds.value = hidden.filter(isDockPanelId);
+        if (Array.isArray(hidden)) hiddenFloatIds.value = hidden.filter(isPanelId);
       } else {
         hiddenFloatIds.value = ["shape-library"];
         persistHiddenFloats();
@@ -63,7 +64,7 @@ export function createPanelDock() {
       const collapsedRaw = window.localStorage.getItem(COLLAPSED_KEY);
       if (collapsedRaw) {
         const collapsed = JSON.parse(collapsedRaw) as string[];
-        if (Array.isArray(collapsed)) collapsedIds.value = collapsed.filter(isDockPanelId);
+        if (Array.isArray(collapsed)) collapsedIds.value = collapsed.filter(isPanelId);
       }
     } catch (error) {
       console.warn("读取停靠面板状态失败", error);
@@ -99,13 +100,18 @@ export function createPanelDock() {
 
   ensureInitialized();
 
-  const dockedPanels = computed(() => dockedIds.value.flatMap((id) => {
+  function normalizeDockedIds(ids: PanelId[]) {
+    if (!ids.includes("action-bar")) return ids;
+    return ["action-bar", ...ids.filter((id) => id !== "action-bar")];
+  }
+
+  const dockedPanels = computed(() => normalizeDockedIds(dockedIds.value).flatMap((id) => {
     const meta = panelMetaMap.value.get(id);
     return meta ? [meta] : [];
   }));
 
-  function syncPanels(panels: DockPanelMeta[]) {
-    const next = new Map(Object.entries(hostPanelMeta));
+  function syncPanels(panels: PanelMeta[]) {
+    const next = new Map(Object.entries(basePanelMeta));
     for (const panel of panels) next.set(panel.id, panel);
     const removed = new Set([...panelMetaMap.value.keys()].filter((id) => !next.has(id)));
     panelMetaMap.value = next;
@@ -121,32 +127,32 @@ export function createPanelDock() {
     }
 
     if (removed.size) {
-      dockedIds.value = dockedIds.value.filter((id) => !removed.has(id));
+      dockedIds.value = normalizeDockedIds(dockedIds.value.filter((id) => !removed.has(id)));
       if (activeFlyoutId.value && removed.has(activeFlyoutId.value)) activeFlyoutId.value = null;
       persist();
     }
   }
 
-  function isPanelDocked(id: DockPanelId) {
+  function isPanelDocked(id: PanelId) {
     return dockedIds.value.includes(id);
   }
 
-  function dockPanel(id: DockPanelId) {
+  function dockPanel(id: PanelId) {
     if (!panelMetaMap.value.has(id) || isPanelDocked(id)) return;
-    dockedIds.value = [...dockedIds.value, id];
+    dockedIds.value = normalizeDockedIds([...dockedIds.value, id]);
     // Keep the panel visible as a flyout after docking; otherwise it becomes "hidden".
     activeFlyoutId.value = id;
     persist();
   }
 
-  function undockPanel(id: DockPanelId) {
+  function undockPanel(id: PanelId) {
     if (!isPanelDocked(id)) return;
     dockedIds.value = dockedIds.value.filter((item) => item !== id);
     if (activeFlyoutId.value === id) activeFlyoutId.value = null;
     persist();
   }
 
-  function moveDockedPanel(sourceId: DockPanelId, targetId: DockPanelId) {
+  function moveDockedPanel(sourceId: PanelId, targetId: PanelId) {
     if (sourceId === targetId) return;
     const sourceIndex = dockedIds.value.indexOf(sourceId);
     const targetIndex = dockedIds.value.indexOf(targetId);
@@ -155,15 +161,15 @@ export function createPanelDock() {
     const next = [...dockedIds.value];
     const [moved] = next.splice(sourceIndex, 1);
     next.splice(targetIndex, 0, moved);
-    dockedIds.value = next;
+    dockedIds.value = normalizeDockedIds(next);
     persist();
   }
 
-  function isFloatHidden(id: DockPanelId) {
+  function isFloatHidden(id: PanelId) {
     return hiddenFloatIds.value.includes(id);
   }
 
-  function setFloatHidden(id: DockPanelId, hidden: boolean) {
+  function setFloatHidden(id: PanelId, hidden: boolean) {
     const next = hiddenFloatIds.value.filter((item) => item !== id);
     if (hidden) next.push(id);
     if (next.length === hiddenFloatIds.value.length && next.every((item, index) => item === hiddenFloatIds.value[index])) {
@@ -173,7 +179,7 @@ export function createPanelDock() {
     persistHiddenFloats();
   }
 
-  function toggleFlyout(id: DockPanelId) {
+  function toggleFlyout(id: PanelId) {
     if (!panelMetaMap.value.has(id) || !isPanelDocked(id)) return;
     activeFlyoutId.value = activeFlyoutId.value === id ? null : id;
   }
@@ -182,11 +188,11 @@ export function createPanelDock() {
     activeFlyoutId.value = null;
   }
 
-  function isFlyoutOpen(id: DockPanelId) {
+  function isFlyoutOpen(id: PanelId) {
     return activeFlyoutId.value === id;
   }
 
-  function openPanel(id: DockPanelId) {
+  function openPanel(id: PanelId) {
     if (isPanelDocked(id)) {
       activeFlyoutId.value = id;
       return;
@@ -194,7 +200,7 @@ export function createPanelDock() {
     setFloatHidden(id, false);
   }
 
-  function closePanel(id: DockPanelId) {
+  function closePanel(id: PanelId) {
     if (isPanelDocked(id)) {
       closeFlyout();
       return;
@@ -202,7 +208,7 @@ export function createPanelDock() {
     setFloatHidden(id, true);
   }
 
-  function togglePanel(id: DockPanelId) {
+  function togglePanel(id: PanelId) {
     if (isPanelDocked(id)) {
       toggleFlyout(id);
       return;
@@ -210,22 +216,22 @@ export function createPanelDock() {
     setFloatHidden(id, !isFloatHidden(id));
   }
 
-  function isCollapsed(id: DockPanelId) {
+  function isCollapsed(id: PanelId) {
     return collapsedIds.value.includes(id);
   }
 
-  function setCollapsed(id: DockPanelId, collapsed: boolean) {
+  function setCollapsed(id: PanelId, collapsed: boolean) {
     const next = collapsedIds.value.filter((item) => item !== id);
     if (collapsed) next.push(id);
     collapsedIds.value = next;
     persistCollapsed();
   }
 
-  function toggleCollapsed(id: DockPanelId) {
+  function toggleCollapsed(id: PanelId) {
     setCollapsed(id, !isCollapsed(id));
   }
 
-  function getPanelMode(id: DockPanelId): "float" | "flyout" | "hidden" {
+  function getPanelMode(id: PanelId): PanelMode {
     if (!isPanelDocked(id)) return isFloatHidden(id) ? "hidden" : "float";
     return isFlyoutOpen(id) ? "flyout" : "hidden";
   }
@@ -266,7 +272,7 @@ export function usePanelDock() {
 }
 
 /** 返回面板当前渲染模式：float（浮动）| flyout（槽位弹出）| hidden（已收起，不渲染） */
-export function usePanelMode(id: DockPanelId) {
+export function usePanelMode(id: PanelId) {
   const dock = usePanelDock();
-  return computed((): "float" | "flyout" | "hidden" => dock.getPanelMode(id));
+  return computed((): PanelMode => dock.getPanelMode(id));
 }

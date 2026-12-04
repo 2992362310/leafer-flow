@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { IconName } from "../assets/icons";
 import type { Editor } from "@leafer-flow/core";
-import type { DockPanelId } from "../composables/usePanelDock";
+import type { PanelId } from "@leafer-flow/core/api/panel";
 import { useDraggable } from "../composables/useDraggable";
 import { usePanelDock, usePanelMode } from "../composables/usePanelDock";
 import PanelFlyoutWrapper from "./PanelFlyoutWrapper.vue";
@@ -11,7 +11,7 @@ const props = withDefaults(
   defineProps<{
     open: boolean;
     editor?: Editor;
-    panelId: DockPanelId;
+    panelId: PanelId;
     title: string;
     icon: IconName;
     layout?: "list" | "grid";

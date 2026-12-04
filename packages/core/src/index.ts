@@ -1,6 +1,7 @@
 export { default as Editor } from './editor';
 export { getZoomPercent } from './action/do-view';
 export type { EditorPluginModule, PluginContext, EditorPluginManifest } from './api/plugin';
+export type { PanelContribution, PanelId, PanelMode } from './api/panel';
 export type { ToolContribution } from './api/tool';
 export type { CommandContribution, CommandResult } from './api/command';
 export { DocumentStore } from './document/document-store';

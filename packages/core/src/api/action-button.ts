@@ -1,5 +1,5 @@
 import type { IconName } from "./icon";
-import type { PanelToggleId } from "./panel-toggle";
+import type { PanelId } from "./panel";
 
 export type ActionButtonKind = "button" | "panel";
 
@@ -19,7 +19,7 @@ export interface ActionButtonItemContribution {
   /** Optional section title inside popup panels. */
   section?: string;
   /** When set, ActionBar can highlight the button if this panel is open or docked. */
-  panelId?: PanelToggleId;
+  panelId?: PanelId;
 }
 
 export interface ActionButtonSelectOption<T extends string | boolean = string | boolean> {

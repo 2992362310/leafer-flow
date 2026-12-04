@@ -63,7 +63,7 @@ export function useEditorCommands({
     if (!editor.value) return;
     if (evt.command === TOOL_NAME.DRAW_ARROW) {
       // Always surface the connector hub; docked panels open as flyout.
-      editor.value.overlayPanels.request("connector-panel", "open");
+      editor.value.panels.request("connector-panel", "open");
       // Already drawing: only surface the panel, don't restart the tool mid-stroke.
       if (activeTool.value === TOOL_NAME.DRAW_ARROW) {
         logRef.value?.addLog({ message: "连线中心已打开", level: "info" });

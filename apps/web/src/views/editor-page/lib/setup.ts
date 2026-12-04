@@ -5,12 +5,12 @@ import {
   useSelectionMarquee,
   useShapeDrop,
   useEditorCommands,
-  useOverlayPanels,
+  usePanels,
   type usePanelDock,
 } from "@leafer-flow/ui/composables";
 import { useEditorAppInit } from "../../../composables/useEditorAppInit";
 import { usePageEvents } from "../../../composables/usePageEvents";
-import { providePageCommands, type PanelVisibility } from "@leafer-flow/ui/context";
+import { providePageCommands } from "@leafer-flow/ui/context";
 import type { PageState } from "./state";
 
 type LogLevel = "info" | "success" | "warning" | "error";
@@ -24,16 +24,14 @@ interface UsePageSetupOptions {
   editorElement: Ref<HTMLElement | null>;
   logRef: Ref<EditorLogRef | null>;
   state: PageState;
-  panelVisibility: PanelVisibility;
   panelDock: ReturnType<typeof usePanelDock>;
 }
 
 export function usePageSetup(options: UsePageSetupOptions) {
   const runtime = useRuntimeContributions();
-  const overlayPanels = useOverlayPanels(options.editor);
-  watch(overlayPanels, (panels) => {
-    options.state.syncPanels(panels.map((panel) => panel.id));
-    options.panelDock.syncPanels(panels.map((panel) => ({
+  const panels = usePanels(options.editor);
+  watch(panels, (contributions) => {
+    options.panelDock.syncPanels(contributions.map((panel) => ({
       id: panel.id,
       label: panel.label,
       icon: panel.icon ?? "settings",
@@ -81,9 +79,7 @@ export function usePageSetup(options: UsePageSetupOptions) {
 
   const { bindEvents } = usePageEvents({
     editor: options.editor,
-    togglePanel: options.panelVisibility.toggle,
-    openPanel: options.panelVisibility.open,
-    closePanel: options.panelVisibility.closeFloat,
+    panelDock: options.panelDock,
     diagramLintIssues: options.state.diagramLintIssues,
     diagramLintGeneratedAt: options.state.diagramLintGeneratedAt,
     addCleanup: options.state.addCleanup,
@@ -111,6 +107,6 @@ export function usePageSetup(options: UsePageSetupOptions) {
     bindEvents,
     pageCommands,
     runtime,
-    overlayPanels,
+    panels,
   };
 }

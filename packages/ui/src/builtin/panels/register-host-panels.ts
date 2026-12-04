@@ -8,83 +8,76 @@ import {
   LAYER_TOOLS_PANEL_SECTIONS,
 } from "../action-tool-panels";
 
-export function registerHostOverlayPanels(
+export function registerHostPanels(
   editor: Editor,
   marketPanels: { pluginMarket: Component; templateMarket: Component },
 ) {
-  editor.overlayPanels.register({
+  editor.panels.register({
     id: "canvas-search",
     label: "搜索",
     icon: "search",
     pluginId: BUILTIN_PLUGIN_ID,
     component: defineAsyncComponent(() => import("../../components/CanvasSearch.vue")),
-    visibilityMode: "open-prop",
     needsEditor: true,
     order: 10,
   });
 
-  editor.overlayPanels.register({
+  editor.panels.register({
     id: "history-panel",
     label: "历史",
     icon: "history",
     pluginId: BUILTIN_PLUGIN_ID,
     component: defineAsyncComponent(() => import("../../components/HistoryPanel.vue")),
-    visibilityMode: "open-prop",
     needsEditor: true,
     order: 20,
   });
 
-  editor.overlayPanels.register({
+  editor.panels.register({
     id: "plugin-market",
     label: "插件市场",
     icon: "plugin",
     pluginId: BUILTIN_PLUGIN_ID,
     component: marketPanels.pluginMarket,
-    visibilityMode: "open-prop",
     needsEditor: false,
     order: 30,
   });
 
-  editor.overlayPanels.register({
+  editor.panels.register({
     id: "shortcut-help",
     label: "快捷键",
     icon: "info",
     pluginId: BUILTIN_PLUGIN_ID,
     component: defineAsyncComponent(() => import("../../components/ShortcutHelp.vue")),
-    visibilityMode: "open-prop",
     needsEditor: false,
     order: 35,
   });
 
-  editor.overlayPanels.register({
+  editor.panels.register({
     id: "drawing-settings",
     label: "绘图设置",
     icon: "settings",
     pluginId: BUILTIN_PLUGIN_ID,
     component: defineAsyncComponent(() => import("../../components/DrawingSettingsPanel.vue")),
-    visibilityMode: "open-prop",
     needsEditor: false,
     order: 36,
   });
 
-  editor.overlayPanels.register({
+  editor.panels.register({
     id: "template-market",
     label: "模板市场",
     icon: "template",
     pluginId: BUILTIN_PLUGIN_ID,
     component: marketPanels.templateMarket,
-    visibilityMode: "open-prop",
     needsEditor: true,
     order: 37,
   });
 
-  editor.overlayPanels.register({
+  editor.panels.register({
     id: "align-panel",
     label: "对齐与分布",
     icon: "align_center",
     pluginId: BUILTIN_PLUGIN_ID,
     component: defineAsyncComponent(() => import("../../components/ActionToolPanel.vue")),
-    visibilityMode: "open-prop",
     needsEditor: true,
     order: 40,
     props: {
@@ -96,24 +89,22 @@ export function registerHostOverlayPanels(
     },
   });
 
-  editor.overlayPanels.register({
+  editor.panels.register({
     id: "connector-panel",
     label: "连线中心",
     icon: "draw_arrow",
     pluginId: BUILTIN_PLUGIN_ID,
     component: defineAsyncComponent(() => import("../../components/ConnectorPanel.vue")),
-    visibilityMode: "open-prop",
     needsEditor: true,
     order: 39,
   });
 
-  editor.overlayPanels.register({
+  editor.panels.register({
     id: "layer-tools-panel",
     label: "图层与状态",
     icon: "layer",
     pluginId: BUILTIN_PLUGIN_ID,
     component: defineAsyncComponent(() => import("../../components/ActionToolPanel.vue")),
-    visibilityMode: "open-prop",
     needsEditor: true,
     order: 41,
     props: {
@@ -125,13 +116,12 @@ export function registerHostOverlayPanels(
     },
   });
 
-  editor.overlayPanels.register({
+  editor.panels.register({
     id: "export-panel",
     label: "导出",
     icon: "export",
     pluginId: BUILTIN_PLUGIN_ID,
     component: defineAsyncComponent(() => import("../../components/ActionToolPanel.vue")),
-    visibilityMode: "open-prop",
     needsEditor: true,
     order: 42,
     props: {

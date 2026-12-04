@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { inject } from "vue";
-import { usePanelDock, type DockPanelId } from "../composables/usePanelDock";
+import { usePanelDock } from "../composables/usePanelDock";
+import type { PanelId } from "@leafer-flow/core/api/panel";
 import type { IconName } from "../assets/icons";
-import { PANEL_VISIBILITY_KEY } from "../context/panel-visibility";
-
 const props = withDefaults(
   defineProps<{
-    panelId: DockPanelId;
+    panelId: PanelId;
     title: string;
     icon: IconName;
     width?: number;
@@ -17,15 +15,10 @@ const props = withDefaults(
 );
 
 const { undockPanel, openPanel } = usePanelDock();
-const panelVisibility = inject(PANEL_VISIBILITY_KEY, null);
-
 function handleUndock() {
   const id = props.panelId;
   undockPanel(id);
   openPanel(id);
-  if (panelVisibility?.has(id)) {
-    panelVisibility.open(id);
-  }
 }
 </script>
 

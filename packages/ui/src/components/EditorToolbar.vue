@@ -54,8 +54,10 @@ const selectTool = computed<ToolItem>(() => {
 
 const viewTools = computed(() => {
   const viewGroup = (props.groups ?? []).find((group) => group.id === "view");
-  const panItem = viewGroup?.items.find((item) => item.tool === TOOL_NAME.PAN);
-  return panItem ? toToolItems([panItem]) : [];
+  const items = [TOOL_NAME.PAN, TOOL_NAME.ZOOM]
+    .map((tool) => viewGroup?.items.find((item) => item.tool === tool))
+    .filter((item): item is ToolToolbarItem => Boolean(item));
+  return toToolItems(items);
 });
 
 /** Keep connector as a first-class primary tool, not buried in shape groups. */

@@ -53,7 +53,7 @@ export const autoLayoutPlugin: EditorPluginModule = {
     version: "1.2.0",
     description: "根据连接关系自动排列节点位置",
     category: "layout",
-    capabilities: ["command", "action-button", "overlay-panel"],
+    capabilities: ["command", "action-button", "panel"],
     enabledByDefault: true,
   },
   contributes: {
@@ -70,16 +70,15 @@ export const autoLayoutPlugin: EditorPluginModule = {
       "全图从右到左布局",
     ],
     buttons: ["智能布局"],
-    overlayPanels: ["智能布局"],
+    panels: ["智能布局"],
   },
   activate(ctx) {
-    ctx.editor.overlayPanels.register({
+    ctx.editor.panels.register({
       id: "auto-layout-panel",
       label: "智能布局",
       icon: "auto-layout",
       pluginId: PLUGIN_ID,
       component: defineAsyncComponent(() => import("../../../components/AutoLayoutPanel.vue")),
-      visibilityMode: "open-prop",
       needsEditor: true,
       order: 65,
     });

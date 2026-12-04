@@ -33,7 +33,7 @@
     "./api/action-button": "./src/api/action-button.ts",
     "./api/command": "./src/api/command.ts",
     "./api/menu": "./src/api/menu.ts",
-    "./api/overlay-panel": "./src/api/overlay-panel.ts",
+    "./api/panel": "./src/api/panel.ts",
     "./api/panel-toggle": "./src/api/panel-toggle.ts",
     "./api/plugin": "./src/api/plugin.ts",
     "./api/property-panel": "./src/api/property-panel.ts",

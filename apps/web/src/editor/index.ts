@@ -2,7 +2,7 @@ import { Editor, getZoomPercent } from "@leafer-flow/core";
 import { builtinPlugins } from "./builtin-plugins";
 import { getEnabledPluginIds } from "./plugins/market/builtin-registry";
 import { defineAsyncComponent } from "vue";
-import { registerDefaultPropertyPanels, registerHostOverlayPanels } from "@leafer-flow/ui";
+import { registerDefaultPropertyPanels, registerHostPanels } from "@leafer-flow/ui";
 
 export async function initEditor(view: HTMLElement) {
   const editor = new Editor({
@@ -21,7 +21,7 @@ export async function initEditor(view: HTMLElement) {
   try {
     await activateEnabledPlugins(editor);
     registerDefaultPropertyPanels(editor);
-    registerHostOverlayPanels(editor, {
+    registerHostPanels(editor, {
       pluginMarket: defineAsyncComponent(() => import("../components/PluginMarket/PluginMarketDrawer.vue")),
       templateMarket: defineAsyncComponent(() => import("../components/TemplateMarket/TemplateMarketDrawer.vue")),
     });

@@ -92,7 +92,7 @@ export const diagramLintPlugin: EditorPluginModule = {
     version: "0.1.0",
     description: "检测流程图常见问题并提供基础修复能力。",
     category: "utility",
-    capabilities: ["command", "action-button", "overlay-panel"],
+    capabilities: ["command", "action-button", "panel"],
     enabledByDefault: true,
   },
   contributes: {
@@ -110,16 +110,15 @@ export const diagramLintPlugin: EditorPluginModule = {
       "定位路径节点",
     ],
     buttons: ["规范检查 Pro"],
-    overlayPanels: ["规范检查"],
+    panels: ["规范检查"],
   },
   activate(ctx) {
-    ctx.editor.overlayPanels.register({
+    ctx.editor.panels.register({
       id: "diagram-lint",
       label: "规范检查",
       icon: "warning",
       pluginId: PLUGIN_ID,
       component: defineAsyncComponent(() => import("./DiagramLintPanel.vue")),
-      visibilityMode: "open-prop",
       needsEditor: false,
       order: 70,
     });
