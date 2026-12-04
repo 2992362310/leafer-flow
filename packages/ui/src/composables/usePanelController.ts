@@ -61,7 +61,7 @@ export function usePanelController(panelId: PanelId, options: PanelControllerOpt
     open: () => dock.openPanel(panelId),
     close: () => dock.closePanel(panelId),
     toggle: () => dock.togglePanel(panelId),
-    dock: () => dock.dockPanel(panelId),
+    dock: (dockOptions?: { open?: boolean }) => dock.dockPanel(panelId, dockOptions),
     undock: () => dock.undockPanel(panelId),
   };
 }

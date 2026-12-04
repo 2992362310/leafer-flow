@@ -31,13 +31,11 @@ const props = withDefaults(
     initialPosition?: { x: number; y: number };
     panelWidth?: number;
     panelHeight?: number;
-    /** 内容区附加样式类。 */
-    bodyClass?: string;
-    /** 隐藏关闭按钮。 */
-    hideClose?: boolean;
-    /** 隐藏收纳/移出按钮。 */
-    hideDock?: boolean;
-  }>(),
+  /** 内容区附加样式类。 */
+  bodyClass?: string;
+  /** 隐藏"位置"操作（收纳到右侧栏 / 移出槽位 / 收起弹出）。 */
+  hideDock?: boolean;
+}>(),
   {
     width: 288,
     floatWidth: 288,
@@ -49,7 +47,6 @@ const props = withDefaults(
     panelWidth: 288,
     panelHeight: 360,
     bodyClass: "",
-    hideClose: false,
     hideDock: false,
   },
 );
@@ -122,25 +119,29 @@ function handleHeaderMouseDown(event: MouseEvent) {
         <div class="flex shrink-0 items-center gap-1" @mousedown.stop @click.stop>
           <slot name="actions" />
 
+          <!-- 浮动态：让面板从眼前消失只有一条路——收进右侧栏成为固定项。 -->
           <button v-if="!hideDock && isFloat" type="button" class="btn btn-ghost btn-xs btn-square"
-            title="收纳到右侧槽" aria-label="收纳到右侧槽" @click.stop="panel.dock()">
+            title="收起到右侧栏" aria-label="收起到右侧栏" @click.stop="panel.dock({ open: false })">
             <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
           </button>
-          <button v-else-if="!hideDock && isFlyout" type="button" class="btn btn-ghost btn-xs btn-square"
-            title="移出槽位，恢复浮动" aria-label="移出槽位" @click.stop="panel.undock()">
-            <Icon name="arrow-up" class="h-3.5 w-3.5 -rotate-90" />
-          </button>
 
-          <button v-if="collapsible" type="button" class="btn btn-ghost btn-xs btn-square"
+          <!-- 栏内弹出态：收起只是合上弹窗（图标留在栏里），移出槽位才恢复浮动。 -->
+          <template v-else-if="!hideDock && isFlyout">
+            <button type="button" class="btn btn-ghost btn-xs btn-square" title="收起" aria-label="收起"
+              @click.stop="panel.close()">
+              <Icon name="arrow-down" class="h-3.5 w-3.5" />
+            </button>
+            <button type="button" class="btn btn-ghost btn-xs btn-square" title="移出槽位，恢复浮动"
+              aria-label="移出槽位，恢复浮动" @click.stop="panel.undock()">
+              <Icon name="arrow-up" class="h-3.5 w-3.5 -rotate-90" />
+            </button>
+          </template>
+
+          <!-- 折叠只对浮动形态有意义：栏内已经是收起态。 -->
+          <button v-if="collapsible && isFloat" type="button" class="btn btn-ghost btn-xs btn-square"
             :title="isCollapsed ? '展开' : '折叠'" :aria-label="isCollapsed ? '展开' : '折叠'"
             @click.stop="panel.toggleCollapse(panel.isDragging.value)">
             <Icon :name="isCollapsed ? 'arrow-down' : 'arrow-up'" class="h-3.5 w-3.5" />
-          </button>
-
-          <button v-if="!hideClose" type="button" class="btn btn-ghost btn-xs btn-square"
-            :title="isFlyout ? '收起' : '收起到右侧栏'" :aria-label="isFlyout ? '收起' : '收起到右侧栏'"
-            @click.stop="panel.close()">
-            ✕
           </button>
         </div>
       </header>

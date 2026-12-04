@@ -240,3 +240,32 @@ test('closing a floating panel pins it to the rail instead of making it disappea
     assert.equal(dock.isPanelDocked('event-log'), false);
     assert.equal(dock.getPanelMode('event-log'), 'float');
 });
+
+test('docking a panel pins it collapsed and leaves the flyout for an explicit open', () => {
+    const storage = new Map();
+    const { createPanelDock } = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, {
+        window: {
+            localStorage: {
+                getItem: key => storage.get(key) ?? null,
+                setItem: (key, value) => storage.set(key, value),
+            }
+        },
+    });
+    const dock = createPanelDock();
+
+    // 收纳（open: false）：面板变成栏里的图标，不弹出。
+    dock.dockPanel('status-bar', { open: false });
+    assert.equal(dock.isPanelDocked('status-bar'), true);
+    assert.equal(dock.isFlyoutOpen('status-bar'), false);
+    assert.equal(dock.getPanelMode('status-bar'), 'hidden');
+
+    // 点栏里的图标才展开成 flyout。
+    dock.togglePanel('status-bar');
+    assert.equal(dock.isFlyoutOpen('status-bar'), true);
+    assert.equal(dock.getPanelMode('status-bar'), 'flyout');
+
+    // 默认的 dockPanel 仍会直接弹出。
+    dock.undockPanel('status-bar');
+    dock.dockPanel('status-bar');
+    assert.equal(dock.isFlyoutOpen('status-bar'), true);
+});
