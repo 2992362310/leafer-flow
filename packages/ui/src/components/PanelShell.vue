@@ -74,10 +74,11 @@ const rootStyle = computed(() => {
   if (isFlyout.value) {
     return {
       position: "fixed",
-      right: "3.5rem",
+      // 右侧让开收纳栏（两列图标约 80px 宽）。
+      right: "5.5rem",
       top: "4rem",
       width: `${props.width}px`,
-      maxWidth: "calc(100vw - 4.5rem)",
+      maxWidth: "calc(100vw - 6.5rem)",
       height: props.fillHeight ? "calc(100vh - 5rem)" : undefined,
       maxHeight: "calc(100vh - 5rem)",
     } as const;

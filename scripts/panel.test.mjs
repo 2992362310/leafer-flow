@@ -269,3 +269,31 @@ test('docking a panel pins it collapsed and leaves the flyout for an explicit op
     dock.dockPanel('status-bar');
     assert.equal(dock.isFlyoutOpen('status-bar'), true);
 });
+
+test('the rail lists every available panel so none can be stranded', () => {
+    const storage = new Map();
+    const { createPanelDock } = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, {
+        window: {
+            localStorage: {
+                getItem: key => storage.get(key) ?? null,
+                setItem: (key, value) => storage.set(key, value),
+            }
+        },
+    });
+    const dock = createPanelDock();
+    dock.syncPanels([
+        { id: 'example.plugin-panel', label: 'Plugin panel', icon: 'settings' },
+    ]);
+
+    const ids = dock.availablePanels.value.map(panel => panel.id);
+    // 宿主面板全部在列（事件日志、状态信息本来没有任何别的入口）。
+    for (const id of ['shape-library', 'property-panel', 'layer-panel', 'action-bar', 'event-log', 'status-bar']) {
+        assert.ok(ids.includes(id), `缺少宿主面板: ${id}`);
+    }
+    assert.ok(ids.includes('example.plugin-panel'));
+
+    // 未打开的面板也列出，点击即可调出（宿主面板默认是浮动可见的）。
+    assert.equal(dock.getPanelMode('example.plugin-panel'), 'hidden');
+    dock.togglePanel('example.plugin-panel');
+    assert.equal(dock.getPanelMode('example.plugin-panel'), 'float');
+});

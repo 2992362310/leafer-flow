@@ -34,6 +34,9 @@ const basePanelMeta: Record<PanelId, PanelMeta> = {
   "status-bar": { id: "status-bar", label: "状态信息", icon: "info" },
 };
 
+/** 宿主面板在收纳栏里的固定顺序。 */
+const basePanelOrder: PanelId[] = Object.keys(basePanelMeta);
+
 /**
  * 面板状态机：float（浮动）/ flyout（右侧槽弹出）/ hidden（不渲染）。
  * 所有面板的显隐、收纳、折叠与位置都由这里统一持有。
@@ -148,6 +151,21 @@ export function createPanelDock() {
     const meta = panelMetaMap.value.get(id);
     return meta ? [meta] : [];
   }));
+
+  /**
+   * 收纳栏展示的全部面板：宿主面板在前，插件面板按注册顺序在后。
+   * 未打开的面板也列出来，这样任何面板都能从收纳栏直接调出，
+   * 不会因为缺少入口而再也找不回来。
+   */
+  const availablePanels = computed<PanelMeta[]>(() => {
+    const registered = [...panelMetaMap.value.values()]
+      .filter((meta) => !basePanelOrder.includes(meta.id));
+    const ordered = [
+      ...basePanelOrder.map((id) => panelMetaMap.value.get(id)).filter((meta): meta is PanelMeta => Boolean(meta)),
+      ...registered,
+    ];
+    return ordered;
+  });
 
   function syncPanels(panels: PanelMeta[]) {
     const next = new Map(Object.entries(basePanelMeta));
@@ -307,6 +325,7 @@ export function createPanelDock() {
 
   return {
     dockedPanels,
+    availablePanels,
     syncPanels,
     getPanelMeta,
     activeFlyoutId,
