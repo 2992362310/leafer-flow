@@ -274,7 +274,7 @@ const initialPosition = { x: Math.max(window.innerWidth - 260, 24), y: 70 };
 <template>
   <PanelShell panel-id="layer-panel" title="元素" icon="layer" :width="256" :float-width="240"
     :max-height="'60vh'" :panel-width="240" :panel-height="560" :initial-position="initialPosition"
-    collapsible :collapsed-width="240">
+    collapsible :collapsed-width="180">
     <template #actions>
       <span class="text-[10px] opacity-50">({{ displayCount }})</span>
     </template>

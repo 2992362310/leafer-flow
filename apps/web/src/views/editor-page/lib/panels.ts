@@ -6,7 +6,7 @@ import type { LintIssue } from "@leafer-flow/builtin-plugins/builtin/plugins/dia
 export interface PanelContext {
   editor: Editor | undefined;
   panelDock: {
-    getPanelMode: (id: PanelId) => "float" | "flyout" | "hidden";
+    isPanelVisible: (id: PanelId) => boolean;
     closePanel: (id: PanelId) => void;
   };
   diagramLintIssues: LintIssue[];
@@ -29,7 +29,7 @@ function toPanelDef(contribution: PanelContribution): PanelDef {
     component,
     shouldMount: (ctx) => {
       if (needsEditor && !ctx.editor) return false;
-      return ctx.panelDock.getPanelMode(id) !== "hidden";
+      return ctx.panelDock.isPanelVisible(id);
     },
     getBindings: (ctx) => {
       // 面板自身通过 PanelShell 读取模式与显隐，这里只注入业务数据。

@@ -1,5 +1,5 @@
-import { computed, ref, watch } from "vue";
-import type { PanelId, PanelMode } from "@leafer-flow/core/api/panel";
+import { computed } from "vue";
+import type { PanelId, PanelMode, PanelPlacement } from "@leafer-flow/core/api/panel";
 import { useDraggable } from "./useDraggable";
 import { usePanelDock } from "./usePanelDock";
 
@@ -14,8 +14,8 @@ export interface PanelControllerOptions {
 }
 
 /**
- * 面板统一控制器：把模式、位置、折叠、收纳动作收敛到一处。
- * 面板组件只读 mode / isCollapsed，其余动作通过这里的方法触发。
+ * 面板统一控制器：把位置、展开度、折叠、收纳动作收敛到一处。
+ * 面板组件只读 mode / placement / isCollapsed，其余动作通过这里的方法触发。
  */
 export function usePanelController(panelId: PanelId, options: PanelControllerOptions = {}) {
   const dock = usePanelDock();
@@ -35,33 +35,53 @@ export function usePanelController(panelId: PanelId, options: PanelControllerOpt
   });
 
   const mode = computed<PanelMode>(() => dock.getPanelMode(panelId));
-  const isDocked = computed(() => dock.isPanelDocked(panelId));
+  const placement = computed<PanelPlacement>(() => dock.getPanelPlacement(panelId));
   const meta = computed(() => dock.getPanelMeta(panelId));
+  const isFloat = computed(() => placement.value === "float");
+  const isFlyout = computed(() => placement.value === "rail" && mode.value === "flyout");
+  const isDocked = computed(() => placement.value === "rail");
+  const isPinned = computed(() => dock.isPanelPinned(panelId));
+  const isVisible = computed(() => dock.isPanelVisible(panelId));
 
-  const isCollapsed = ref(dock.isCollapsed(panelId));
-  watch(isCollapsed, (collapsed) => dock.setCollapsed(panelId, collapsed), { immediate: true });
+  /** 折叠态（仅浮动态有意义）：标题栏保留、正文隐藏。 */
+  const isCollapsed = computed(() => isFloat.value && dock.isCollapsed(panelId));
 
   /** 折叠切换；拖拽结束时的点击不应触发折叠。 */
   function toggleCollapse(wasDragged = false) {
-    if (wasDragged) return;
-    isCollapsed.value = !isCollapsed.value;
+    if (wasDragged || !isFloat.value) return;
+    dock.toggleCollapsed(panelId);
+  }
+
+  /** 浮动 → 栏内：默认直接展开成 flyout。 */
+  function dockToRail(dockOptions?: { open?: boolean }) {
+    return dock.dockPanel(panelId, dockOptions);
+  }
+
+  /** 栏内 → 浮动：保留当前位置与展开态。 */
+  function undock() {
+    dock.undockPanel(panelId);
   }
 
   return {
     panelId,
     mode,
-    isDocked,
+    placement,
     meta,
     position,
     isDragging,
     isCollapsed,
+    isFloat,
+    isFlyout,
+    isDocked,
+    isPinned,
+    isVisible,
     startDrag,
     consumeDrag,
     toggleCollapse,
     open: () => dock.openPanel(panelId),
     close: () => dock.closePanel(panelId),
     toggle: () => dock.togglePanel(panelId),
-    dock: (dockOptions?: { open?: boolean }) => dock.dockPanel(panelId, dockOptions),
-    undock: () => dock.undockPanel(panelId),
+    dock: dockToRail,
+    undock,
   };
 }

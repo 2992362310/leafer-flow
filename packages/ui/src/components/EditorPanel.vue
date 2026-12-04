@@ -36,8 +36,13 @@ const visiblePanels = computed(() => {
   return props.editor.propertyPanels.listMatched(context);
 });
 
-/** 浮动形态只在选中元素时出现；收纳到右侧槽后即使没有选中也保留占位提示。 */
-const visible = computed(() => panel.mode.value === "flyout" || panelState.hasSelection.value);
+/**
+ * 浮动态只在选中元素时出现（避免常驻空卡片）；
+ * 栏内展开态即使没有选中也保留占位提示，用户主动打开时能看到反馈。
+ */
+const visible = computed(
+  () => panel.isVisible.value && (panel.isFlyout.value || panelState.hasSelection.value),
+);
 
 /** 翻转只对图形有效，连线由连线中心与属性面板的连线分区处理。 */
 const canFlip = computed(() => panelState.hasSelection.value && !panelState.hasSelectedConnector.value);

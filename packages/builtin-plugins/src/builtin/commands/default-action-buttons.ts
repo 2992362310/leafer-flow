@@ -134,49 +134,6 @@ const DEFAULT_ACTION_BUTTON_GROUPS: ActionButtonGroupContribution[] = [
       },
     ],
   },
-  {
-    id: "panels",
-    label: "面板",
-    icon: "settings",
-    pluginId: BUILTIN_PLUGIN_ID,
-    kind: "button",
-    surface: "panel",
-    order: 10,
-    items: [
-      {
-        id: "history-panel",
-        label: "历史面板",
-        command: "toggleHistoryPanel",
-        icon: "history",
-        panelId: "history-panel",
-        order: 10,
-      },
-      {
-        id: "layer-panel",
-        label: "图层树",
-        command: "toggleLayerPanel",
-        icon: "layer",
-        panelId: "layer-panel",
-        order: 20,
-      },
-      {
-        id: "canvas-search",
-        label: "搜索",
-        command: ACTION_NAME.FIND,
-        icon: "search",
-        panelId: "canvas-search",
-        order: 30,
-      },
-      {
-        id: "shortcut-help",
-        label: "快捷键帮助",
-        command: "toggleShortcutHelp",
-        icon: "info",
-        panelId: "shortcut-help",
-        order: 40,
-      },
-    ],
-  },
 ];
 
 export function registerDefaultActionButtons(editor: Editor) {

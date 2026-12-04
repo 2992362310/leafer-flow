@@ -14,6 +14,20 @@ function loadHostPanels() {
     return registered;
 }
 
+/** 每个用例用独立 localStorage，避免上一个用例的布局漏到下一个。 */
+function createDock(seed = {}) {
+    const storage = new Map(Object.entries(seed));
+    const { createPanelDock } = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, {
+        window: {
+            localStorage: {
+                getItem: (key) => storage.get(key) ?? null,
+                setItem: (key, value) => storage.set(key, value),
+            },
+        },
+    });
+    return { dock: createPanelDock(), storage };
+}
+
 test('panel registration accepts plugin ids and release handles cannot remove replacements', () => {
     const registry = createPanelRegistry();
     let changes = 0;
@@ -36,142 +50,178 @@ test('panel registration accepts plugin ids and release handles cannot remove re
     assert.equal(changes, 4);
 });
 
-test('dynamic dock metadata is instance scoped and unload removes active flyouts', () => {
-    const storage = new Map();
-    const { createPanelDock } = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, {
-        window: {
-            localStorage: {
-                getItem: key => storage.get(key) ?? null,
-                setItem: (key, value) => storage.set(key, value),
-            }
-        },
-    });
-    const first = createPanelDock();
-    const second = createPanelDock();
-    const meta = { id: 'example.custom-panel', label: 'Custom panel', icon: 'settings' };
-    first.syncPanels([meta]);
-    second.syncPanels([meta]);
-    assert.equal(first.isFloatHidden(meta.id), true);
-    assert.equal(second.isFloatHidden(meta.id), true);
-    first.openPanel(meta.id);
-    assert.equal(first.isFloatHidden(meta.id), false);
-    // 关闭不是销毁：面板收进右侧栏成为固定项，图标留在栏里。
-    first.closePanel(meta.id);
-    assert.equal(first.isPanelDocked(meta.id), true);
-    assert.equal(first.isFloatHidden(meta.id), false);
-    assert.equal(first.getPanelMode(meta.id), 'hidden');
-    first.dockPanel(meta.id);
-    assert.equal(first.dockedPanels.value.find(panel => panel.id === meta.id)?.label, 'Custom panel');
-    assert.equal(first.isFlyoutOpen(meta.id), true);
-    assert.equal(second.isPanelDocked(meta.id), false);
-    first.syncPanels([]);
-    assert.equal(first.dockedPanels.value.some(panel => panel.id === meta.id), false);
-    assert.equal(first.activeFlyoutId.value, null);
-    assert.equal(first.isPanelDocked(meta.id), false);
-});
+test('the action tool panel is pinned to the rail and always sorts first', () => {
+    const { dock } = createDock();
 
-test('action tool dock stays first when docking or reordering panels', () => {
-    const storage = new Map();
-    const { createPanelDock } = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, {
-        window: {
-            localStorage: {
-                getItem: key => storage.get(key) ?? null,
-                setItem: (key, value) => storage.set(key, value),
-            }
-        },
-    });
-    const dock = createPanelDock();
+    // 默认就停在右侧栏，并且是展开的。
+    assert.equal(dock.getPanelPlacement('action-bar'), 'rail');
+    assert.equal(dock.getPanelMode('action-bar'), 'flyout');
+    assert.equal(dock.dockedPanels.value[0].id, 'action-bar');
 
+    // 其他面板停靠后排在它后面；试图把别的面板拖到它前面会被忽略。
     dock.dockPanel('shape-library');
-    dock.dockPanel('action-bar');
-    assert.equal(dock.dockedPanels.value.map(panel => panel.id).join(','), 'action-bar,shape-library');
-
+    assert.equal(dock.dockedPanels.value.map((panel) => panel.id).join(','), 'action-bar,shape-library');
     dock.moveDockedPanel('shape-library', 'action-bar');
-    assert.equal(dock.dockedPanels.value.map(panel => panel.id).join(','), 'action-bar,shape-library');
+    assert.equal(dock.dockedPanels.value.map((panel) => panel.id).join(','), 'action-bar,shape-library');
+
+    // 停靠顺序真的会变（上一版这里改的是没人读的列表，拖拽是空操作）。
+    dock.dockPanel('property-panel');
+    dock.moveDockedPanel('property-panel', 'shape-library');
+    assert.equal(
+        dock.dockedPanels.value.map((panel) => panel.id).join(','),
+        'action-bar,property-panel,shape-library',
+    );
+
+    // 操作工具不允许浮动或关闭。
+    dock.undockPanel('action-bar');
+    assert.equal(dock.getPanelPlacement('action-bar'), 'rail');
+    dock.closePanel('action-bar');
+    assert.equal(dock.getPanelPlacement('action-bar'), 'rail');
+    assert.equal(dock.getPanelMode('action-bar'), 'flyout');
 });
 
-test('dock moves a panel into the rail and undock restores the floating panel', () => {
-    const storage = new Map();
-    const { createPanelDock } = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, {
-        window: {
-            localStorage: {
-                getItem: key => storage.get(key) ?? null,
-                setItem: (key, value) => storage.set(key, value),
-            }
-        },
-    });
-    const dock = createPanelDock();
+test('rail panels expand into a flyout and collapse back to just an icon', () => {
+    const { dock } = createDock();
     dock.syncPanels([{ id: 'example.panel', label: 'Example', icon: 'settings' }]);
 
-    assert.equal(dock.getPanelMode('example.panel'), 'hidden');
+    // 插件面板默认是关闭的，不出现在画面上。
+    assert.equal(dock.getPanelPlacement('example.panel'), 'closed');
+    assert.equal(dock.isPanelVisible('example.panel'), false);
 
-    // 收纳：进入右侧槽并以 flyout 弹出。
+    // 停靠：进入右侧栏并直接展开。
     dock.dockPanel('example.panel');
-    assert.equal(dock.isPanelDocked('example.panel'), true);
+    assert.equal(dock.getPanelPlacement('example.panel'), 'rail');
     assert.equal(dock.getPanelMode('example.panel'), 'flyout');
-    assert.equal(dock.dockedPanels.value.map(panel => panel.id).join(','), 'example.panel');
+    assert.equal(dock.isPanelVisible('example.panel'), true);
 
-    // 槽位图标收起 flyout：面板进入 hidden，但仍在停靠列表里。
+    // 收起：只剩下栏里的图标，位置仍然是 rail。
     dock.togglePanel('example.panel');
     assert.equal(dock.getPanelMode('example.panel'), 'hidden');
-    assert.equal(dock.isPanelDocked('example.panel'), true);
+    assert.equal(dock.isPanelVisible('example.panel'), false);
+    assert.equal(dock.getPanelPlacement('example.panel'), 'rail');
 
-    // 再次点击槽位图标：重新弹出。
+    // 再点一次：重新展开。
     dock.togglePanel('example.panel');
     assert.equal(dock.getPanelMode('example.panel'), 'flyout');
 
-    // 移出槽位：恢复浮动形态并保持可见。
+    // 移出槽位：恢复浮动态，且保持展开。
     dock.undockPanel('example.panel');
-    assert.equal(dock.isPanelDocked('example.panel'), false);
+    assert.equal(dock.getPanelPlacement('example.panel'), 'float');
     assert.equal(dock.getPanelMode('example.panel'), 'float');
+    assert.equal(dock.isPanelVisible('example.panel'), true);
 });
 
-test('toggle panel expands a pinned panel and pins a visible one', () => {
-    const storage = new Map();
-    const { createPanelDock } = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, {
-        window: {
-            localStorage: {
-                getItem: key => storage.get(key) ?? null,
-                setItem: (key, value) => storage.set(key, value),
-            }
-        },
-    });
-    const dock = createPanelDock();
+test('floating panels can be dragged to a position and collapsed independently of docking', () => {
+    const { dock } = createDock();
 
-    // 宿主面板默认是浮动形态。
+    assert.equal(dock.getPanelPlacement('property-panel'), 'float');
+    assert.equal(dock.isExpanded('property-panel'), true);
+
+    // 折叠只是隐藏正文，位置仍是 float。
+    dock.toggleCollapsed('property-panel');
+    assert.equal(dock.isCollapsed('property-panel'), true);
+    assert.equal(dock.isExpanded('property-panel'), false);
     assert.equal(dock.getPanelMode('property-panel'), 'float');
-    // 收起 = 收进右侧栏，图标留在栏里，不是彻底消失。
-    dock.togglePanel('property-panel');
-    assert.equal(dock.getPanelMode('property-panel'), 'hidden');
-    assert.equal(dock.isPanelDocked('property-panel'), true);
-    // 再点一次：从右侧栏里展开。
-    dock.togglePanel('property-panel');
-    assert.equal(dock.getPanelMode('property-panel'), 'flyout');
-    assert.equal(dock.isPanelDocked('property-panel'), true);
+
+    // 折叠状态与停靠互不影响：收进栏后仍然记录着折叠标记，移出时恢复。
+    dock.dockPanel('property-panel');
+    assert.equal(dock.getPanelPlacement('property-panel'), 'rail');
+    dock.undockPanel('property-panel');
+    assert.equal(dock.getPanelPlacement('property-panel'), 'float');
+
+    // 位置持久化。
+    dock.setPanelPosition('property-panel', { x: 40, y: 60 });
+    assert.deepEqual({ ...dock.getPanelPosition('property-panel') }, { x: 40, y: 60 });
 });
 
-test('panel positions are persisted and legacy position keys are migrated', () => {
-    const storage = new Map([
-        ['leafer-flow-action-bar-position', JSON.stringify({ x: 120, y: 240 })],
-    ]);
-    const { createPanelDock } = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, {
+test('closing a floating panel removes it from the canvas but keeps a registry entry', () => {
+    const { dock } = createDock();
+
+    // 浮动面板关闭 = 移出画面，不再变成"栏里一个永远点不开的图标"。
+    dock.closePanel('event-log');
+    assert.equal(dock.getPanelPlacement('event-log'), 'closed');
+    assert.equal(dock.isPanelVisible('event-log'), false);
+    assert.equal(dock.getPanelMode('event-log'), 'hidden');
+
+    // 但仍然能在注册表派生的入口清单里找到，点了就恢复浮动。
+    assert.ok(dock.availablePanels.value.some((panel) => panel.id === 'event-log'));
+    dock.openPanel('event-log');
+    assert.equal(dock.getPanelPlacement('event-log'), 'float');
+    assert.equal(dock.isPanelVisible('event-log'), true);
+
+    // 栏内面板关闭只是收起 flyout，图标仍固定在栏里。
+    dock.dockPanel('event-log');
+    dock.closePanel('event-log');
+    assert.equal(dock.getPanelPlacement('event-log'), 'rail');
+    assert.equal(dock.isPanelVisible('event-log'), false);
+});
+
+test('every registered panel is listed as an entry so none can be stranded', () => {
+    const { dock } = createDock();
+    dock.syncPanels([{ id: 'example.plugin-panel', label: 'Plugin panel', icon: 'settings' }]);
+
+    const ids = dock.availablePanels.value.map((panel) => panel.id);
+    for (const id of ['shape-library', 'property-panel', 'layer-panel', 'action-bar', 'event-log', 'status-bar']) {
+        assert.ok(ids.includes(id), `缺少宿主面板: ${id}`);
+    }
+    assert.ok(ids.includes('example.plugin-panel'));
+
+    // 任何面板都能从入口直接打开。
+    assert.equal(dock.isPanelVisible('example.plugin-panel'), false);
+    dock.openPanel('example.plugin-panel');
+    assert.equal(dock.getPanelPlacement('example.plugin-panel'), 'float');
+    assert.equal(dock.isPanelVisible('example.plugin-panel'), true);
+});
+
+test('panel placement and layout survive a reload', () => {
+    const { dock, storage } = createDock();
+    dock.syncPanels([{ id: 'history-panel', label: '撤销历史', icon: 'history' }]);
+
+    dock.dockPanel('history-panel');
+    dock.closePanel('event-log');
+    dock.toggleCollapsed('status-bar');
+    dock.setPanelPosition('status-bar', { x: 12, y: 34 });
+
+    const reopened = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, {
         window: {
             localStorage: {
-                getItem: key => storage.get(key) ?? null,
+                getItem: (key) => storage.get(key) ?? null,
                 setItem: (key, value) => storage.set(key, value),
-            }
+            },
         },
+    }).createPanelDock();
+
+    assert.equal(reopened.getPanelPlacement('history-panel'), 'rail');
+    assert.equal(reopened.getPanelPlacement('event-log'), 'closed');
+    assert.equal(reopened.isCollapsed('status-bar'), true);
+    assert.deepEqual({ ...reopened.getPanelPosition('status-bar') }, { x: 12, y: 34 });
+});
+
+test('legacy docked list and per-panel position keys migrate into the new model', () => {
+    const { dock } = createDock({
+        'leafer-flow-docked-panels': JSON.stringify(['shape-library']),
+        'leafer-flow-hidden-float-panels': JSON.stringify(['status-bar']),
+        'leafer-flow-action-bar-position': JSON.stringify({ x: 120, y: 240 }),
     });
-    const dock = createPanelDock();
 
-    // 旧版本按面板单独存的坐标会被迁移进统一位置表。
+    // 旧版「已停靠」→ rail；旧版「隐藏的浮窗」→ closed。
+    assert.equal(dock.getPanelPlacement('shape-library'), 'rail');
+    assert.equal(dock.getPanelPlacement('status-bar'), 'closed');
+    // 旧版按面板分散存的坐标会被迁移进统一位置表。
     assert.deepEqual({ ...dock.getPanelPosition('action-bar') }, { x: 120, y: 240 });
+});
 
-    dock.setPanelPosition('event-log', { x: 10, y: 20 });
-    assert.deepEqual({ ...dock.getPanelPosition('event-log') }, { x: 10, y: 20 });
+test('unloading a plugin drops its panel from the rail and the entry list', () => {
+    const { dock } = createDock();
+    const meta = { id: 'example.custom-panel', label: 'Custom panel', icon: 'settings' };
+    dock.syncPanels([meta]);
+    dock.dockPanel(meta.id);
+    assert.equal(dock.getPanelPlacement(meta.id), 'rail');
 
-    const reopened = createPanelDock();
-    assert.deepEqual({ ...reopened.getPanelPosition('event-log') }, { x: 10, y: 20 });
+    dock.syncPanels([]);
+    assert.equal(dock.dockedPanels.value.some((panel) => panel.id === meta.id), false);
+    assert.equal(dock.availablePanels.value.some((panel) => panel.id === meta.id), false);
+    assert.equal(dock.isPanelVisible(meta.id), false);
 });
 
 test('retired duplicate panels are no longer registered', () => {
@@ -205,95 +255,4 @@ test('shortcut catalog covers every default shortcut action', () => {
     // 目录外的动作落到「其他」分组，不会静默消失。
     assert.equal(catalog.getShortcutCatalogEntry('unknown.action').group, '其他');
     assert.equal(catalog.sortShortcutGroups(['其他', '通用', '绘图工具']).join(','), '通用,绘图工具,其他');
-});
-
-test('closing a floating panel pins it to the rail instead of making it disappear', () => {
-    const storage = new Map();
-    const { createPanelDock } = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, {
-        window: {
-            localStorage: {
-                getItem: key => storage.get(key) ?? null,
-                setItem: (key, value) => storage.set(key, value),
-            }
-        },
-    });
-    const dock = createPanelDock();
-
-    // 浮动面板关闭后进入右侧栏，图标留在栏里，随时可以再点开。
-    dock.closePanel('event-log');
-    assert.equal(dock.isPanelDocked('event-log'), true);
-    assert.equal(dock.getPanelMode('event-log'), 'hidden');
-    assert.equal(dock.dockedPanels.value.map(panel => panel.id).join(','), 'event-log');
-
-    // 点栏里的图标：重新展开为 flyout。
-    dock.togglePanel('event-log');
-    assert.equal(dock.getPanelMode('event-log'), 'flyout');
-
-    // 已在栏里的面板收起 flyout 后依然固定在栏里。
-    dock.closePanel('event-log');
-    assert.equal(dock.isPanelDocked('event-log'), true);
-    assert.equal(dock.getPanelMode('event-log'), 'hidden');
-    assert.equal(dock.dockedPanels.value.map(panel => panel.id).join(','), 'event-log');
-
-    // 移出槽位才真正恢复浮动形态。
-    dock.undockPanel('event-log');
-    assert.equal(dock.isPanelDocked('event-log'), false);
-    assert.equal(dock.getPanelMode('event-log'), 'float');
-});
-
-test('docking a panel pins it collapsed and leaves the flyout for an explicit open', () => {
-    const storage = new Map();
-    const { createPanelDock } = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, {
-        window: {
-            localStorage: {
-                getItem: key => storage.get(key) ?? null,
-                setItem: (key, value) => storage.set(key, value),
-            }
-        },
-    });
-    const dock = createPanelDock();
-
-    // 收纳（open: false）：面板变成栏里的图标，不弹出。
-    dock.dockPanel('status-bar', { open: false });
-    assert.equal(dock.isPanelDocked('status-bar'), true);
-    assert.equal(dock.isFlyoutOpen('status-bar'), false);
-    assert.equal(dock.getPanelMode('status-bar'), 'hidden');
-
-    // 点栏里的图标才展开成 flyout。
-    dock.togglePanel('status-bar');
-    assert.equal(dock.isFlyoutOpen('status-bar'), true);
-    assert.equal(dock.getPanelMode('status-bar'), 'flyout');
-
-    // 默认的 dockPanel 仍会直接弹出。
-    dock.undockPanel('status-bar');
-    dock.dockPanel('status-bar');
-    assert.equal(dock.isFlyoutOpen('status-bar'), true);
-});
-
-test('the rail lists every available panel so none can be stranded', () => {
-    const storage = new Map();
-    const { createPanelDock } = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, {
-        window: {
-            localStorage: {
-                getItem: key => storage.get(key) ?? null,
-                setItem: (key, value) => storage.set(key, value),
-            }
-        },
-    });
-    const dock = createPanelDock();
-    dock.syncPanels([
-        { id: 'example.plugin-panel', label: 'Plugin panel', icon: 'settings' },
-    ]);
-
-    const ids = dock.availablePanels.value.map(panel => panel.id);
-    // 宿主面板全部在列（事件日志、状态信息本来没有任何别的入口）。
-    for (const id of ['shape-library', 'property-panel', 'layer-panel', 'action-bar', 'event-log', 'status-bar']) {
-        assert.ok(ids.includes(id), `缺少宿主面板: ${id}`);
-    }
-    assert.ok(ids.includes('example.plugin-panel'));
-
-    // 未打开的面板也列出，点击即可调出（宿主面板默认是浮动可见的）。
-    assert.equal(dock.getPanelMode('example.plugin-panel'), 'hidden');
-    dock.togglePanel('example.plugin-panel');
-    assert.equal(dock.getPanelMode('example.plugin-panel'), 'float');
 });

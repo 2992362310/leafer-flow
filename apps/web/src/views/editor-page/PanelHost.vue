@@ -16,7 +16,10 @@ const panelDefs = computed(() => resolvePanelDefs(props.panels));
 
 const panelContext = computed<PanelContext>(() => ({
   editor: props.editor,
-  panelDock,
+  panelDock: {
+    isPanelVisible: panelDock.isPanelVisible,
+    closePanel: panelDock.closePanel,
+  },
   diagramLintIssues: props.state.diagramLintIssues.value,
   diagramLintGeneratedAt: props.state.diagramLintGeneratedAt.value,
   onPluginMarketChanged: () => {

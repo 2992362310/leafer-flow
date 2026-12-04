@@ -18,7 +18,7 @@ const emit = defineEmits<{
 const SHAPE_LIBRARY_PANEL_ID = "shape-library";
 
 const panelDock = usePanelDock();
-const shapeLibraryVisible = computed(() => panelDock.getPanelMode(SHAPE_LIBRARY_PANEL_ID) !== "hidden");
+const shapeLibraryVisible = computed(() => panelDock.isPanelVisible(SHAPE_LIBRARY_PANEL_ID));
 
 function toggleShapeLibrary() {
   panelDock.togglePanel(SHAPE_LIBRARY_PANEL_ID);
