@@ -154,6 +154,73 @@ test('node types apply defaults and reject invalid creation without changing the
   stop();
 });
 
+test('semantic shape and edge factories derive document elements from tool definitions', () => {
+  let sequence = 0;
+  const toolDefinitions = [
+    { tool: 'draw_rect', label: '矩形', registration: { type: 'class', toolKind: 'rect' } },
+    { tool: 'draw_circle', label: '圆形', registration: { type: 'class', toolKind: 'circle' } },
+    { tool: 'draw_diamond', label: '菱形', registration: { type: 'class', toolKind: 'diamond' } },
+    { tool: 'draw_arrow', label: '连接线', registration: { type: 'class', toolKind: 'arrow' } },
+    { tool: 'flow_process', label: '处理', registration: { type: 'flow-node', kind: 'process', fill: '#eff6ff', stroke: '#2563eb' } },
+  ];
+  const shapeCreation = loadModule('packages/core/src/shape-creation.ts', {
+    './constants': { TOOL_NAME: { DRAW_ARROW: 'draw_arrow' } },
+    './document/model': {},
+    './core/builtin-node-types': { FLOW_NODE_DOCUMENT_TYPE: 'leafer-flow.flow-node', SWIMLANE_DOCUMENT_TYPE: 'Swimlane' },
+    './tools/draw-curved-text': {
+      CURVED_TEXT_DOCUMENT_TYPE: 'CurvedText', CURVED_TEXT_TEXT_ATTR: 'curvedText',
+      CURVED_TEXT_CURVATURE_ATTR: 'curvedTextCurvature', CURVED_TEXT_FILL_ATTR: 'curvedTextFill',
+      CURVED_TEXT_FONT_SIZE_ATTR: 'curvedTextFontSize', CURVED_TEXT_FONT_WEIGHT_ATTR: 'curvedTextFontWeight',
+      CURVED_TEXT_LETTER_SPACING_ATTR: 'curvedTextLetterSpacing',
+    },
+    './core/swimlane-shape': {
+      SWIMLANE_DIRECTION_ATTR: 'swimlaneDirection', SWIMLANE_HEADER_SIZE_ATTR: 'swimlaneHeaderSize',
+      SWIMLANE_LANE_COUNT_ATTR: 'swimlaneLaneCount', SWIMLANE_DEFAULT_HEADER_SIZE: 32,
+      SWIMLANE_DEFAULT_LANES: 3,
+    },
+    './tool-definitions': { toolDefinitions },
+  }, { crypto: { randomUUID: () => `shape-${++sequence}` } });
+
+  const rect = shapeCreation.createDocumentShape({ tool: 'draw_rect', x: 10, y: 20, width: 120, height: 80 });
+  const circle = shapeCreation.createDocumentShape({ tool: 'draw_circle', x: 140, y: 20, width: 96, height: 96 });
+  const diamond = shapeCreation.createDocumentShape({ tool: 'draw_diamond', x: 250, y: 20, width: 112, height: 82 });
+  const flow = shapeCreation.createDocumentShape({ tool: 'flow_process', x: 380, y: 20, width: 132, height: 72 });
+  const arrow = shapeCreation.createDocumentConnector({ tool: 'draw_arrow', x: 100, y: 100, width: 180, height: 120 });
+
+  assert.equal(rect.type, 'Group');
+  assert.equal(rect.children[0].type, 'Rect');
+  assert.equal(circle.children[0].type, 'Ellipse');
+  assert.equal(diamond.children[0].type, 'Path');
+  assert.equal(flow.type, 'leafer-flow.flow-node');
+  assert.equal(shapeCreation.createDocumentShape({ tool: 'draw_arrow', x: 1, y: 1, width: 10, height: 10 }), null);
+  assert.equal(arrow.from.x, 100);
+  assert.equal(arrow.from.y, 100);
+  assert.equal(arrow.to.x, 280);
+  assert.equal(arrow.to.y, 220);
+  assert.equal(arrow.data.endArrow, 'arrow');
+});
+
+test('batch node insertion and node connectors use atomic document commands', () => {
+  const { document, commands } = createDocumentRuntime();
+  const before = document.revision;
+  const inserted = commands.insertElements([
+    { id: 'batch-a', type: 'Rect', version: 1, data: { x: 0, y: 0, width: 100, height: 60 }, children: [] },
+    { id: 'batch-b', type: 'Ellipse', version: 1, data: { x: 200, y: 0, width: 100, height: 60 }, children: [] },
+  ], [{
+    id: 'batch-edge', parentId: null,
+    from: { x: 100, y: 30 }, to: { x: 200, y: 30 },
+    data: { routeType: 'orthogonal', endArrow: 'arrow' },
+  }]);
+  assert.equal(document.revision, before + 1);
+  assert.deepEqual(inserted.nodes.map((item) => item.id), ['batch-a', 'batch-b']);
+  assert.deepEqual(inserted.edges.map((item) => item.id), ['batch-edge']);
+  assert.equal(document.snapshot().edges.some((edge) => edge.id === 'batch-edge'), true);
+  const edgeId = commands.connectNodes('batch-a', 'batch-b', { routeType: 'straight' });
+  assert.equal(document.snapshot().edges.some((edge) => edge.id === edgeId), true);
+  assert.throws(() => commands.connectNodes('batch-a', 'batch-a'), /itself/);
+  assert.throws(() => commands.connectNodes('batch-a', 'missing'), /Unknown document node/);
+});
+
 test('element state projects to custom nodes and survives connector interaction readback', () => {
   const { document, adapter } = createNodeProjection();
   const snapshot = document.snapshot();
@@ -314,22 +381,18 @@ test('editor-internal simulate elements are neither rendered nor persisted as do
   const snapshot = document.snapshot();
   snapshot.nodes = [
     { id: 'rect', type: 'Rect', version: 1, data: { x: 0, y: 0, width: 40, height: 30 }, children: [] },
-    // Legacy phantom produced by a previous readback of the editor helper.
-    { id: 'phantom', type: 'SimulateElement', version: 1, data: { x: 0, y: 0, width: 400, height: 300 }, children: [] },
   ];
   snapshot.edges = [];
   adapter.render(snapshot);
   assert.ok(adapter.getNode('rect'));
-  assert.equal(adapter.getNode('phantom'), undefined, 'persisted simulate element must not render');
 
-  // The editor drops its multi-select helper into the zoom layer on multi-select.
   const SimulateView = adapter.getNode('rect').constructor;
   const helper = new SimulateView({ tag: 'SimulateElement', x: 0, y: 0, width: 400, height: 300 });
   app.tree.add(helper);
   const readback = adapter.readInteraction(snapshot);
   assert.ok(readback.nodes.some(node => node.id === 'rect'), 'real elements survive readback');
   assert.equal(
-    readback.nodes.some(node => node.type === 'SimulateElement' || node.id === 'phantom'),
+    readback.nodes.some(node => node.type === 'SimulateElement'),
     false,
     'editor helper must never become a document node',
   );

@@ -62,6 +62,8 @@ export class DrawCircle extends DrawBase {
 
     group.x = bounds.x;
     group.y = bounds.y;
+    group.width = bounds.width;
+    group.height = bounds.height;
 
     const circle = children[0] as Ellipse;
     circle.x = 0;
@@ -89,11 +91,14 @@ export class DrawCircle extends DrawBase {
   }
 
   private calculateEllipseBounds(startPoint: IPointData, endPoint: IPointData) {
+    const rawWidth = Math.abs(endPoint.x - startPoint.x);
+    const rawHeight = Math.abs(endPoint.y - startPoint.y);
+    const isClick = rawWidth < 1 && rawHeight < 1;
     return {
-      x: Math.min(startPoint.x, endPoint.x),
-      y: Math.min(startPoint.y, endPoint.y),
-      width: Math.abs(endPoint.x - startPoint.x),
-      height: Math.abs(endPoint.y - startPoint.y),
+      x: isClick ? startPoint.x : Math.min(startPoint.x, endPoint.x),
+      y: isClick ? startPoint.y : Math.min(startPoint.y, endPoint.y),
+      width: isClick ? 96 : rawWidth,
+      height: isClick ? 96 : rawHeight,
     };
   }
 }

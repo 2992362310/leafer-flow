@@ -66,15 +66,15 @@ TypeScript 暂留 6.x 最新版 6.0.3：最新 `vue-tsc 3.3.13` 仍依赖 TypeSc
 
 内置 Agent 位于 `packages/builtin-plugins/src/builtin/plugins/agent/`：`agent-tools.ts` 是工具名称、分类、Schema 与执行逻辑的唯一来源；`agent-client.ts` 负责 HTTP、SSE、超时和取消；`agent-service.ts` 编排对话及工具调用；`useAgentChat.ts` 管理界面状态和持久化。Vue 面板只负责布局与交互。
 
-连接工具只接受文档 ID，查询不暴露内部渲染子元素。工具失败统一抛错，由服务转为结构化结果。协议历史是唯一存储来源，显示消息从它派生，不维护旧格式迁移。每个工具独立记录撤销，事务不得跨模型请求。修改后优先运行 `node --test --test-name-pattern="agent " scripts/runtime.test.mjs` 和插件包类型检查。
+连接工具只接受文档 ID，查询不暴露内部渲染子元素。工具失败统一抛错，由服务转为结构化结果。协议历史是唯一存储来源，显示消息从它派生。每个工具独立记录撤销，事务不得跨模型请求。修改后优先运行 `pnpm test` 和插件包类型检查。
 
 ### MCP
 
-`packages/mcp/src/bridge.ts` 管理回环 WebSocket 鉴权、会话目录和超时/取消；`server.ts` 使用官方 SDK 发布工具与资源；`index.ts` 负责 stdio 和本机令牌文件。`protocol.ts` 是浏览器与服务共享的白名单和消息契约。
+`packages/mcp/src/bridge.ts` 管理回环 WebSocket 鉴权、会话目录和超时/取消；`server.ts` 使用官方 SDK 发布工具与资源；`index.ts` 负责 stdio 和本机令牌文件。`protocol.ts` 是浏览器与服务共享的动态工具描述符和消息契约。
 
-Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema 并执行，不维护第二套画布操作；`McpConnection.vue` 只收集连接授权。默认只读，写入需显式授权，目标会话必须指定，文字/样式修改必须提供文档 ID。文档切换和插件卸载清理连接及排队请求；已完成操作不因超时或断线回滚。
+Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读注解和必需文档 ID 字段，并执行统一文档命令；`McpConnection.vue` 只收集连接授权。形状枚举来自当前 `toolDefinitions`，创建走 `createShape/createShapes`，连线走 `DocumentEdge/connectNodes`。默认只读，写入需显式授权，目标会话必须指定，文字/样式修改必须提供文档 ID。文档切换和插件卸载清理连接及排队请求；已完成操作不因超时或断线回滚。
 
-针对性验证：先 `pnpm mcp:build`，再 `node --test packages/mcp/test/mcp.test.mjs`；浏览器执行器用 `node --test --test-name-pattern="MCP browser" scripts/runtime.test.mjs`。NodeNext 的 `.js` 源导入允许解析到同名 `.ts`；包边界检查仍禁止越包私有路径。
+针对性验证：先 `pnpm mcp:build`，再运行根 `pnpm test`；浏览器执行器测试位于 `scripts/agent.test.mjs`，MCP 协议与桥接测试位于 `packages/mcp/test/mcp.test.mjs`。NodeNext 的 `.js` 源导入允许解析到同名 `.ts`；包边界检查仍禁止越包私有路径。
 
 ## 宿主策略与界面
 
@@ -146,6 +146,6 @@ import { usePanelDock } from "@leafer-flow/ui/composables";
 
 ## 验证状态
 
-迁移遗留的旧 workspace、重复面板和注册代码已清理。原有 21 个类型诊断已修复，包边界、lint 错误检查和完整类型检查纳入部署门禁。Lint 中的既有警告不阻止部署；涉及连接线、保存恢复或历史的改动仍需按上面的流程验证行为，不能仅依赖静态检查。
+重复面板和注册代码已清理。包边界、lint 错误检查和完整类型检查纳入部署门禁。Lint 中的既有警告不阻止部署；涉及连接线、保存恢复或历史的改动仍需按上面的流程验证行为，不能仅依赖静态检查。
 
 仓库文档分工：根目录 README 说明使用方式，本指南说明开发与维护，CHANGELOG 保存变更历史。阶段报告、重复的功能快照和过时 API 清单不再单独维护，历史内容可从 Git 查看。

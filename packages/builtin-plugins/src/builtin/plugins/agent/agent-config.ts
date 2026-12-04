@@ -106,23 +106,10 @@ export function loadAgentConfig(): AgentConfig {
     if (!isStoredConfig(saved)) return { ...DEFAULT_CONFIG };
 
     const normalized = normalizeConfig(saved);
-    const sessionApiKey = readSessionApiKey();
     if (normalized.rememberApiKey) {
-      return { ...normalized, apiKey: normalized.apiKey || sessionApiKey };
+      return { ...normalized, apiKey: normalized.apiKey || readSessionApiKey() };
     }
-
-    // Session-only mode: migrate any legacy local key into the tab session once.
-    const migratedApiKey = !sessionApiKey && saved.apiKey && writeSessionApiKey(saved.apiKey)
-      ? saved.apiKey
-      : "";
-    if (saved.apiKey) {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...normalized, apiKey: "" }));
-      } catch {
-        // Keep a valid session config even when the legacy key cannot be rewritten.
-      }
-    }
-    return { ...normalized, apiKey: sessionApiKey || migratedApiKey };
+    return { ...normalized, apiKey: readSessionApiKey() };
   } catch {
     return { ...DEFAULT_CONFIG };
   }

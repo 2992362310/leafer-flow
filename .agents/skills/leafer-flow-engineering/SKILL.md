@@ -18,6 +18,16 @@ Use this skill when working on:
 
 Do not use this skill for generic LeaferJS code generation. For Leafer framework knowledge, use the existing `leafer-ai` skill.
 
+## Current Architecture
+
+- Tool metadata is canonical in `packages/core/src/tool-definitions.ts`; shape library and toolbar derive from it.
+- Shape creation is defined in `packages/core/src/shape-creation.ts` and exported through `Editor.createShape()` and `Editor.createShapes()`.
+- Graph nodes are `DocumentNode` values. Connectors are `DocumentEdge` values, inserted through `DocumentCommands.connectNodes()` or `insertEdge()`.
+- Batch node and edge insertion is atomic through `DocumentCommands.insertElements()`.
+- Document mutations are projected through `LeaferDocumentAdapter`; do not manually rebuild or mutate renderer children as a substitute.
+- Panel visibility and collapsed state are owned by `usePanelDock()` / `usePanelMode()`.
+- Agent tools must derive shape enums from live tool catalog metadata and call document APIs with stable document IDs.
+
 ## Repository Facts
 
 Use the live `list_tools` / `get_tool_details` tools or read `packages/builtin-plugins/src/builtin/plugins/agent/agent-tools.ts` for schemas and capabilities. Shape enums derive from `SHAPE_TOOLS`; never duplicate their count or names in documentation.
@@ -64,7 +74,7 @@ When touching document projection, clipboard logic, connector state, or custom d
 - keep document projection, file import/export, and autosave behavior aligned
 - verify round-trip behavior for connector bindings and label runtime props
 
-Treat the current document schema as the source of truth; do not add legacy-format compatibility paths.
+Treat the current document schema as the source of truth and keep save, load, projection, history and autosave behavior aligned with it.
 
 ### 5. Be careful with async action boundaries
 
@@ -90,7 +100,7 @@ If a UI affordance and an action both need the same selection rule, extract a sh
 
 ### 7. Prefer narrow refactors with immediate validation
 
-Because this repository has no automated tests yet:
+When using repository tests:
 
 - choose the smallest edit slice that changes one behavior at a time
 - validate the touched slice immediately after the first substantive edit
@@ -138,20 +148,36 @@ When modifying `packages/builtin-plugins/src/builtin/plugins/agent/agent-tools.t
 2. Update related workflow recipes in `agent-skills.ts`; update `SYSTEM_PROMPT` when the service needs a new behavioral rule.
 
 3. If the tool creates or modifies shapes, verify:
-   - use document commands and stable document IDs; do not mutate renderer children directly
-   - service transactions close in finally and never span a model request or user question
-   - selection predicates pass through `get_selection_info`; failures throw and become structured results
+   - use `editor.createShape()` or `editor.createShapes()` for nodes
+   - use `editor.documentCommands.connectNodes()` for node-to-node connectors
+   - use `DocumentCommands.insertElements()` for a mixed node/edge batch
+   - use stable document IDs from `get_selection_info` / `search_elements`; never mutate renderer children directly
+   - service transactions close in `finally` and never span a model request or user question
+   - failures throw structured tool results instead of reporting success
 
-4. Validate the touched slice using `node --test --test-name-pattern="agent " scripts/runtime.test.mjs` when protocol, history or async behavior changes. For Vue changes, use the narrowest diagnostics or `pnpm --filter @leafer-flow/builtin-plugins typecheck`.
+4. Validate with `pnpm test`, plus `node --test --test-name-pattern="agent " scripts/agent.test.mjs scripts/agent-context.test.mjs` for Agent changes. For Vue changes, use `pnpm --filter @leafer-flow/builtin-plugins typecheck`.
 
 **Common mistakes:**
 
 - forgetting to add the tool to `SYSTEM_PROMPT` → LLM doesn't know to use it
 - tool enum incomplete (shape_type enum mismatch with TOOL_NAME constants) → runtime error
-- missing `editor.commitMutation()` → changes visible but not persisted/undoable
+- missing `beginTransaction()/endTransaction()` around an Agent mutation batch
 - silently accepting translated or unknown parameter names instead of guiding schema-correct retries
 - treating a plain text reply as proof of Function Calling support
 - allowing a cancelled question or late answer to resume editing
+
+## Test Ownership
+
+- `scripts/document.test.mjs`：文档事务、节点图、形状工厂、投影、自动布局、剪贴板和资源引用
+- `scripts/connector.test.mjs`：连线路由、端口、路径采样和 detour
+- `scripts/panel.test.mjs`：Overlay 注册、Dock/Flyout/Floating 面板状态
+- `scripts/resources.test.mjs`：资源、图片、媒体、文档包、二进制存储
+- `scripts/editor.test.mjs`：插件生命周期、Editor 生命周期、Autosave、动画清理和页面初始化
+- `scripts/agent.test.mjs`：Agent/MCP 工具协议、连接、批量创建、流式响应和画布执行
+- `scripts/agent-context.test.mjs`：上下文压缩、对话恢复、文档 ID 核对和语义校验
+- `packages/mcp/test/mcp.test.mjs`：官方 MCP 协议、鉴权、会话和 stdio 入口
+
+根 `pnpm test` 自动发现 `scripts/*.test.mjs` 和 `packages/mcp/test/*.test.mjs`，不要维护固定测试文件清单。新增测试放入对应所有权文件；新增独立领域时新增一个 `*.test.mjs`。
 
 ## Validation Order
 
@@ -232,89 +258,16 @@ When giving advice or making changes in this repository:
 
 ---
 
-## Appendix: AI Agent Tools Reference
+## Runtime Catalog Reference
 
-Complete list of 45 tools available to the LLM via chat interface.
+Do not maintain a static list of Agent tool names or shape counts in this skill.
 
-### File Operations (4 tools)
+When authoring or reviewing Agent capabilities:
 
-| Tool         | Description          |
-| ------------ | -------------------- |
-| `save_file`  | Save current diagram |
-| `load_file`  | Load diagram file    |
-| `export_png` | Export as PNG image  |
-| `export_svg` | Export as SVG vector |
+1. inspect `packages/builtin-plugins/src/builtin/plugins/agent/agent-tools.ts` for registered tools and JSON schemas
+2. inspect `packages/core/src/tool-definitions.ts` for shape and toolbar catalog metadata
+3. derive `shape_type` values from `SHAPE_TOOLS` / live tool definitions
+4. use `get_canvas_info`, `get_selection_info`, and `search_elements` for live document state
+5. use stable document IDs in later Agent turns; never rely on array positions or names as selectors
 
-### Edit Operations (7 tools)
-
-| Tool         | Description                                      |
-| ------------ | ------------------------------------------------ |
-| `undo`       | Undo last operation                              |
-| `redo`       | Redo last undo                                   |
-| `delete`     | Delete selected elements                         |
-| `copy`       | Copy selected elements                           |
-| `cut`        | Cut selected elements                            |
-| `paste`      | Paste copied elements                            |
-| `duplicate`  | Duplicate selected elements in place with offset |
-| `select_all` | Select all canvas elements                       |
-
-### Layout Operations (8 tools)
-
-| Tool             | Description                                                        |
-| ---------------- | ------------------------------------------------------------------ |
-| `align`          | Align selected elements (left, center, right, top, middle, bottom) |
-| `distribute`     | Distribute selected elements (horizontal, vertical)                |
-| `group`          | Group selected elements                                            |
-| `ungroup`        | Ungroup selected groups                                            |
-| `bring_forward`  | Move selected element forward in z-order                           |
-| `send_backward`  | Move selected element backward in z-order                          |
-| `bring_to_front` | Move selected element to front                                     |
-| `send_to_back`   | Move selected element to back                                      |
-
-### Shape Creation (2 tools)
-
-| Tool                  | Parameters                                                                                                                                                                                                                                                                                                                                                                 |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create_shape`        | **shape_type** (56 enum values): rect, circle, diamond, triangle, pentagon, hexagon, parallelogram, star, note, cylinder, text, flow*\* (9 types), bpmn*\_ (9 types), arch\_\_ (10 types), arrow, freehand<br>**x, y** (optional): position<br>**width, height** (optional): size<br>**text** (optional): initial text                                                     |
-| `batch_create_shapes` | **shape_type** (required, same as create_shape): shape type<br>**count** (required): 1-20 shapes<br>**texts** (optional array): text for each shape<br>**start_x, start_y** (optional, default 100): starting position<br>**width, height** (optional): shape size<br>**spacing_x, spacing_y** (optional): grid spacing<br>**columns** (optional, default 5): grid columns |
-
-### Template Insertion (1 tool)
-
-| Tool              | Parameters                                                                                                                                                                                                                                                                                                                             |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `insert_template` | **template_type** (enum): approval, decision, workOrder, crm, login, payment, bpmnOrder, systemArchitecture, swimlaneCollaboration<br>**offset_x** (optional, default 100): horizontal position offset<br>**offset_y** (optional, default 80): vertical position offset<br>**scale** (optional, default 1): scale factor (range 0.5-2) |
-
-### Styling (2 tools)
-
-| Tool          | Description                                                                                                 |
-| ------------- | ----------------------------------------------------------------------------------------------------------- |
-| `set_style`   | Modify selected elements: fill, stroke, stroke_width, opacity, x, y, width, height, rotation, corner_radius |
-| `modify_text` | Modify text content/style: text, font_size, text_color                                                      |
-
-### View Control (4 tools)
-
-| Tool         | Description              |
-| ------------ | ------------------------ |
-| `zoom_fit`   | Fit canvas content       |
-| `zoom_in`    | Zoom in (20% increment)  |
-| `zoom_out`   | Zoom out (20% decrement) |
-| `zoom_reset` | Reset zoom to 100%       |
-
-### Canvas Inspection (3 tools)
-
-| Tool                 | Description                                                         |
-| -------------------- | ------------------------------------------------------------------- |
-| `clear_canvas`       | Clear all elements from canvas                                      |
-| `get_canvas_info`    | Get element count, zoom level, selection info                       |
-| `get_selection_info` | Get detailed info of selected elements (properties, text, children) |
-| `search_elements`    | Search canvas elements by name or text content                      |
-
-### Connector Operations (1 tool)
-
-| Tool               | Description                                |
-| ------------------ | ------------------------------------------ |
-| `connect_elements` | Connect two elements with a connector line |
-
-**Implementation location:** `src/editor/builtin/plugins/agent/agent-tools.ts`
-
-**Configuration location:** `src/editor/builtin/plugins/agent/agent-config.ts` (API endpoint, model, temperature, history limits)
+The catalog is runtime-owned and may grow independently of this skill.

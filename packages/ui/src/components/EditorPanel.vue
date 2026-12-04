@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, toRef } from "vue";
+import { computed, toRef, watch } from "vue";
 import type { Editor } from "@leafer-flow/core";
 import { useCollapsible, useDraggable } from "../composables/useDraggable";
 import { useEditorPanelState } from "../composables/useEditorPanelState";
@@ -22,8 +22,10 @@ const { position, isDragging, startDrag } = useDraggable({
   panelHeight: 520,
   margin: 8,
 });
-const { isCollapsed, toggleCollapse } = useCollapsible(false);
-const { togglePanelDock } = usePanelDock();
+const panelDock = usePanelDock();
+const { isCollapsed, toggleCollapse } = useCollapsible(panelDock.isCollapsed("property-panel"));
+watch(isCollapsed, (collapsed) => panelDock.setCollapsed("property-panel", collapsed), { immediate: true });
+const { togglePanel } = panelDock;
 const mode = usePanelMode("property-panel");
 const isDocked = computed(() => mode.value !== "float");
 
@@ -57,7 +59,7 @@ const visiblePanels = computed(() => {
       icon="sliders" :position="position" :width="256" max-height="min(70vh, 38rem)" :z-index="10"
       @drag-start="startDrag">
       <template #actions>
-        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanelDock('property-panel')">
+        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('property-panel')">
           <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
         </button>
         <button class="btn btn-ghost btn-xs btn-square" @click.stop="toggleCollapse(isDragging)" @mousedown.stop

@@ -21,7 +21,7 @@ const emit = defineEmits<{
   close: [];
 }>();
 
-const { togglePanelDock } = usePanelDock();
+const { togglePanel } = usePanelDock();
 const mode = usePanelMode("drawing-settings");
 
 const { position, startDrag } = useDraggable({
@@ -90,7 +90,7 @@ function updateSnap(value: boolean) {
         <span class="text-xs font-bold">绘图设置</span>
       </div>
       <div class="flex gap-1">
-        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanelDock('drawing-settings')"
+        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('drawing-settings')"
           @mousedown.stop>
           <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
         </button>

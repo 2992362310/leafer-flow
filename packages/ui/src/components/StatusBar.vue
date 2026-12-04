@@ -59,12 +59,14 @@ const { position, startDrag } = useDraggable({
   initialY: window.innerHeight - 180,
   onDragEnd: savePosition,
 });
-const isCollapsed = ref(false);
-const { togglePanelDock } = usePanelDock();
+const panelDock = usePanelDock();
+const isCollapsed = ref(panelDock.isCollapsed("status-bar"));
+const { togglePanel } = panelDock;
 const mode = usePanelMode("status-bar");
 
 function toggleCollapse() {
   isCollapsed.value = !isCollapsed.value;
+  panelDock.setCollapsed("status-bar", isCollapsed.value);
 }
 
 onMounted(() => {
@@ -113,7 +115,7 @@ const statusClass = computed(() => (isSelectMode.value ? "alert-success" : "aler
   <FloatingPanelShell v-if="mode === 'float'" title="状态信息" icon="info" :position="position" :width="256"
     max-height="min(40vh, 20rem)" @drag-start="startDrag">
     <template #actions>
-      <button type="button" @click.stop="togglePanelDock('status-bar')" class="btn btn-xs btn-ghost btn-square"
+      <button type="button" @click.stop="togglePanel('status-bar')" class="btn btn-xs btn-ghost btn-square"
         title="收纳到右侧槽" aria-label="收纳状态信息到右侧槽">
         <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
       </button>

@@ -55,7 +55,6 @@ export interface RefinementReport {
   documentIds: string[];
   missingIds: string[];
   pendingCount: number;
-  usedFallback: boolean;
   verified: boolean;
   verification?: SemanticVerification;
 }
@@ -132,7 +131,6 @@ const VERIFY_PROMPT = `核对上下文精炼是否忠实于原始对话。只输
 const MAX_TOOL_CALLS = 100;
 const MAX_TOOL_ROUNDS = 40;
 const SUMMARY_PREFIX = "[上下文精炼]";
-const LEGACY_SUMMARY_PREFIX = "[对话摘要]";
 const MAX_DIGEST_CHARS = 1800;
 const DEFAULT_CONTEXT_TOKEN_BUDGET = 12000;
 
@@ -228,10 +226,11 @@ export function buildContextDigest(messages: ChatMessage[]): string {
 }
 
 export function parseRefinement(content: string): RefinedContext {
-  const fallback = () => ({ ...emptyRefinedContext(), goals: [shortenText(content, 300)] });
   try {
     const parsed: unknown = JSON.parse(content);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fallback();
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("精炼结果不是有效对象");
+    }
     const result = emptyRefinedContext();
     const record = parsed as Record<string, unknown>;
     for (const key of Object.keys(result) as (keyof RefinedContext)[]) {
@@ -243,8 +242,8 @@ export function parseRefinement(content: string): RefinedContext {
       }
     }
     return result;
-  } catch {
-    return fallback();
+  } catch (error) {
+    throw error instanceof Error ? error : new Error("精炼结果不是有效 JSON");
   }
 }
 
@@ -285,8 +284,7 @@ export function extractDocumentIds(messages: ChatMessage[]): string[] {
 }
 
 function isSummaryMessage(message: ChatMessage): boolean {
-  return message.role === "system"
-    && (message.content.startsWith(SUMMARY_PREFIX) || message.content.startsWith(LEGACY_SUMMARY_PREFIX));
+  return message.role === "system" && message.content.startsWith(SUMMARY_PREFIX);
 }
 
 /** Pick the oldest turn boundary that still fits the token budget. */
@@ -309,9 +307,7 @@ function findRefineSplit(history: ChatMessage[], tokenLimit: number): number {
 function mergeContextSummaries(preamble: ChatMessage[], digest: string): ChatMessage[] {
   const combined = [
     ...preamble.filter(isSummaryMessage).map((message) => {
-      const content = message.content.startsWith(SUMMARY_PREFIX)
-        ? message.content.slice(SUMMARY_PREFIX.length)
-        : message.content.slice(LEGACY_SUMMARY_PREFIX.length);
+      const content = message.content.slice(SUMMARY_PREFIX.length);
       return content.trim();
     }),
     digest,
@@ -515,7 +511,6 @@ export class AgentService {
     const toRefine = this.history.slice(0, split);
     const toKeep = this.history.slice(split);
     let body: string;
-    let usedFallback = false;
     let pendingCount = 0;
     try {
       const response = await requestChat(this.config, [
@@ -523,16 +518,12 @@ export class AgentService {
         { role: "user", content: JSON.stringify(toRefine) },
       ], { signal });
       signal.throwIfAborted();
-      usedFallback = !/^\s*\{[\s\S]*\}\s*$/.test(response.content);
       const context = parseRefinement(response.content);
       pendingCount = context.pending.length;
       body = formatStructuredContext(context);
     } catch (error) {
       if (signal.aborted) throw error;
-      // No model / failed call: still compact structurally instead of dropping the context.
-      usedFallback = true;
-      body = buildLocalStructuredDigest(toRefine);
-      pendingCount = body.match(/待完成：(.+)/)?.[1]?.split("；").length ?? 0;
+      throw new Error(error instanceof Error ? `上下文精炼失败: ${error.message}` : "上下文精炼失败");
     }
 
     // Structural verification: every document ID seen in the refined messages must survive.
@@ -553,7 +544,7 @@ export class AgentService {
         verification = parseVerification(response.content);
       } catch (error) {
         if (signal.aborted) throw error;
-        // A failed self-check must not block or invalidate the refinement itself.
+        throw new Error(error instanceof Error ? `精炼语义核对失败: ${error.message}` : "精炼语义核对失败");
       }
     }
 
@@ -564,7 +555,6 @@ export class AgentService {
       documentIds,
       missingIds,
       pendingCount,
-      usedFallback,
       verified: missingIds.length === 0,
       verification,
     };
@@ -584,11 +574,6 @@ export class AgentService {
     } finally {
       this.operation = undefined;
     }
-  }
-
-  /** Backward-compatible alias for the old manual compression button. */
-  async compressHistory(): Promise<CompressResult> {
-    return this.refineContext();
   }
 
   async processMessage(

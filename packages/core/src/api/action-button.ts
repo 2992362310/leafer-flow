@@ -1,8 +1,7 @@
 import type { IconName } from "./icon";
 import type { PanelToggleId } from "./panel-toggle";
 
-/** `dropdown` is treated as `panel` (kept for backward compatibility). */
-export type ActionButtonKind = "button" | "dropdown" | "panel";
+export type ActionButtonKind = "button" | "panel";
 
 /** file / edit / arrange = toolbar sections; panel = toggle/open UI panels */
 export type ActionButtonSurface = "file" | "edit" | "arrange" | "panel";

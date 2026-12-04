@@ -243,13 +243,13 @@ Follow this general workflow:
 - If request is conceptual
   → explain + optionally include example
 
-## Fallback Strategy
+## MCP and Code Execution
 
-If MCP tools are insufficient:
+If MCP tools are unavailable or do not expose the required operation:
 
-1. fallback to code generation using examples
-2. keep code aligned with LeaferJS patterns
-3. avoid unnecessary abstractions
+1. state the specific capability gap
+2. use the workspace implementation only when it exposes a direct equivalent
+3. keep code aligned with LeaferJS patterns and the current Leafer Flow ownership boundaries
 
 ## Official Resources
 

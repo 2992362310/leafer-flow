@@ -10,7 +10,7 @@ type ToolShortcutResolver = (key: string) => string | undefined;
 interface ShortcutOptions {
   onTool: ToolHandler;
   onAction: ActionHandler;
-  /** Fallback for tool keys contributed by the tool registry (e.g. plugins). */
+  /** Optional resolver for tool keys contributed by plugins. */
   resolveToolShortcut?: ToolShortcutResolver;
 }
 

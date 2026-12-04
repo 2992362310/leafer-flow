@@ -17,7 +17,7 @@ const emit = defineEmits<{
 
 const entries = ref<HistoryEntry[]>([]);
 const currentIndex = ref(0);
-const { togglePanelDock } = usePanelDock();
+const { togglePanel } = usePanelDock();
 const mode = usePanelMode("history-panel");
 
 const { position, startDrag } = useDraggable({
@@ -75,7 +75,7 @@ function jumpTo(index: number) {
           撤销历史
         </span>
         <div class="flex items-center gap-1">
-          <button class="btn btn-xs btn-ghost btn-square" title="收纳到右侧槽" @click.stop="togglePanelDock('history-panel')"
+          <button class="btn btn-xs btn-ghost btn-square" title="收纳到右侧槽" @click.stop="togglePanel('history-panel')"
             @mousedown.stop>
             <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
           </button>

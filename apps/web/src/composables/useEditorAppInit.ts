@@ -29,10 +29,12 @@ export function useEditorAppInit({
 }: UseEditorAppInitOptions) {
   let disposed = false;
   let removeStatsListener: (() => void) | undefined;
+  let removeDocumentListener: (() => void) | undefined;
 
   onUnmounted(() => {
     disposed = true;
     removeStatsListener?.();
+    removeDocumentListener?.();
     const currentEditor = editor.value;
     editor.value = undefined;
     void currentEditor?.dispose().catch((error) => console.error("Editor disposal failed", error));
@@ -63,6 +65,11 @@ export function useEditorAppInit({
       currentEditor.app.tree.off(WatchEvent.DATA, refresh);
       currentEditor.app.tree.off(LeaferEvent.SCALE, refresh);
     };
+    const documentStore = (currentEditor as Editor & { document?: { subscribe?: (listener: () => void) => (() => void) } }).document;
+    if (typeof documentStore?.subscribe === "function") {
+      removeDocumentListener = documentStore.subscribe(refresh);
+    }
+    refresh();
 
     await restoreAutosave(currentEditor);
     if (disposed) return false;

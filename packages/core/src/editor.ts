@@ -33,6 +33,7 @@ import { registerBuiltinNodeTypes } from "./core/builtin-node-types";
 import { ResourceService } from "./document/resources";
 import { DocumentClipboard } from "./document/clipboard";
 import { MediaController } from "./core/media-controller";
+import { createDocumentConnector, createDocumentShape, type ShapeCreationSpec } from "./shape-creation";
 
 const INIT_CONFIG = {
   view: window,
@@ -352,23 +353,23 @@ export default class Editor {
     this.toolRegistry.unregisterByPlugin(pluginId);
   }
 
-  createElementFromTool(
-    name: string,
-    startPoint: IPointData,
-    size: { width: number; height: number },
-    options: { select?: boolean } = {},
-  ): IUI | null {
+  createShape(spec: ShapeCreationSpec, options: { select?: boolean } = {}): IUI | null {
     if (this.disposed) return null;
-    const tool = this.toolRegistry.get(name);
-    if (!tool?.createFixedElement) return null;
 
-    const element = tool.createFixedElement(startPoint, {
-      x: startPoint.x + size.width,
-      y: startPoint.y + size.height,
-    });
+    const connector = createDocumentConnector(spec);
+    if (connector) {
+      const edgeId = this.documentCommands.insertEdge(connector);
+      const rendered = this.renderer.getNode(edgeId);
+      if (rendered) {
+        fadeInUI(rendered);
+        if (options.select !== false) this.app.editor.select(rendered);
+      }
+      return rendered ?? null;
+    }
 
-    const node = this.renderer.describeNode(element);
-    element.destroy();
+    const node = createDocumentShape(spec);
+    if (!node) return null;
+
     this.documentCommands.insertNode(node);
     const rendered = this.renderer.getNode(node.id);
     if (rendered) {
@@ -376,6 +377,29 @@ export default class Editor {
       if (options.select !== false) this.app.editor.select(rendered);
     }
     return rendered ?? null;
+  }
+
+  createShapes(specs: ShapeCreationSpec[], options: { select?: boolean } = {}): IUI[] {
+    if (this.disposed || !specs.length) return [];
+    const nodes = specs
+      .map((spec) => createDocumentShape(spec))
+      .filter((node): node is NonNullable<typeof node> => Boolean(node));
+    const edges = specs
+      .map((spec) => createDocumentConnector(spec))
+      .filter((edge): edge is NonNullable<typeof edge> => Boolean(edge));
+    if (!nodes.length && !edges.length) return [];
+
+    const inserted = this.documentCommands.insertElements(nodes, edges);
+    const ids = [
+      ...inserted.nodes.map(({ id }) => id),
+      ...inserted.edges.map(({ id }) => id),
+    ];
+    const rendered = ids
+      .map((id) => this.renderer.getNode(id))
+      .filter((element): element is IUI => Boolean(element));
+    for (const element of rendered) fadeInUI(element);
+    if (options.select !== false && rendered.length) this.app.editor.select(rendered);
+    return rendered;
   }
 
   execute(command: IExecuteCommand, callback: TCallback) {

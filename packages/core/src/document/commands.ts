@@ -35,6 +35,27 @@ function applyStyle(data: JsonObject, patch: PresentationPatch) {
   }
 }
 
+function applyGeometryToVisuals(node: DocumentNode, patch: PresentationPatch): boolean {
+  let changed = false;
+  if (patch.width !== undefined) {
+    if (node.data.width !== patch.width) { node.data.width = patch.width; changed = true; }
+  }
+  if (patch.height !== undefined) {
+    if (node.data.height !== patch.height) { node.data.height = patch.height; changed = true; }
+  }
+  if (node.type === "Group" || node.type === "Box" || node.type === "Frame") {
+    for (const child of node.children) changed = applyGeometryToVisuals(child, patch) || changed;
+  } else if (["Rect", "Ellipse", "Polygon", "Star", "Path"].includes(node.type)) {
+    if (patch.width !== undefined) {
+      if (node.data.width !== patch.width) { node.data.width = patch.width; changed = true; }
+    }
+    if (patch.height !== undefined) {
+      if (node.data.height !== patch.height) { node.data.height = patch.height; changed = true; }
+    }
+  }
+  return changed;
+}
+
 function applyShapeStyle(node: DocumentNode, patch: PresentationPatch): boolean {
   if (node.type === "Text") return false;
   if (node.type === "Group" || node.type === "Box" || node.type === "Frame") {
@@ -102,21 +123,36 @@ export class DocumentCommands {
   }
 
   insertNode(node: DocumentNode, parentId?: string, assets: DocumentAsset[] = []) {
+    return this.insertNodes([node], parentId, assets)[0]?.id ?? node.id;
+  }
+
+  insertNodes(nodes: DocumentNode[], parentId?: string, assets: DocumentAsset[] = []) {
+    return this.insertElements(nodes, [], parentId, assets).nodes;
+  }
+
+  insertElements(nodes: DocumentNode[], edges: DocumentEdge[], parentId?: string, assets: DocumentAsset[] = []) {
+    if (!nodes.length && !edges.length) return { nodes: [], edges: [] };
     this.assertContainer(parentId);
     const validate = (item: DocumentNode) => {
       this.nodeTypes.get(item.type, item.version)?.validate?.(structuredClone(item.data));
       item.children.forEach(validate);
     };
-    validate(node);
-    this.document.transact("Insert node", (draft) => {
+    nodes.forEach(validate);
+    this.document.transact("Insert elements", (draft) => {
       const parent = parentId ? this.find(draft.nodes, parentId) : undefined;
       if (parentId && !parent) throw new Error(`Unknown parent: ${parentId}`);
       const aliases = this.resources.attach(draft, assets);
-      const inserted = structuredClone(node);
-      this.resources.remapNode(inserted, aliases);
-      (parent?.children ?? draft.nodes).push(inserted);
+      for (const node of nodes) {
+        const inserted = structuredClone(node);
+        this.resources.remapNode(inserted, aliases);
+        (parent?.children ?? draft.nodes).push(inserted);
+      }
+      for (const edge of edges) draft.edges.push(structuredClone(edge));
     });
-    return node.id;
+    return {
+      nodes: nodes.map((node) => ({ id: node.id, node: structuredClone(node) })),
+      edges: edges.map((edge) => ({ id: edge.id, edge: structuredClone(edge) })),
+    };
   }
 
   updateNode(id: string, patch: JsonObject) {
@@ -171,6 +207,9 @@ export class DocumentCommands {
             if (patch[patchKey] === undefined) continue;
             const value = key === "width" || key === "height" ? Math.max(1, patch[patchKey]!) : patch[patchKey]!;
             if (node.data[key] !== value) { node.data[key] = value; changed = true; }
+          }
+          if (patch.width !== undefined || patch.height !== undefined) {
+            changed = applyGeometryToVisuals(node, patch) || changed;
           }
           if (node.type === FLOW_NODE_DOCUMENT_TYPE) {
             if (STYLE_PATCH_KEYS.some((key) => patch[key] !== undefined)) {
@@ -246,8 +285,48 @@ export class DocumentCommands {
 
   insertEdge(edge: DocumentEdge) {
     this.assertContainer(edge.parentId);
-    this.document.transact("Insert edge", (draft) => { draft.edges.push(structuredClone(edge)); });
-    return edge.id;
+    return this.insertElements([], [edge]).edges[0]?.id ?? edge.id;
+  }
+
+  connectNodes(fromId: string, toId: string, options: { routeType?: string } = {}) {
+    if (fromId === toId) throw new Error("Cannot connect a node to itself");
+    const from = this.findNodeOrThrow(fromId);
+    const to = this.findNodeOrThrow(toId);
+    const fromData = from.data;
+    const toData = to.data;
+    const fromBounds = {
+      x: Number(fromData.x ?? 0), y: Number(fromData.y ?? 0),
+      width: Number(fromData.width ?? 0), height: Number(fromData.height ?? 0),
+    };
+    const toBounds = {
+      x: Number(toData.x ?? 0), y: Number(toData.y ?? 0),
+      width: Number(toData.width ?? 0), height: Number(toData.height ?? 0),
+    };
+    if (!fromBounds.width || !fromBounds.height || !toBounds.width || !toBounds.height) {
+      throw new Error("Connected nodes must have finite positive dimensions");
+    }
+    if (
+      fromBounds.x < toBounds.x + toBounds.width &&
+      fromBounds.x + fromBounds.width > toBounds.x &&
+      fromBounds.y < toBounds.y + toBounds.height &&
+      fromBounds.y + fromBounds.height > toBounds.y
+    ) throw new Error("Connected nodes overlap");
+
+    const routeType = typeof options.routeType === "string" ? options.routeType : "orthogonal";
+    const edge: DocumentEdge = {
+      id: crypto.randomUUID(),
+      parentId: null,
+      from: { nodeId: fromId, port: { side: "auto", percent: 0.5 } },
+      to: { nodeId: toId, port: { side: "auto", percent: 0.5 } },
+      data: { routeType, endArrow: "arrow" },
+    };
+    return this.insertEdge(edge);
+  }
+
+  private findNodeOrThrow(id: string): DocumentNode {
+    const node = this.find(this.document.snapshot().nodes, id);
+    if (!node) throw new Error(`Unknown document node: ${id}`);
+    return node;
   }
 
   addConnectorLabel(edgeId: string) {

@@ -58,19 +58,28 @@ export function useShapeDrop({
     const rect = editorElement.value.getBoundingClientRect();
     const width = item.width ?? 120;
     const height = item.height ?? 72;
-    const tree = editor.value.app.tree;
-    const scaleX = tree.scaleX || 1;
-    const scaleY = tree.scaleY || scaleX;
-    const screenCenter = {
+    const tree = editor.value.app.tree as typeof editor.value.app.tree & {
+      getWorldPointByPage?: (point: { x: number; y: number }) => { x: number; y: number };
+    };
+    const pageCenter = {
       x: evt.clientX - rect.left,
       y: evt.clientY - rect.top,
     };
+    const worldCenter = tree.getWorldPointByPage
+      ? tree.getWorldPointByPage(pageCenter)
+      : pageCenter;
     const startPoint = {
-      x: ((screenCenter.x - (tree.x ?? 0)) / scaleX) - width / 2,
-      y: ((screenCenter.y - (tree.y ?? 0)) / scaleY) - height / 2,
+      x: worldCenter.x - width / 2,
+      y: worldCenter.y - height / 2,
     };
 
-    const element = editor.value.createElementFromTool(item.tool, startPoint, { width, height });
+    const element = editor.value.createShape({
+      tool: item.tool,
+      x: startPoint.x,
+      y: startPoint.y,
+      width,
+      height,
+    });
     if (!element) {
       onLog?.(`暂不支持拖拽创建：${item.label}`, "warning");
       return;

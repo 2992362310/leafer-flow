@@ -31,12 +31,14 @@ function parseHello(value: unknown): { session: McpSessionInfo; tools: McpToolDe
     if ([id, name, documentId].some((field) => typeof field !== "string" || !field || field.length > 200)) {
         throw new Error("浏览器会话标识无效");
     }
-    if (!value.tools.length || value.tools.length > 8) throw new Error("浏览器工具目录无效");
+    if (!value.tools.length || value.tools.length > 64) throw new Error("浏览器工具目录无效");
     const names = new Set<string>();
     for (const tool of value.tools) {
         if (
             !isRecord(tool) || !isMcpToolName(tool.name) || names.has(tool.name) ||
             typeof tool.description !== "string" || tool.description.length > 2000 ||
+            ("readOnly" in tool && typeof tool.readOnly !== "boolean") ||
+            ("requiresIds" in tool && typeof tool.requiresIds !== "boolean") ||
             !isRecord(tool.inputSchema) || tool.inputSchema.type !== "object" ||
             !isRecord(tool.inputSchema.properties) || Object.hasOwn(tool.inputSchema.properties, "session_id") ||
             tool.inputSchema.additionalProperties !== false
@@ -99,6 +101,11 @@ export class BrowserBridge {
         const address = this.http.address();
         if (!address || typeof address === "string") throw new Error("无法启动 MCP 本地桥接");
         return address.port;
+    }
+
+    isToolAuthorized(sessionId: string, toolName: string): boolean {
+        const session = this.sessions.get(sessionId);
+        return Boolean(session?.tools.some((tool) => tool.name === toolName));
     }
 
     listSessions(): McpSessionInfo[] {

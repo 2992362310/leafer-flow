@@ -280,8 +280,10 @@ const { position, isDragging, startDrag } = useDraggable({
   panelHeight: 560,
   margin: 8,
 });
-const { isCollapsed, toggleCollapse } = useCollapsible(false);
-const { togglePanelDock } = usePanelDock();
+const panelDock = usePanelDock();
+const { isCollapsed, toggleCollapse } = useCollapsible(panelDock.isCollapsed("layer-panel"));
+watch(isCollapsed, (collapsed) => panelDock.setCollapsed("layer-panel", collapsed), { immediate: true });
+const { togglePanel } = panelDock;
 const mode = usePanelMode("layer-panel");
 </script>
 
@@ -305,7 +307,7 @@ const mode = usePanelMode("layer-panel");
       </div>
 
       <div class="flex items-center gap-0.5">
-        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanelDock('layer-panel')"
+        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('layer-panel')"
           @mousedown.stop>
           <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
         </button>

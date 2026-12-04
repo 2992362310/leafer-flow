@@ -24,7 +24,7 @@ const ruleFilter = ref<string>("all");
 const activeIssueId = ref<string | null>(null);
 const resolvedIssues = computed(() => props.issues ?? cachedIssues.value);
 const resolvedGeneratedAt = computed(() => props.generatedAt ?? cachedGeneratedAt.value);
-const { isPanelDocked, togglePanelDock } = usePanelDock();
+const { isPanelDocked, togglePanel } = usePanelDock();
 const fixSummary = ref<LintFixSummary | null>(null);
 
 const summary = computed(() => {
@@ -216,7 +216,7 @@ watch(filteredIssues, () => {
         <div class="flex items-center gap-1">
           <button class="btn btn-xs" :disabled="!hasIssues" @click="navigateIssue(-1)">上一条</button>
           <button class="btn btn-xs" :disabled="!hasIssues" @click="navigateIssue(1)">下一条</button>
-          <button class="btn btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanelDock('diagram-lint')">
+          <button class="btn btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('diagram-lint')">
             <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
           </button>
           <button class="btn btn-xs" @click="emits('close')">关闭</button>

@@ -21,7 +21,7 @@ const results = shallowRef<IUI[]>([]);
 const selectedIndex = ref(-1);
 const inputRef = ref<HTMLInputElement>();
 const typeFilter = ref<string>("all");
-const { togglePanelDock } = usePanelDock();
+const { togglePanel } = usePanelDock();
 const mode = usePanelMode("canvas-search");
 
 const { position, startDrag } = useDraggable({
@@ -168,7 +168,7 @@ function getElementLabel(el: IUI): string {
         <span class="text-xs font-bold">搜索</span>
       </div>
       <div class="flex gap-1">
-        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanelDock('canvas-search')"
+        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('canvas-search')"
           @mousedown.stop>
           <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
         </button>

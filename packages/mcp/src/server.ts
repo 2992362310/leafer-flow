@@ -4,7 +4,7 @@ import {
   ReadResourceRequestSchema, ErrorCode, McpError,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { BrowserBridge } from "./bridge.js";
-import { isMcpToolName, MCP_READ_ONLY_TOOLS, type McpResourceName } from "./protocol.js";
+import { isMcpToolName, type McpResourceName } from "./protocol.js";
 
 export function createMcpServer(bridge: BrowserBridge): Server {
   const server = new Server({ name: "leafer-flow", version: "0.1.0" }, {
@@ -30,8 +30,8 @@ export function createMcpServer(bridge: BrowserBridge): Server {
           required: [...(tool.inputSchema.required ?? []), "session_id"],
         },
         annotations: {
-          readOnlyHint: MCP_READ_ONLY_TOOLS.includes(tool.name),
-          destructiveHint: !MCP_READ_ONLY_TOOLS.includes(tool.name),
+          readOnlyHint: tool.readOnly === true,
+          destructiveHint: tool.readOnly !== true,
           openWorldHint: false,
         },
       })),
@@ -44,9 +44,10 @@ export function createMcpServer(bridge: BrowserBridge): Server {
       const sessions = bridge.listSessions();
       return { content: [{ type: "text" as const, text: JSON.stringify({ sessions, ...(!sessions.length ? { message: "请打开 Leafer Flow 的 MCP 连接面板，填写本机令牌并显式连接。" } : {}) }) }] };
     }
-    if (!isMcpToolName(request.params.name)) throw new McpError(ErrorCode.InvalidParams, "未知或未授权的工具");
+    if (!isMcpToolName(request.params.name)) throw new McpError(ErrorCode.InvalidParams, "未知或无效的工具名称");
     if (typeof args.session_id !== "string" || !args.session_id) throw new McpError(ErrorCode.InvalidParams, "必须指定 list_sessions 返回的 session_id");
     const { session_id: sessionId, ...toolArgs } = args;
+    if (!bridge.isToolAuthorized(sessionId, request.params.name)) throw new McpError(ErrorCode.InvalidParams, "目标会话未授权此工具");
     try {
       const result = await bridge.request(sessionId, { kind: "tool", name: request.params.name, arguments: toolArgs }, extra.signal);
       return { content: [{ type: "text" as const, text: result.result }], isError: !result.success };

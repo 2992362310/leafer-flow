@@ -18,7 +18,7 @@ export interface CurvedTextOptions extends IDrawOptions {
   letterSpacing?: number;
 }
 
-export class CurvedText extends Group {}
+export class CurvedText extends Group { }
 
 Object.defineProperty(CurvedText.prototype, "__tag", {
   get: () => CURVED_TEXT_DOCUMENT_TYPE,

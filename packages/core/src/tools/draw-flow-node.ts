@@ -71,6 +71,8 @@ export class DrawFlowNode extends DrawBase {
     const bounds = this.calculateBounds(startPoint, endPoint);
     group.x = bounds.x;
     group.y = bounds.y;
+    group.width = bounds.width;
+    group.height = bounds.height;
 
     const children = group.children;
     if (!children || children.length < 2) return;

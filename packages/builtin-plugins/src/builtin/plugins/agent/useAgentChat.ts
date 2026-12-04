@@ -12,7 +12,6 @@ import type { ChatMessage } from "./agent-client";
 import { validateUserAnswer, type UserAnswer, type UserQuestion } from "./agent-question";
 
 const HISTORY_STORAGE_KEY = "leafer-flow.plugin.agent.history";
-const HISTORY_BACKUP_SUFFIX = ".backup";
 
 function getHistoryStorageKey(editor: Editor): string {
   try {
@@ -20,7 +19,7 @@ function getHistoryStorageKey(editor: Editor): string {
     const id = document?.snapshot?.()?.id;
     if (typeof id === "string" && id) return `${HISTORY_STORAGE_KEY}.${id}`;
   } catch {
-    // Test/mock editors may not expose a document; fall back to the legacy key.
+    // Test/mock editors may not expose a document; use the base history key.
   }
   return HISTORY_STORAGE_KEY;
 }
@@ -30,22 +29,6 @@ function readStorage(key: string): string | null {
     return localStorage.getItem(key);
   } catch {
     return null;
-  }
-}
-
-function writeStorage(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // persist() reports quota/permission failures via the panel error state.
-  }
-}
-
-function removeStorage(key: string): void {
-  try {
-    localStorage.removeItem(key);
-  } catch {
-    // Ignore storages without removal support (e.g. minimal mocks).
   }
 }
 
@@ -103,7 +86,6 @@ export function useAgentChat(editor: Editor) {
   const inputMessage = ref("");
   const activeTool = ref("");
   const error = ref("");
-  const restoreWarning = ref("");
   const refinementReport = ref<RefinementReport | null>(service.getLastRefinement() ?? null);
   const pendingQuestion = shallowRef<UserQuestion>();
   let resolveQuestion: ((answer: UserAnswer) => void) | undefined;
@@ -121,7 +103,6 @@ export function useAgentChat(editor: Editor) {
   });
   const shouldRefine = computed(() =>
     contextUsage.value.tokens > contextUsage.value.budget || historyCount.value > maxHistory.value);
-  const shouldCompress = shouldRefine;
   let disposed = false;
 
   function askQuestion(question: UserQuestion, signal: AbortSignal): Promise<UserAnswer> {
@@ -166,52 +147,21 @@ export function useAgentChat(editor: Editor) {
     }
   }
 
-  function backupHistory(raw: string) {
-    writeStorage(`${storageKey}${HISTORY_BACKUP_SUFFIX}`, raw);
-  }
-
-  /** Restore a full transcript, or salvage the longest valid prefix instead of losing everything. */
   function restoreFromStorage(raw: string | null): boolean {
     if (!raw) return false;
-    let parsed: unknown;
     try {
-      parsed = JSON.parse(raw);
-    } catch {
-      parsed = null;
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) throw new Error("对话历史不是数组");
+      service.restoreHistory(parsed);
+      return service.getHistory().length > 0;
+    } catch (cause) {
+      error.value = cause instanceof Error ? `对话历史读取失败: ${cause.message}` : "对话历史读取失败";
+      service.clearHistory();
+      return false;
     }
-    if (Array.isArray(parsed)) {
-      try {
-        service.restoreHistory(parsed);
-        restoreWarning.value = "";
-        return service.getHistory().length > 0;
-      } catch {
-        for (let end = parsed.length - 1; end > 0; end--) {
-          try {
-            service.restoreHistory(parsed.slice(0, end));
-            backupHistory(raw);
-            restoreWarning.value = `对话历史有 ${parsed.length - end} 条消息无法读取，已恢复前 ${end} 条，原始数据已备份。`;
-            return true;
-          } catch {
-            // Try a shorter prefix; restoreHistory validates before mutating state.
-          }
-        }
-      }
-    }
-    backupHistory(raw);
-    error.value = "对话历史读取失败，已开始新对话。原始数据已备份，可联系维护人员恢复。";
-    service.clearHistory();
-    return false;
   }
 
-  let raw = readStorage(storageKey);
-  if (!raw && storageKey !== HISTORY_STORAGE_KEY) {
-    const legacy = readStorage(HISTORY_STORAGE_KEY);
-    if (legacy) {
-      raw = legacy;
-      writeStorage(storageKey, legacy);
-      removeStorage(HISTORY_STORAGE_KEY);
-    }
-  }
+  const raw = readStorage(storageKey);
   hasRestoredHistory.value = restoreFromStorage(raw);
   sync();
 
@@ -220,7 +170,6 @@ export function useAgentChat(editor: Editor) {
     if (event.newValue === null) {
       service.clearHistory();
       hasRestoredHistory.value = false;
-      restoreWarning.value = "";
       error.value = "";
       sync();
       return;
@@ -311,7 +260,6 @@ export function useAgentChat(editor: Editor) {
       }
     }
   }
-  const compress = refine;
 
   function dismissRefinementReport() {
     refinementReport.value = null;
@@ -321,7 +269,6 @@ export function useAgentChat(editor: Editor) {
     if (isBusy.value) return;
     service.clearHistory();
     hasRestoredHistory.value = false;
-    restoreWarning.value = "";
     refinementReport.value = null;
     error.value = "";
     sync();
@@ -362,7 +309,6 @@ export function useAgentChat(editor: Editor) {
     activeTool,
     pendingQuestion,
     hasRestoredHistory,
-    restoreWarning,
     refinementReport,
     dismissRefinementReport,
     answerQuestion,
@@ -374,10 +320,8 @@ export function useAgentChat(editor: Editor) {
     maxHistory,
     contextUsage,
     shouldRefine,
-    shouldCompress,
     send,
     refine,
-    compress,
     clear,
     saveConfig,
     cancel: () => service.cancel(),

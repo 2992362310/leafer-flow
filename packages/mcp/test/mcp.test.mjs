@@ -17,7 +17,7 @@ import { createServer } from 'node:net';
 const token = 'mcp-test-token-not-a-real-secret-123456';
 const origin = 'http://127.0.0.1:5175';
 const descriptor = {
-    name: 'get_canvas_info', description: 'Inspect canvas',
+    name: 'get_canvas_info', description: 'Inspect canvas', readOnly: true,
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
 };
 
@@ -37,10 +37,11 @@ async function connect(port, id, tools = [descriptor]) {
     return socket;
 }
 
-test('MCP protocol rejects unsafe tools and malformed arguments', () => {
+test('MCP protocol validates dynamic tool names and malformed arguments', () => {
     const request = { type: 'request', id: 'a', kind: 'tool', name: 'create_shape', arguments: {} };
     assert.equal(parseMcpBridgeRequest(request).name, 'create_shape');
-    for (const name of ['clear_canvas', 'delete', 'eval']) assert.throws(() => parseMcpBridgeRequest({ ...request, name }));
+    assert.equal(parseMcpBridgeRequest({ ...request, name: 'new_catalog_tool' }).name, 'new_catalog_tool');
+    for (const name of ['', 'Clear-Canvas', 'x'.repeat(101)]) assert.throws(() => parseMcpBridgeRequest({ ...request, name }));
     assert.throws(() => parseMcpBridgeRequest({ ...request, arguments: [] }));
     assert.throws(() => parseMcpBridgeRequest({ ...request, kind: 'resource', name: 'file:///secret' }));
 });
@@ -126,7 +127,18 @@ test('MCP official client initializes, discovers tools, targets sessions and rea
     assert.deepEqual((await client.listTools()).tools.map(tool => tool.name), ['list_sessions']);
     const empty = await client.callTool({ name: 'list_sessions' });
     assert.equal(JSON.parse(empty.content[0].text).sessions.length, 0);
-    const socket = await connect(port, 'editor');
+    const createShapeDescriptor = {
+        name: 'create_shape', description: 'Create a shape',
+        inputSchema: { type: 'object', properties: { shape_type: { type: 'string' } }, required: ['shape_type'], additionalProperties: false },
+        readOnly: false,
+    };
+    const setStyleDescriptor = {
+        name: 'set_style', description: 'Update a shape style',
+        inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } } }, required: ['ids'], additionalProperties: false },
+        readOnly: false,
+        requiresIds: true,
+    };
+    const socket = await connect(port, 'editor', [descriptor, createShapeDescriptor, setStyleDescriptor]);
     socket.on('message', raw => {
         const request = JSON.parse(raw.toString());
         if (request.type !== 'request') return;
@@ -136,7 +148,15 @@ test('MCP official client initializes, discovers tools, targets sessions and rea
         }));
     });
     const tools = (await client.listTools()).tools;
-    assert.ok(tools.find(tool => tool.name === 'get_canvas_info').inputSchema.required.includes('session_id'));
+    const canvasTool = tools.find(tool => tool.name === 'get_canvas_info');
+    assert.ok(canvasTool.inputSchema.required.includes('session_id'));
+    const createShapeTool = tools.find(tool => tool.name === 'create_shape');
+    assert.equal(createShapeTool.annotations.readOnlyHint, false);
+    assert.equal(createShapeTool.annotations.destructiveHint, true);
+    const setStyleTool = tools.find(tool => tool.name === 'set_style');
+    assert.ok(setStyleTool.inputSchema.required.includes('ids'));
+    assert.equal(canvasTool.annotations.readOnlyHint, true);
+    assert.equal(canvasTool.annotations.destructiveHint, false);
     const sessions = JSON.parse((await client.callTool({ name: 'list_sessions' })).content[0].text).sessions;
     assert.equal(sessions[0].id, 'editor');
     const result = await client.callTool({ name: 'get_canvas_info', arguments: { session_id: 'editor' } });

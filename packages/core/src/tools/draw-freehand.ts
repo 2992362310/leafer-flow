@@ -100,11 +100,13 @@ export class DrawFreehand extends DrawBase {
     this.drawingPoints = [startPoint];
 
     return new Path({
+      x: startPoint.x,
+      y: startPoint.y,
       editable: true,
       stroke: this.options.stroke,
       strokeWidth: this.options.strokeWidth,
       opacity: this.options.opacity,
-      path: `M${startPoint.x},${startPoint.y}`,
+      path: "M0,0",
       strokeLineCap: "round",
       strokeLineJoin: "round",
     });
@@ -112,7 +114,11 @@ export class DrawFreehand extends DrawBase {
 
   protected updateElement(element: IUI, endPoint: IPointData): void {
     this.drawingPoints.push(endPoint);
-    (element as Path).path = this.buildPath(this.drawingPoints);
+    const origin = this.drawingPoints[0];
+    const relativePoints = origin
+      ? this.drawingPoints.map((point) => ({ x: point.x - origin.x, y: point.y - origin.y }))
+      : this.drawingPoints;
+    (element as Path).path = this.buildPath(relativePoints);
   }
 
   protected getResult(): IDrawResult {
@@ -120,7 +126,11 @@ export class DrawFreehand extends DrawBase {
       return { action: "freehand", element: this.element };
     }
 
-    const finalPath = this.buildPath(this.drawingPoints);
+    const origin = this.drawingPoints[0];
+    const finalPoints = origin
+      ? this.drawingPoints.map((point) => ({ x: point.x - origin.x, y: point.y - origin.y }))
+      : this.drawingPoints;
+    const finalPath = this.buildPath(finalPoints);
     (this.element as Path).path = finalPath;
     return { action: "freehand", element: this.element };
   }

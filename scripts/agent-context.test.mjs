@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadModule, uiVue, createAgentService } from './runtime-helpers.mjs';
 
-test('agent trims complete turns, repairs pending calls and compresses a valid transcript', async () => {
+test('agent trims complete turns, repairs pending calls and refines a valid transcript', async () => {
   const service = createAgentService();
   const call = { id: 'a', type: 'function', function: { name: 'test', arguments: '{}' } };
   service.restoreHistory([
@@ -28,53 +28,19 @@ test('agent trims complete turns, repairs pending calls and compresses a valid t
     assert.equal(options.tools, undefined);
     assert.equal(messages.length, 2);
     assert.equal(messages[1].role, 'user');
-    return { content: 'summary', toolCalls: [] };
+    return { content: JSON.stringify({ goals: ['继续处理'], decisions: ['保留新会话'], entities: [], pending: [], failures: [], notes: [] }), toolCalls: [] };
   };
-  assert.equal((await service.compressHistory()).success, true);
+  assert.equal((await service.refineContext()).success, true);
   assert.equal(service.getHistory()[1].content, 'new');
 });
 
-test('agent panel salvages damaged history, backs it up and migrates legacy sessions per document', () => {
-  const cases = [
-    {
-      name: 'partial',
-      raw: JSON.stringify([
-        { role: 'user', content: '可用问题' },
-        { role: 'assistant', content: '可用回答' },
-        { role: 'unknown', content: '损坏' },
-      ]),
-      count: 2,
-      warning: /已恢复前 2 条/,
-    },
-    { name: 'total', raw: '{broken', count: 0, warning: null },
-  ];
-  for (const item of cases) {
-    const service = createAgentService();
-    const storage = new Map([['leafer-flow.plugin.agent.history.doc-1', item.raw]]);
-    const { useAgentChat } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/useAgentChat.ts', {
-      vue: { ...uiVue, onUnmounted() { } },
-      './agent-config': { loadAgentConfig: () => ({ maxHistoryMessages: 20 }), isConfigValid: () => true },
-      './agent-service': { AgentService: function AgentService() { return service; }, parseToolResult: content => service.parseToolResult(content) },
-      './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
-    }, {
-      localStorage: {
-        getItem: key => storage.get(key) ?? null,
-        setItem(key, value) { storage.set(key, value); },
-        removeItem(key) { storage.delete(key); },
-      },
-    });
-    const panel = useAgentChat({ document: { snapshot: () => ({ id: 'doc-1' }) } });
-    assert.equal(panel.historyCount.value, item.count, `${item.name}: salvaged count`);
-    assert.equal(panel.hasRestoredHistory.value, item.count > 0);
-    assert.ok(storage.has('leafer-flow.plugin.agent.history.doc-1.backup'), `${item.name}: original backed up`);
-    if (item.warning) assert.match(panel.restoreWarning.value, item.warning);
-    else assert.match(panel.error.value, /历史读取失败/);
-  }
-
+test('agent panel restores the current per-document history format', () => {
   const service = createAgentService();
-  const storage = new Map([['leafer-flow.plugin.agent.history', JSON.stringify([
-    { role: 'user', content: '旧会话' },
-  ])]]);
+  const raw = JSON.stringify([
+    { role: 'user', content: '可用问题' },
+    { role: 'assistant', content: '可用回答' },
+  ]);
+  const storage = new Map([['leafer-flow.plugin.agent.history.doc-1', raw]]);
   const { useAgentChat } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/useAgentChat.ts', {
     vue: { ...uiVue, onUnmounted() { } },
     './agent-config': { loadAgentConfig: () => ({ maxHistoryMessages: 20 }), isConfigValid: () => true },
@@ -87,10 +53,10 @@ test('agent panel salvages damaged history, backs it up and migrates legacy sess
       removeItem(key) { storage.delete(key); },
     },
   });
-  const panel = useAgentChat({ document: { snapshot: () => ({ id: 'doc-2' }) } });
-  assert.equal(panel.historyCount.value, 1);
-  assert.ok(storage.has('leafer-flow.plugin.agent.history.doc-2'));
-  assert.equal(storage.has('leafer-flow.plugin.agent.history'), false);
+  const panel = useAgentChat({ document: { snapshot: () => ({ id: 'doc-1' }) } });
+  assert.equal(panel.historyCount.value, 2);
+  assert.equal(panel.hasRestoredHistory.value, true);
+  assert.equal(panel.error.value, '');
 });
 
 test('agent token estimator and local refinement keep decisions and unfinished work', () => {
@@ -119,7 +85,7 @@ test('agent token estimator and local refinement keep decisions and unfinished w
   assert.match(digest, /失败\/取消：[\s\S]*目标不存在/);
 });
 
-test('agent auto-refines over token budget and falls back locally when the model fails', async () => {
+test('agent auto-refinement fails explicitly when the model is unavailable', async () => {
   const service = createAgentService();
   service.updateConfig({ maxHistoryMessages: 50, contextTokenBudget: 4000 });
   const longTurn = '详细历史需求'.repeat(700);
@@ -129,20 +95,14 @@ test('agent auto-refines over token budget and falls back locally when the model
   service.requestChat = async (_config, messages) => {
     calls++;
     prompts.push(messages);
-    if (calls === 1) {
-      assert.match(messages[1].content, /详细历史需求/);
-      throw new Error('模型暂不可用');
-    }
-    assert.ok(messages.some(message => message.content.includes('[上下文精炼]')));
-    return { content: '继续完成', toolCalls: [] };
+    assert.match(messages[1].content, /详细历史需求/);
+    throw new Error('模型暂不可用');
   };
   await service.processMessage('继续');
-  assert.equal(calls, 2);
+  assert.equal(calls, 1);
   assert.ok(prompts.every(messages => !messages[0].content.includes('核对上下文精炼')), '自动精炼不做语义自校验');
   const history = service.getHistory();
-  assert.ok(history[0].content.startsWith('[上下文精炼]'));
-  assert.match(history[0].content, /目标：[\s\S]*详细历史需求/);
-  assert.equal(history.at(-1).content.includes('继续完成'), true);
+  assert.equal(history.some(message => message.content.includes('[上下文精炼]')), false);
 });
 
 test('agent refinement verifies document IDs and reports what survived', async () => {
@@ -168,7 +128,6 @@ test('agent refinement verifies document IDs and reports what survived', async (
   assert.deepEqual([...result.report.missingIds], [id]);
   assert.equal(result.report.verified, false);
   assert.equal(result.report.pendingCount, 1);
-  assert.equal(result.report.usedFallback, false);
   assert.match(result.summary, new RegExp(`补充ID：${id}`));
   assert.deepEqual([...service.getLastRefinement().missingIds], [id]);
 });

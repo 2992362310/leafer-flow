@@ -33,7 +33,7 @@ const items = ref<PluginMarketViewItem[]>([]);
 const pendingPluginId = ref<string | null>(null);
 const configuringPluginId = ref<string | null>(null);
 const configuringPluginConfig = ref<any>(null);
-const { togglePanelDock } = usePanelDock();
+const { togglePanel } = usePanelDock();
 const mode = usePanelMode("plugin-market");
 
 const { position, startDrag } = useDraggable({
@@ -233,7 +233,7 @@ function handleConfigClose() {
         </div>
       </div>
       <div class="flex gap-1 shrink-0">
-        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanelDock('plugin-market')"
+        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('plugin-market')"
           @mousedown.stop>
           <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
         </button>

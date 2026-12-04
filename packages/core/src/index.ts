@@ -17,3 +17,5 @@ export { ResourceService } from './document/resources';
 export type { ResourceLimits } from './document/resources';
 export type { MediaState } from './core/media-controller';
 export type { ElementStatePatch, LayerOrderAction, ElementPlacement, AlignAction } from './document/element-operations';
+export { createDocumentConnector, createDocumentShape, hasShapeDocumentFactory, registerShapeDocumentFactory } from './shape-creation';
+export type { ShapeCreationSpec, ShapeDocumentFactory } from './shape-creation';

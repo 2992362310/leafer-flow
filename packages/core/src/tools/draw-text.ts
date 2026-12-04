@@ -16,7 +16,7 @@ export class DrawText extends DrawBase {
     });
   }
 
-  protected updateElement(_element: IUI, _endPoint: IPointData) {}
+  protected updateElement(_element: IUI, _endPoint: IPointData) { }
 
   protected getResult(): IDrawResult {
     return {
@@ -50,7 +50,7 @@ export class DrawText extends DrawBase {
   }
 
   protected onDown = (evt: PointerEvent) => {
-    const startPoint = evt.getPagePoint();
+    const startPoint = this.toWorldPoint(evt.getPagePoint());
     this.element = this.createElement(startPoint);
 
     const { app } = this.editor || {};

@@ -16,7 +16,7 @@ const emit = defineEmits<{
   close: [];
 }>();
 
-const { togglePanelDock } = usePanelDock();
+const { togglePanel } = usePanelDock();
 const mode = usePanelMode("auto-layout-panel");
 
 const scope = ref<LayoutScope>("selection");
@@ -78,7 +78,7 @@ async function apply(nextDirection: LayoutDirection) {
       </div>
       <div class="flex gap-1">
         <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽"
-          @click.stop="togglePanelDock('auto-layout-panel')" @mousedown.stop>
+          @click.stop="togglePanel('auto-layout-panel')" @mousedown.stop>
           <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
         </button>
         <button class="btn btn-ghost btn-xs btn-square" title="关闭" @click.stop="emit('close')" @mousedown.stop>

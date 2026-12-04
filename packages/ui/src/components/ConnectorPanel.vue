@@ -18,7 +18,7 @@ const emit = defineEmits<{
 }>();
 
 const { handleAction } = useInjectedPageCommands();
-const { togglePanelDock } = usePanelDock();
+const { togglePanel } = usePanelDock();
 const mode = usePanelMode("connector-panel");
 
 const { position, startDrag } = useDraggable({
@@ -156,7 +156,7 @@ onUnmounted(() => {
       <button
         class="btn btn-ghost btn-xs btn-square"
         title="收纳到右侧槽"
-        @click.stop="togglePanelDock('connector-panel')"
+        @click.stop="togglePanel('connector-panel')"
       >
         <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
       </button>

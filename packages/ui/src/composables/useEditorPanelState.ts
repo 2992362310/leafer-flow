@@ -306,8 +306,54 @@ export function useEditorPanelState(options: EditorPanelStateOptions) {
   function updateSelected(patch: Parameters<Editor["documentCommands"]["updatePresentation"]>[1]) {
     const editor = options.editor.value;
     if (!editor) return;
+
+    const runtimePatch = {} as Record<string, unknown>;
+    if (typeof patch.x === "number") runtimePatch.x = patch.x;
+    if (typeof patch.y === "number") runtimePatch.y = patch.y;
+    if (typeof patch.width === "number") runtimePatch.width = patch.width;
+    if (typeof patch.height === "number") runtimePatch.height = patch.height;
+    if (typeof patch.rotation === "number") runtimePatch.rotation = patch.rotation;
+    if (typeof patch.fill === "string") runtimePatch.fill = patch.fill;
+    if (typeof patch.stroke === "string") runtimePatch.stroke = patch.stroke;
+    if (typeof patch.stroke_width === "number") runtimePatch.strokeWidth = patch.stroke_width;
+    if (typeof patch.opacity === "number") runtimePatch.opacity = patch.opacity;
+    if (typeof patch.corner_radius === "number") runtimePatch.cornerRadius = patch.corner_radius;
+
+    const selectedElement = inspector.selectedElement.value;
+    if (selectedElement) {
+      if (typeof runtimePatch.width === "number") {
+        selectedElement.width = runtimePatch.width;
+        const children = (selectedElement as unknown as { children?: Array<{ width?: number }> }).children;
+        if (children?.[0]) children[0].width = runtimePatch.width;
+      }
+      if (typeof runtimePatch.height === "number") {
+        selectedElement.height = runtimePatch.height;
+        const children = (selectedElement as unknown as { children?: Array<{ height?: number }> }).children;
+        if (children?.[0]) children[0].height = runtimePatch.height;
+      }
+      if (typeof runtimePatch.x === "number") selectedElement.x = runtimePatch.x;
+      if (typeof runtimePatch.y === "number") selectedElement.y = runtimePatch.y;
+      if (typeof runtimePatch.rotation === "number") selectedElement.rotation = runtimePatch.rotation;
+    }
+
+    const shape = inspector.selectedShape.value;
+    if (shape) {
+      if (typeof runtimePatch.fill === "string") shape.fill = runtimePatch.fill;
+      if (typeof runtimePatch.stroke === "string") shape.stroke = runtimePatch.stroke;
+      if (typeof runtimePatch.strokeWidth === "number") shape.strokeWidth = runtimePatch.strokeWidth;
+      if (typeof runtimePatch.opacity === "number") shape.opacity = runtimePatch.opacity;
+      if (typeof runtimePatch.cornerRadius === "number") {
+        (shape as unknown as { cornerRadius?: number }).cornerRadius = runtimePatch.cornerRadius;
+      }
+    }
+
     const ids = inspector.selectedElements.value.map((element) => editor.renderer.getId(element));
-    if (ids.length) editor.documentCommands.updatePresentation(ids, patch);
+    if (ids.length) {
+      editor.documentCommands.updatePresentations(
+        Object.fromEntries(ids.map((id) => [id, patch])),
+      );
+      updateState();
+    }
   }
 
   return {

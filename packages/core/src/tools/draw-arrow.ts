@@ -114,7 +114,7 @@ export class DrawArrow extends DrawBase {
     const connector = this.element as Connector;
     const rawEndPoint =
       evt && evt.getPagePoint
-        ? evt.getPagePoint()
+        ? this.toWorldPoint(evt.getPagePoint())
         : connector.getPoints()?.to || this.points[1] || { x: 0, y: 0 };
     const startPoint =
       this.startAnchorPoint || this.points[0] || connector.getPoints()?.from || rawEndPoint;

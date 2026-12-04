@@ -48,6 +48,8 @@ export class DrawRect extends DrawBase {
     const bounds = this.calculateRectBounds(startPoint, endPoint);
     group.x = bounds.x;
     group.y = bounds.y;
+    group.width = bounds.width;
+    group.height = bounds.height;
 
     const children = group.children;
     if (!children || children.length < 2) return;

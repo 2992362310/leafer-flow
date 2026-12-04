@@ -15,9 +15,11 @@ const { position, isDragging, startDrag } = useDraggable({
   initialX: window.innerWidth - 220,
   initialY: window.innerHeight - 200,
 });
-const { isPanelDocked, togglePanelDock } = usePanelDock();
+const panelDock = usePanelDock();
+const { isPanelDocked, togglePanel } = panelDock;
 
-const isCollapsed = ref(false);
+const isCollapsed = ref(panelDock.isCollapsed("minimap-panel"));
+watch(isCollapsed, (collapsed) => panelDock.setCollapsed("minimap-panel", collapsed), { immediate: true });
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const containerRef = ref<HTMLElement | null>(null);
 const viewportRef = ref<HTMLElement | null>(null);
@@ -569,6 +571,7 @@ function navigateToPoint(mapX: number, mapY: number) {
 
 function toggleCollapse() {
   isCollapsed.value = !isCollapsed.value;
+  panelDock.setCollapsed("minimap-panel", isCollapsed.value);
 }
 </script>
 
@@ -590,7 +593,7 @@ function toggleCollapse() {
       </span>
       <div class="flex items-center gap-0.5">
         <button class="btn btn-ghost btn-xs btn-square h-4 w-4 min-h-0" title="收纳到右侧槽"
-          @click.stop="togglePanelDock('minimap-panel')">
+          @click.stop="togglePanel('minimap-panel')">
           <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
         </button>
         <button class="btn btn-ghost btn-xs btn-square h-4 w-4 min-h-0" @click.stop="toggleCollapse">

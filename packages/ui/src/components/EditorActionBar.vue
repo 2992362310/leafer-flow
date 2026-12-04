@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onMounted, watch } from "vue";
 import PanelFlyoutWrapper from "./PanelFlyoutWrapper.vue";
 import EditorActionBarContent from "./EditorActionBarContent.vue";
 import type { Editor } from "@leafer-flow/core";
@@ -30,7 +30,8 @@ const emit = defineEmits<{
 
 const { handleAction } = useInjectedPageCommands();
 const panelVisibility = useInjectedPanelVisibility();
-const { isPanelDocked, togglePanelDock } = usePanelDock();
+const panelDock = usePanelDock();
+const { isPanelDocked, togglePanel } = panelDock;
 
 const actionButtonGroups = computed(() => props.editor?.actionButtons.list() ?? []);
 
@@ -65,7 +66,8 @@ const { position, isDragging, startDrag, consumeDrag } = useDraggable({
   initialY: 72,
   onDragEnd: savePosition,
 });
-const { isCollapsed, toggleCollapse } = useCollapsible(false);
+const { isCollapsed, toggleCollapse: toggleActionCollapse } = useCollapsible(panelDock.isCollapsed("action-bar"));
+watch(isCollapsed, (collapsed) => panelDock.setCollapsed("action-bar", collapsed), { immediate: true });
 const mode = usePanelMode("action-bar");
 
 onMounted(() => {
@@ -82,6 +84,10 @@ onMounted(() => {
 });
 
 /** 折叠态按钮自身可拖拽：拖拽松手后的 click 不应展开，且标记必须消费掉 */
+function toggleCollapse() {
+  toggleActionCollapse();
+}
+
 function onCollapsedClick() {
   if (consumeDrag()) return;
   toggleCollapse();
@@ -102,7 +108,7 @@ function savePosition(next: { x: number; y: number }) {
     <FloatingPanelShell v-if="!isCollapsed && mode === 'float'" title="操作工具" icon="toolbar" :position="position"
       :width="320" max-height="min(68vh, 38rem)" @drag-start="startDrag">
       <template #actions>
-        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanelDock('action-bar')">
+        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('action-bar')">
           <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
         </button>
         <button class="btn btn-ghost btn-xs btn-square" title="折叠" @click.stop="toggleCollapse()">

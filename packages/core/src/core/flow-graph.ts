@@ -5,8 +5,6 @@ export type FlowConnectorState = {
   mode: "node";
   fromId: string;
   toId: string;
-  fromPoint: { x: number; y: number };
-  toPoint: { x: number; y: number };
   opt1: { side: ConnectorSide; percent: number };
   opt2: { side: ConnectorSide; percent: number };
   routeType: ConnectorRouteType;
@@ -81,9 +79,6 @@ export function edgeToConnectorState(
     routeType: edge.routeType ?? DEFAULT_ROUTE.routeType,
     opt1: { side: edge.fromSide, percent: 0.5 },
     opt2: { side: edge.toSide, percent: 0.5 },
-    // Fallback anchors if node-mode bind fails and remap drops to point mode.
-    fromPoint: sidePoint(from, edge.fromSide),
-    toPoint: sidePoint(to, edge.toSide),
   };
 }
 
@@ -92,16 +87,4 @@ export function centerOfNode(node: Pick<FlowGraphNode, "x" | "y" | "width" | "he
     x: node.x + node.width / 2,
     y: node.y + node.height / 2,
   };
-}
-
-export function sidePoint(
-  node: Pick<FlowGraphNode, "x" | "y" | "width" | "height">,
-  side: ConnectorSide,
-  percent = 0.5,
-) {
-  const { x, y, width, height } = node;
-  if (side === "top") return { x: x + width * percent, y };
-  if (side === "bottom") return { x: x + width * percent, y: y + height };
-  if (side === "left") return { x, y: y + height * percent };
-  return { x: x + width, y: y + height * percent };
 }

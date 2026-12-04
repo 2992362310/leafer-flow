@@ -2,11 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadModule, uiVue, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient } from './runtime-helpers.mjs';
 
-test('MCP browser exposes only granted tools and requires explicit document targets', async () => {
+test('MCP browser derives granted tools and target requirements from Agent metadata', async () => {
   const { getMcpToolDescriptors, executeMcpRequest } = loadMcpBrowser();
-  assert.equal(getMcpToolDescriptors(false).length, 3);
-  assert.equal(getMcpToolDescriptors(true).length, 8);
-  assert.ok(getMcpToolDescriptors(true).find(tool => tool.name === 'set_style').inputSchema.required.includes('ids'));
+  const readOnly = getMcpToolDescriptors(false);
+  const writable = getMcpToolDescriptors(true);
+  const { getAgentTools } = loadAgentTools();
+  const declared = getAgentTools().filter(tool => tool.mcp);
+  assert.equal(readOnly.map(tool => tool.name).sort().join(','), declared
+    .filter(tool => tool.mcp.readOnly)
+    .map(tool => tool.name).sort().join(','));
+  assert.equal(writable.map(tool => tool.name).sort().join(','), declared
+    .map(tool => tool.name).sort().join(','));
+  assert.ok(writable.every(tool => typeof tool.readOnly === 'boolean'));
+  assert.ok(readOnly.every(tool => tool.readOnly === true));
+  assert.ok(writable.find(tool => tool.name === 'set_style').inputSchema.required.includes('ids'));
+  assert.ok(writable.find(tool => tool.name === 'modify_text').inputSchema.required.includes('ids'));
+  const createShape = writable.find(tool => tool.name === 'create_shape');
+  assert.ok(createShape.inputSchema.properties.shape_type.enum.includes('rect'));
+  assert.ok(createShape.inputSchema.properties.shape_type.enum.includes('flow_process'));
   assert.equal(getMcpToolDescriptors(true).some(tool => tool.name === 'clear_canvas'), false);
   let depth = 0;
   let mutations = 0;
@@ -15,7 +28,9 @@ test('MCP browser exposes only granted tools and requires explicit document targ
     document: { snapshot: () => ({ id: 'document', nodes: [], edges: [] }) },
     beginTransaction() { depth++; }, endTransaction() { depth--; },
     autoSave: { async flush() { } },
-    createElementFromTool() { mutations++; return {}; }, renderer: { getId: () => `created-${mutations}` },
+    createShape() { mutations++; return {}; },
+    createShapes(specs) { mutations += specs.length; return specs.map((_, index) => ({ index })); },
+    renderer: { getId: (element) => element?.index === undefined ? `created-${mutations}` : `created-${element.index}` },
   };
   const request = (name, args = {}) => ({ type: 'request', id: 'request', kind: 'tool', name, arguments: args });
   const signal = new AbortController().signal;
@@ -218,7 +233,7 @@ test('agent panel checkpoints an in-flight turn and restores it after interrupti
   const pending = panel.send();
   await uiVue.nextTick();
   panel.clear();
-  await panel.compress();
+  await panel.refine();
   assert.equal(panel.messages.value.length, 4);
   assert.equal(writes, 1);
   assert.deepEqual(JSON.parse(storage.get('leafer-flow.plugin.agent.history')).at(-1), {
@@ -233,7 +248,7 @@ test('agent panel checkpoints an in-flight turn and restores it after interrupti
   assert.match(saved.at(-1).content, /未执行画布操作/);
   assert.match(panel.error.value, /未执行画布操作/);
   assert.equal(panel.messages.value.at(-1).isStreaming, undefined);
-  assert.equal(panel.shouldCompress.value, true);
+  assert.equal(panel.shouldRefine.value, true);
   panel.clear();
   assert.equal(panel.historyCount.value, 0);
   assert.equal(panel.hasRestoredHistory.value, false);
@@ -424,19 +439,25 @@ test('agent distinguishes model claims from real tool execution and preserves fa
   assert.equal(service.getHistory().at(-1).content, failed.content);
 });
 
-test('agent batch creation balances its transaction on success and failure', () => {
+test('agent batch creation executes one atomic createShapes call on success and failure', () => {
   const tool = loadAgentTools().getAgentTools().find(candidate => candidate.name === 'batch_create_shapes');
   for (const fail of [false, true]) {
     let depth = 1;
+    let batchCalls = 0;
     const execute = () => tool.execute({
       beginTransaction() { depth++; },
       endTransaction() { depth--; },
-      createElementFromTool() { if (fail) throw new Error('failed'); return {}; },
-      renderer: { getId: () => 'created-node' },
+      createShapes(specs) {
+        batchCalls++;
+        if (fail) throw new Error('failed');
+        return specs.map((_, index) => ({ index }));
+      },
+      renderer: { getId: (element) => `created-${element.index}` },
     }, { shape_type: 'rect', count: 2 });
     if (fail) assert.throws(execute);
     else execute();
     assert.equal(depth, 1);
+    assert.equal(batchCalls, 1);
   }
 });
 
@@ -482,13 +503,25 @@ test('agent validates tool arguments and rejects failed commands', async () => {
   }, {}));
 });
 
-test('agent connects only existing document ids and never falls back to names or indices', () => {
+test('agent resolves only stable document ids and rejects names or indices', () => {
   const tools = loadAgentTools().getAgentTools();
   const connect = tools.find(tool => tool.name === 'connect_elements');
   const edges = [];
   const editor = {
     document: { getNode: id => ['node-a', 'node-b'].includes(id) ? { id } : undefined },
-    documentCommands: { insertEdge: edge => edges.push(edge) },
+    documentCommands: {
+      connectNodes: (from, to) => {
+        const edge = {
+          id: `edge-${edges.length + 1}`,
+          parentId: null,
+          from: { nodeId: from, port: { side: 'auto', percent: 0.5 } },
+          to: { nodeId: to, port: { side: 'auto', percent: 0.5 } },
+          data: { routeType: 'orthogonal', endArrow: 'arrow' },
+        };
+        edges.push(edge);
+        return edge.id;
+      },
+    },
     renderer: {
       getNode: id => ['node-a', 'node-b'].includes(id)
         ? { getBounds: () => ({ x: id === 'node-a' ? 0 : 200, y: 0, width: 120, height: 72 }) }
@@ -510,7 +543,19 @@ test('agent uses dynamic connector ports and rejects overlapping nodes', () => {
     const edges = [];
     const editor = {
       document: { getNode: id => ({ id }) },
-      documentCommands: { insertEdge: edge => edges.push(edge) },
+      documentCommands: {
+        connectNodes: (from, to) => {
+          const edge = {
+            id: `edge-${edges.length + 1}`,
+            parentId: null,
+            from: { nodeId: from, port: { side: 'auto', percent: 0.5 } },
+            to: { nodeId: to, port: { side: 'auto', percent: 0.5 } },
+            data: { routeType: 'orthogonal', endArrow: 'arrow' },
+          };
+          edges.push(edge);
+          return edge.id;
+        },
+      },
       renderer: {
         getNode: id => id === 'from' || id === 'to' ? {
           getBounds(type, relative) {
@@ -559,14 +604,14 @@ test('agent configuration accepts only the current complete format and bounded s
   assert.equal(configModule.loadAgentConfig().apiKey, 'example');
   assert.equal(sessionKey, 'example');
   assert.equal(JSON.parse(stored).apiKey, '');
-  stored = JSON.stringify({ ...config, rememberApiKey: false, apiKey: 'legacy-key' });
+  stored = JSON.stringify({ ...config, rememberApiKey: false, apiKey: 'stored-key' });
   sessionKey = 'current-session-key';
   assert.equal(configModule.loadAgentConfig().apiKey, 'current-session-key');
   assert.equal(sessionKey, 'current-session-key');
   sessionKey = undefined;
-  stored = JSON.stringify({ ...config, rememberApiKey: false, apiKey: 'legacy-key' });
-  assert.equal(configModule.loadAgentConfig().apiKey, 'legacy-key');
-  assert.equal(JSON.parse(stored).apiKey, '');
+  stored = JSON.stringify({ ...config, rememberApiKey: false, apiKey: 'stored-key' });
+  assert.equal(configModule.loadAgentConfig().apiKey, '');
+  assert.equal(JSON.parse(stored).apiKey, 'stored-key');
   assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'javascript:example' }), false);
   assert.throws(() => configModule.saveAgentConfig({ ...config, maxHistoryMessages: -1 }));
   stored = JSON.stringify({ ...config, contextTokenBudget: undefined });

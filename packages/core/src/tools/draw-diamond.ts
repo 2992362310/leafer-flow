@@ -62,6 +62,8 @@ export class DrawDiamond extends DrawBase {
 
     group.x = bounds.x;
     group.y = bounds.y;
+    group.width = bounds.width;
+    group.height = bounds.height;
 
     const diamond = children[0] as Path;
     diamond.path = `M ${bounds.width / 2} 0 L ${bounds.width} ${bounds.height / 2} L ${bounds.width / 2} ${bounds.height} L 0 ${bounds.height / 2} Z`;

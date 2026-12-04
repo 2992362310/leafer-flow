@@ -1,63 +1,23 @@
 import type Editor from "@leafer-flow/core/editor";
 import type { DocumentNode } from "@leafer-flow/core";
 import { ACTION_NAME, TOOL_NAME } from "@leafer-flow/core/constants";
+import { toolDefinitions } from "@leafer-flow/core/tool-definitions";
 import { getTemplateStyle, templateMap } from "../../../templates/defs";
 import { insertTemplateFlow } from "../../../templates/insert";
 import { TemplateRegistry } from "../../templates/registry";
 import { getAgentSkills } from "./agent-skills";
 import { validateUserAnswer, type AgentToolContext } from "./agent-question";
 
-const SHAPE_TOOLS: Record<string, string> = {
-  rect: TOOL_NAME.DRAW_RECT,
-  circle: TOOL_NAME.DRAW_CIRCLE,
-  diamond: TOOL_NAME.DRAW_DIAMOND,
-  triangle: TOOL_NAME.DRAW_TRIANGLE,
-  pentagon: TOOL_NAME.DRAW_PENTAGON,
-  hexagon: TOOL_NAME.DRAW_HEXAGON,
-  parallelogram: TOOL_NAME.DRAW_PARALLELOGRAM,
-  star: TOOL_NAME.DRAW_STAR,
-  note: TOOL_NAME.DRAW_NOTE,
-  cylinder: TOOL_NAME.DRAW_CYLINDER,
-  text: TOOL_NAME.DRAW_TEXT,
-  flow_start_end: TOOL_NAME.FLOW_START_END,
-  flow_process: TOOL_NAME.FLOW_PROCESS,
-  flow_decision: TOOL_NAME.FLOW_DECISION,
-  flow_io: TOOL_NAME.FLOW_IO,
-  flow_document: TOOL_NAME.FLOW_DOCUMENT,
-  flow_database: TOOL_NAME.FLOW_DATABASE,
-  flow_subprocess: TOOL_NAME.FLOW_SUBPROCESS,
-  flow_swimlane: TOOL_NAME.FLOW_SWIMLANE,
-  flow_delay: TOOL_NAME.FLOW_DELAY,
-  flow_preparation: TOOL_NAME.FLOW_PREPARATION,
-  flow_manual_input: TOOL_NAME.FLOW_MANUAL_INPUT,
-  flow_manual_operation: TOOL_NAME.FLOW_MANUAL_OPERATION,
-  flow_stored_data: TOOL_NAME.FLOW_STORED_DATA,
-  flow_display: TOOL_NAME.FLOW_DISPLAY,
-  flow_off_page: TOOL_NAME.FLOW_OFF_PAGE,
-  flow_merge: TOOL_NAME.FLOW_MERGE,
-  flow_annotation: TOOL_NAME.FLOW_ANNOTATION,
-  bpmn_start_event: TOOL_NAME.BPMN_START_EVENT,
-  bpmn_intermediate_event: TOOL_NAME.BPMN_INTERMEDIATE_EVENT,
-  bpmn_end_event: TOOL_NAME.BPMN_END_EVENT,
-  bpmn_task: TOOL_NAME.BPMN_TASK,
-  bpmn_exclusive_gateway: TOOL_NAME.BPMN_EXCLUSIVE_GATEWAY,
-  bpmn_parallel_gateway: TOOL_NAME.BPMN_PARALLEL_GATEWAY,
-  bpmn_inclusive_gateway: TOOL_NAME.BPMN_INCLUSIVE_GATEWAY,
-  bpmn_data_object: TOOL_NAME.BPMN_DATA_OBJECT,
-  bpmn_data_store: TOOL_NAME.BPMN_DATA_STORE,
-  arch_actor: TOOL_NAME.ARCH_ACTOR,
-  arch_use_case: TOOL_NAME.ARCH_USE_CASE,
-  arch_component: TOOL_NAME.ARCH_COMPONENT,
-  arch_package: TOOL_NAME.ARCH_PACKAGE,
-  arch_node: TOOL_NAME.ARCH_NODE,
-  arch_queue: TOOL_NAME.ARCH_QUEUE,
-  arch_cache: TOOL_NAME.ARCH_CACHE,
-  arch_cloud: TOOL_NAME.ARCH_CLOUD,
-  arch_service: TOOL_NAME.ARCH_SERVICE,
-  arch_device: TOOL_NAME.ARCH_DEVICE,
-  arrow: TOOL_NAME.DRAW_ARROW,
-  freehand: TOOL_NAME.DRAW_FREEHAND,
-};
+function shapeAlias(tool: string): string {
+  if (tool.startsWith("draw_") || tool.startsWith("flow_") || tool.startsWith("bpmn_") || tool.startsWith("arch_")) {
+    return tool.startsWith("draw_") ? tool.slice("draw_".length) : tool;
+  }
+  return tool;
+}
+
+const SHAPE_TOOLS: Record<string, string> = Object.fromEntries(
+  toolDefinitions.map((definition) => [shapeAlias(definition.tool), definition.tool]),
+);
 
 const TARGET_IDS_PARAMETER: ToolParameter = {
   type: "array",
@@ -153,6 +113,7 @@ export interface AgentTool {
   parameters: { type: "object"; properties: Record<string, ToolParameter>; required?: string[] };
   execute: (editor: Editor, args: Record<string, unknown>, context?: AgentToolContext) => Promise<string> | string;
   category: ToolCategory;
+  mcp?: { readOnly?: boolean; requiresIds?: boolean };
   confirmation?: (editor: Editor) => import("./agent-question").UserQuestion | undefined;
   confirmationAction?: string;
   transaction?: boolean;
@@ -356,6 +317,7 @@ const AGENT_TOOLS: AgentTool[] = [
   {
     name: "create_shape",
     category: "shape",
+    mcp: {},
     description: "在画布上创建图形",
     parameters: {
       type: "object",
@@ -398,11 +360,16 @@ const AGENT_TOOLS: AgentTool[] = [
       const width = typeof args.width === "number" ? args.width : 120;
       const height = typeof args.height === "number" ? args.height : 72;
 
-      const element = editor.createElementFromTool(tool, { x, y }, { width, height }, { select: false });
+      const element = editor.createShape({
+        tool,
+        x,
+        y,
+        width,
+        height,
+        text: typeof args.text === "string" ? args.text : undefined,
+      }, { select: false });
       if (element) {
         const id = editor.renderer.getId(element);
-        if (typeof args.text === "string")
-          editor.documentCommands.updatePresentations({ [id]: { text: args.text } });
         return JSON.stringify({ message: `已创建 ${shapeType} 图形`, id });
       }
       throw new Error(`创建 ${shapeType} 图形失败`);
@@ -413,6 +380,7 @@ const AGENT_TOOLS: AgentTool[] = [
   {
     name: "batch_create_shapes",
     category: "shape",
+    mcp: {},
     description: "按网格批量创建同类型图形，支持文本数组，自动按图形尺寸计算无重叠的排列步长。",
     parameters: {
       type: "object",
@@ -487,35 +455,27 @@ const AGENT_TOOLS: AgentTool[] = [
 
       let created = 0;
       const ids: string[] = [];
-      const textPatches: Record<string, { text: string }> = {};
-      editor.beginTransaction();
-
-      try {
-        for (let i = 0; i < count; i++) {
-          const col = i % columns;
-          const row = Math.floor(i / columns);
-          const x = startX + col * spacingX;
-          const y = startY + row * spacingY;
-          const text = texts[i];
-
-          const element = editor.createElementFromTool(tool, { x, y }, { width, height }, { select: false });
-          if (element) ids.push(editor.renderer.getId(element));
-          if (element && text) {
-            textPatches[editor.renderer.getId(element)] = { text };
-          }
-          if (element) created++;
-        }
-
-        if (Object.keys(textPatches).length)
-          editor.documentCommands.updatePresentations(textPatches);
-        return JSON.stringify({
-          message: `已批量创建 ${created}/${count} 个 ${shapeType} 图形`,
-          ids,
-          layout: { columns, spacing_x: spacingX, spacing_y: spacingY },
-        });
-      } finally {
-        editor.endTransaction();
+      const elements = editor.createShapes(Array.from({ length: count }, (_, i) => {
+        const col = i % columns;
+        const row = Math.floor(i / columns);
+        return {
+          tool,
+          x: startX + col * spacingX,
+          y: startY + row * spacingY,
+          width,
+          height,
+          text: texts[i],
+        };
+      }), { select: false });
+      for (const element of elements) {
+        ids.push(editor.renderer.getId(element));
       }
+      created = elements.length;
+      return JSON.stringify({
+        message: `已批量创建 ${created}/${count} 个 ${shapeType} 图形`,
+        ids,
+        layout: { columns, spacing_x: spacingX, spacing_y: spacingY },
+      });
     },
   },
 
@@ -567,28 +527,23 @@ const AGENT_TOOLS: AgentTool[] = [
         throw new Error(`不支持的模板类型: ${templateType}`);
       }
 
-      try {
-        editor.beginTransaction();
-        const data = templateMap[templateType]();
+      const data = templateMap[templateType]();
 
-        // 应用位置偏移和缩放
-        const transformedGraph = {
-          nodes: data.graph.nodes.map((node) => ({
-            ...node,
-            x: node.x * scale + offsetX,
-            y: node.y * scale + offsetY,
-            width: node.width * scale,
-            height: node.height * scale,
-          })),
-          edges: data.graph.edges.map((edge) => ({ ...edge })),
-        };
+      // 应用位置偏移和缩放
+      const transformedGraph = {
+        nodes: data.graph.nodes.map((node) => ({
+          ...node,
+          x: node.x * scale + offsetX,
+          y: node.y * scale + offsetY,
+          width: node.width * scale,
+          height: node.height * scale,
+        })),
+        edges: data.graph.edges.map((edge) => ({ ...edge })),
+      };
 
-        insertTemplateFlow(editor, transformedGraph, getTemplateStyle, data.settings);
-        const scaleStr = scale !== 1 ? ` (缩放 ${Math.round(scale * 100)}%)` : "";
-        return `已插入 ${templateType} 模板${scaleStr}`;
-      } finally {
-        editor.endTransaction();
-      }
+      insertTemplateFlow(editor, transformedGraph, getTemplateStyle, data.settings);
+      const scaleStr = scale !== 1 ? ` (缩放 ${Math.round(scale * 100)}%)` : "";
+      return `已插入 ${templateType} 模板${scaleStr}`;
     },
   },
 
@@ -596,6 +551,7 @@ const AGENT_TOOLS: AgentTool[] = [
   {
     name: "set_style",
     category: "shape",
+    mcp: { requiresIds: true },
     description:
       "按文档 ids 修改元素的样式、位置、尺寸和圆角；省略 ids 时修改当前选区。组合的样式自动应用到形状子元素。",
     parameters: {
@@ -685,6 +641,7 @@ const AGENT_TOOLS: AgentTool[] = [
   {
     name: "modify_text",
     category: "text",
+    mcp: { requiresIds: true },
     description:
       "按文档 ids 修改文字内容、字号和颜色；省略 ids 时使用当前选区。自动处理节点和组合内的文字。",
     parameters: {
@@ -746,6 +703,7 @@ const AGENT_TOOLS: AgentTool[] = [
   {
     name: "get_canvas_info",
     category: "canvas",
+    mcp: { readOnly: true },
     description: "获取有限量的画布逻辑节点、文字、坐标、连线端点及当前选区，绘制或验证前使用。大画布结果会截断，可继续按关键词搜索具体节点。",
     parameters: {
       type: "object",
@@ -787,6 +745,7 @@ const AGENT_TOOLS: AgentTool[] = [
   {
     name: "get_selection_info",
     category: "canvas",
+    mcp: { readOnly: true },
     description: "获取当前选区的文档节点和连接线信息，不包含内部渲染子元素。最多返回 50 个目标。",
     parameters: {
       type: "object",
@@ -810,6 +769,7 @@ const AGENT_TOOLS: AgentTool[] = [
   {
     name: "search_elements",
     category: "canvas",
+    mcp: { readOnly: true },
     description:
       "按文字、节点类型、kind 或名称搜索文档逻辑节点，返回可用于修改和连接的稳定文档 ID。最多返回 100 个结果。",
     parameters: {
@@ -864,6 +824,7 @@ const AGENT_TOOLS: AgentTool[] = [
   {
     name: "connect_elements",
     category: "canvas",
+    mcp: {},
     description: "使用文档 ID 连接两个节点，按相对位置自动选择端口；节点重叠时需先调整布局。",
     parameters: {
       type: "object",
@@ -897,14 +858,7 @@ const AGENT_TOOLS: AgentTool[] = [
         fromBounds.y < toBounds.y + toBounds.height &&
         fromBounds.y + fromBounds.height > toBounds.y
       ) throw new Error("两个节点的边界重叠，请先使用 set_style 调整位置后再连接。");
-      const edgeId = crypto.randomUUID();
-      editor.documentCommands.insertEdge({
-        id: edgeId,
-        parentId: null,
-        from: { nodeId: fromId, port: { side: "auto", percent: 0.5 } },
-        to: { nodeId: toId, port: { side: "auto", percent: 0.5 } },
-        data: { routeType: "orthogonal" },
-      });
+      const edgeId = editor.documentCommands.connectNodes(fromId, toId, { routeType: "orthogonal" });
       return JSON.stringify({ id: edgeId, from: fromId, to: toId });
     },
   },

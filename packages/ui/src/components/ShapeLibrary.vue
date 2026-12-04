@@ -15,7 +15,6 @@ const emit = defineEmits<{
   tool: [tool: string];
 }>();
 
-const SHAPE_LIBRARY_COLLAPSED_KEY = "leafer-flow-shape-library-collapsed";
 const SHAPE_LIBRARY_POSITION_KEY = "leafer-flow-shape-library-position";
 const DEFAULT_PANEL_POSITION = { x: 12, y: 96 };
 const PANEL_MARGIN = 8;
@@ -34,8 +33,9 @@ interface DragState {
   originY: number;
 }
 
+const panelDock = usePanelDock();
 const query = ref("");
-const collapsed = ref(false);
+const collapsed = ref(panelDock.isCollapsed("shape-library"));
 const panelRef = ref<HTMLElement | null>(null);
 const panelPosition = ref<PanelPosition>({ ...DEFAULT_PANEL_POSITION });
 const dragging = ref(false);
@@ -43,7 +43,6 @@ let dragState: DragState | null = null;
 let dragRafId: number | null = null;
 let pendingDragPosition: PanelPosition | null = null;
 
-const { togglePanelDock } = usePanelDock();
 const mode = usePanelMode("shape-library");
 
 const CATEGORY_STATE_KEY = "leafer-flow-shape-library-open-categories";
@@ -99,7 +98,6 @@ const panelStyle = computed(() => ({
 }));
 
 onMounted(() => {
-  loadCollapsedState();
   loadPanelPosition();
   loadCategoryState();
   window.addEventListener("resize", clampPanelToViewport);
@@ -126,7 +124,7 @@ function handleDragStart(evt: DragEvent, item: ShapeLibraryItem) {
 
 function toggleCollapsed() {
   collapsed.value = !collapsed.value;
-  saveCollapsedState();
+  panelDock.setCollapsed("shape-library", collapsed.value);
   requestAnimationFrame(clampPanelToViewport);
 }
 
@@ -254,22 +252,6 @@ function savePanelPosition() {
   }
 }
 
-function loadCollapsedState() {
-  try {
-    collapsed.value = localStorage.getItem(SHAPE_LIBRARY_COLLAPSED_KEY) === "true";
-  } catch (error) {
-    console.warn("读取图形库折叠状态失败", error);
-  }
-}
-
-function saveCollapsedState() {
-  try {
-    localStorage.setItem(SHAPE_LIBRARY_COLLAPSED_KEY, String(collapsed.value));
-  } catch (error) {
-    console.warn("保存图形库折叠状态失败", error);
-  }
-}
-
 function loadCategoryState() {
   try {
     const saved = localStorage.getItem(CATEGORY_STATE_KEY);
@@ -287,7 +269,7 @@ function loadCategoryState() {
   <aside v-if="mode === 'float'" ref="panelRef" :class="panelClass" :style="panelStyle">
     <div class="flex touch-none cursor-move items-center justify-between border-b border-base-200"
       :class="collapsed ? 'px-0.5 py-1.5' : 'px-3 py-2'" title="拖动面板" @pointerdown="handlePanelDragStart">
-      <button v-if="collapsed" type="button" class="btn btn-ghost btn-xs btn-square cursor-move" title="展开图形库"
+      <button v-if="collapsed" type="button" class="btn btn-ghost btn-sm btn-square cursor-move" title="展开图形库"
         aria-label="展开图形库" @click.stop="toggleCollapsed" @pointerdown.stop>
         <Icon name="shapes" class="h-3.5 w-3.5 opacity-75" />
       </button>
@@ -297,19 +279,15 @@ function loadCategoryState() {
         <span>图形库</span>
       </div>
 
-      <div class="flex items-center gap-0.5">
-        <button v-if="!collapsed" class="btn btn-xs btn-ghost btn-square" title="收纳到右侧槽"
-          @click="togglePanelDock('shape-library')" @pointerdown.stop>
-          <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
-        </button>
-        <button v-if="!collapsed" class="btn btn-xs btn-ghost btn-square" @click="toggleCollapsed" @pointerdown.stop
-          title="折叠图形库">
+      <div v-if="!collapsed" class="flex items-center">
+        <button class="btn btn-xs btn-ghost btn-square" title="折叠图形库"
+          @click="toggleCollapsed" @pointerdown.stop>
           ‹
         </button>
       </div>
     </div>
 
-    <div v-if="collapsed" class="h-0"></div>
+    <div v-if="collapsed" class="h-0 border-0"></div>
 
     <div v-else class="flex h-[calc(100%-2.5rem)] flex-col">
       <div class="px-3 pb-2 pt-3">

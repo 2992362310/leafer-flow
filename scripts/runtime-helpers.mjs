@@ -250,8 +250,16 @@ function createNodeProjection() {
 }
 
 function loadAgentTools(actionNames = {}) {
+  const coreConstants = loadModule('packages/core/src/constants.ts');
+  const toolDefinitions = loadModule('packages/core/src/tool-definitions.ts', {
+    './constants': coreConstants,
+  });
   return loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-tools.ts', {
-    '@leafer-flow/core/constants': { ACTION_NAME: actionNames, TOOL_NAME: { DRAW_RECT: 'rect' } },
+    '@leafer-flow/core/constants': {
+      ACTION_NAME: { ...coreConstants.ACTION_NAME, ...actionNames },
+      TOOL_NAME: coreConstants.TOOL_NAME,
+    },
+    '@leafer-flow/core/tool-definitions': { toolDefinitions: toolDefinitions.toolDefinitions },
     '../../../templates/defs': {},
     '../../../templates/insert': {},
     '../../templates/registry': {},
@@ -373,7 +381,11 @@ function createEditor(options = {}) {
     './core/node-type-registry': { NodeTypeRegistry: class { subscribe() { return () => { }; } } },
     './document/resources': { ResourceService: class { dispose() { } } },
     './core/builtin-node-types': { registerBuiltinNodeTypes() { } },
-    './core/swimlane-shape': { },
+    './core/swimlane-shape': {},
+    './shape-creation': {
+      createDocumentShape: () => null,
+      createDocumentConnector: () => null,
+    },
   };
   for (const [filename, name] of [
     ['tool-registry', 'ToolRegistry'], ['command-registry', 'CommandRegistry'],

@@ -18,21 +18,10 @@ const emit = defineEmits<{
 const SHAPE_LIBRARY_PANEL_ID = "shape-library";
 
 const panelDock = usePanelDock();
-const shapeLibraryDocked = computed(() => panelDock.isPanelDocked(SHAPE_LIBRARY_PANEL_ID));
-const shapeLibraryVisible = computed(() =>
-  shapeLibraryDocked.value
-    ? panelDock.isFlyoutOpen(SHAPE_LIBRARY_PANEL_ID)
-    : !panelDock.isFloatHidden(SHAPE_LIBRARY_PANEL_ID),
-);
+const shapeLibraryVisible = computed(() => panelDock.getPanelMode(SHAPE_LIBRARY_PANEL_ID) !== "hidden");
 
 function toggleShapeLibrary() {
-  // Respect the user's dock/float choice: never silently move the panel
-  // between modes, just toggle visibility in whichever mode it is in.
-  if (shapeLibraryDocked.value) {
-    panelDock.toggleFlyout(SHAPE_LIBRARY_PANEL_ID);
-  } else {
-    panelDock.setFloatHidden(SHAPE_LIBRARY_PANEL_ID, !panelDock.isFloatHidden(SHAPE_LIBRARY_PANEL_ID));
-  }
+  panelDock.togglePanel(SHAPE_LIBRARY_PANEL_ID);
 }
 
 const currentTool = computed(() => props.selectedTool ?? TOOL_NAME.SELECT);

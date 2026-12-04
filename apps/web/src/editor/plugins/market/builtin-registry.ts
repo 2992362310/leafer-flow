@@ -3,15 +3,6 @@ import { builtinPlugins } from "../../builtin-plugins";
 import { listPurchasedPluginIds } from "./entitlements";
 
 const ENABLED_PLUGINS_KEY = "leafer-flow.enabled-plugins";
-const DEFAULT_PLUGIN_MIGRATIONS_KEY = "leafer-flow.enabled-plugins.default-migrations";
-const DEFAULT_PLUGIN_MIGRATIONS = [
-  "leafer-flow.drawing-settings",
-  "leafer-flow.view-controls",
-  "leafer-flow.file-actions",
-  "leafer-flow.export-actions",
-  "leafer-flow.template-actions",
-  "leafer-flow.agent",
-];
 
 export interface PluginMarketItem {
   manifest: EditorPluginManifest;
@@ -31,7 +22,7 @@ export function getEnabledPluginIds() {
     if (!Array.isArray(ids)) return [...requiredIds];
 
     const enabledIds = ids.filter((id): id is string => typeof id === "string");
-    return [...new Set([...requiredIds, ...migrateDefaultEnabledPluginIds(enabledIds)])];
+    return [...new Set([...requiredIds, ...enabledIds])];
   } catch (error) {
     console.warn("读取插件启用状态失败", error);
     return [...getRequiredPluginIds(), ...getDefaultEnabledPluginIds()];
@@ -53,32 +44,6 @@ function getDefaultEnabledPluginIds() {
         !plugin.manifest.required,
     )
     .map((plugin) => plugin.manifest.id);
-}
-
-function getMigratedDefaultPluginIds() {
-  try {
-    const raw = localStorage.getItem(DEFAULT_PLUGIN_MIGRATIONS_KEY);
-    const ids = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  } catch (error) {
-    console.warn("读取默认插件迁移状态失败", error);
-    return [];
-  }
-}
-
-function saveMigratedDefaultPluginIds(ids: string[]) {
-  localStorage.setItem(DEFAULT_PLUGIN_MIGRATIONS_KEY, JSON.stringify([...new Set(ids)]));
-}
-
-function migrateDefaultEnabledPluginIds(enabledIds: string[]) {
-  const migratedIds = getMigratedDefaultPluginIds();
-  const pendingMigrations = DEFAULT_PLUGIN_MIGRATIONS.filter((id) => !migratedIds.includes(id));
-  if (!pendingMigrations.length) return enabledIds;
-
-  const nextIds = [...new Set([...enabledIds, ...pendingMigrations])];
-  saveMigratedDefaultPluginIds([...migratedIds, ...pendingMigrations]);
-  localStorage.setItem(ENABLED_PLUGINS_KEY, JSON.stringify(nextIds));
-  return nextIds;
 }
 
 export function saveEnabledPluginIds(ids: string[]) {

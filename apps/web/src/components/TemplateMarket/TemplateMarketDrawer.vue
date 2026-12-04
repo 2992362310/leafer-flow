@@ -28,7 +28,7 @@ const refreshKey = ref(0);
 const applyingAction = ref<string | null>(null);
 const notice = ref("");
 
-const { togglePanelDock } = usePanelDock();
+const { togglePanel } = usePanelDock();
 const mode = usePanelMode("template-market");
 
 const { position, startDrag } = useDraggable({
@@ -135,7 +135,7 @@ function sectionVisible(items: TemplateMarketItem[]) {
         </div>
       </div>
       <div class="flex gap-1 shrink-0">
-        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanelDock('template-market')"
+        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('template-market')"
           @mousedown.stop>
           <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
         </button>

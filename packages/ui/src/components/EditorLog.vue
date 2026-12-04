@@ -21,8 +21,9 @@ interface LogEntry extends LogOptions {
 }
 
 const eventLog = ref<LogEntry[]>([]);
-const isCollapsed = ref(false);
-const { togglePanelDock } = usePanelDock();
+const panelDock = usePanelDock();
+const isCollapsed = ref(panelDock.isCollapsed("event-log"));
+const { togglePanel } = panelDock;
 const mode = usePanelMode("event-log");
 
 const { position, startDrag } = useDraggable({
@@ -85,6 +86,7 @@ function handleClear() {
 
 function toggleCollapse() {
   isCollapsed.value = !isCollapsed.value;
+  panelDock.setCollapsed("event-log", isCollapsed.value);
 }
 
 const getLogClass = (log: LogEntry) => {
@@ -117,7 +119,7 @@ defineExpose({
         title="清空日志" aria-label="清空日志">
         <Icon name="clear" class="h-3.5 w-3.5" />
       </button>
-      <button type="button" @click.stop="togglePanelDock('event-log')" class="btn btn-xs btn-ghost btn-square"
+      <button type="button" @click.stop="togglePanel('event-log')" class="btn btn-xs btn-ghost btn-square"
         title="收纳到右侧槽" aria-label="收纳事件日志到右侧槽">
         <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
       </button>

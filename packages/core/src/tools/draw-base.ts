@@ -18,14 +18,6 @@ export abstract class DrawBase {
     this.bindEvents()
   }
 
-  createFixedElement(startPoint: IPointData, endPoint: IPointData): IUI {
-    const element = this.createElement(startPoint)
-    this.points = [startPoint, endPoint]
-    this.updateElement(element, endPoint)
-    this.points = []
-    return element
-  }
-
   cancel(callback: TCallback) {
     callback({})
     this.unBindEvents()
@@ -68,10 +60,16 @@ export abstract class DrawBase {
       app.editor.target = undefined
     }
 
-    const startPoint = evt.getPagePoint()
+    const startPoint = this.toWorldPoint(evt.getPagePoint())
     this.element = this.createElement(startPoint)
     this.points.push(startPoint)
     this.shiftKey = evt.shiftKey
+
+    // Add immediately, even for a click with no MOVE event, so pointer-up commits it.
+    if (app && this.element) {
+      app.tree.add(this.element)
+      this.isDrawing = true
+    }
   }
 
   protected onMove(evt: PointerEvent) {
@@ -83,7 +81,7 @@ export abstract class DrawBase {
       this.isDrawing = true
     }
 
-    const endPoint = this.normalizePoint(this.points[0], evt.getPagePoint(), evt.shiftKey)
+    const endPoint = this.normalizePoint(this.points[0], this.toWorldPoint(evt.getPagePoint()), evt.shiftKey)
     this.updateElement(this.element, endPoint)
   }
 
@@ -92,6 +90,21 @@ export abstract class DrawBase {
     this.callback?.(params)
 
     this.unBindEvents()
+  }
+
+  protected toWorldPoint(pagePoint: IPointData): IPointData {
+    const app = this.editor?.app
+    const tree = app?.tree as unknown as
+      | { getWorldPointByPage?: (point: IPointData) => IPointData }
+      | undefined
+    if (tree?.getWorldPointByPage) return tree.getWorldPointByPage(pagePoint)
+
+    const scale = app?.tree.scaleX || 1
+    const yScale = app?.tree.scaleY || scale
+    return {
+      x: (pagePoint.x - (app?.tree.x ?? 0)) / scale,
+      y: (pagePoint.y - (app?.tree.y ?? 0)) / yScale,
+    }
   }
 
   protected normalizePoint(

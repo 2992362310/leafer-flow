@@ -1,21 +1,23 @@
 import type Editor from "@leafer-flow/core/editor";
 import {
-    MCP_MAX_MESSAGE_BYTES, MCP_READ_ONLY_TOOLS, isMcpToolName, isRecord, parseMcpBridgeRequest,
+    MCP_MAX_MESSAGE_BYTES, isRecord, parseMcpBridgeRequest,
     type McpBridgeRequest, type McpBridgeResult, type McpToolDescriptor,
 } from "@leafer-flow/mcp/protocol";
 import { getAgentTools, validateToolArguments } from "./agent-tools";
 
-const targetedTools = new Set(["set_style", "modify_text"]);
-
 export function getMcpToolDescriptors(allowWrite: boolean): McpToolDescriptor[] {
     return getAgentTools().flatMap((tool) => {
-        if (!isMcpToolName(tool.name) || (!allowWrite && !MCP_READ_ONLY_TOOLS.includes(tool.name))) return [];
+        if (!tool.mcp) return [];
+        const readOnly = tool.mcp.readOnly === true;
+        if (!allowWrite && !readOnly) return [];
         return [{
             name: tool.name,
             description: tool.description,
+            readOnly,
+            requiresIds: tool.mcp.requiresIds === true,
             inputSchema: {
                 ...tool.parameters,
-                required: [...new Set([...(tool.parameters.required ?? []), ...(targetedTools.has(tool.name) ? ["ids"] : [])])],
+                required: [...new Set([...(tool.parameters.required ?? []), ...(tool.mcp.requiresIds === true ? ["ids"] : [])])],
                 additionalProperties: false as const,
             },
         }];
@@ -42,14 +44,15 @@ export async function executeMcpRequest(
         if (!getMcpToolDescriptors(allowWrite).some((tool) => tool.name === request.name)) throw new Error("此工具未获得当前浏览器会话的授权");
         const tool = getAgentTools().find((candidate) => candidate.name === request.name)!;
         validateToolArguments(tool, request.arguments);
-        if (targetedTools.has(tool.name) && !Object.hasOwn(request.arguments, "ids")) throw new Error("MCP 修改必须显式指定目标文档 ids");
-        const modifiesDocument = !MCP_READ_ONLY_TOOLS.includes(request.name as (typeof MCP_READ_ONLY_TOOLS)[number]);
-        if (modifiesDocument) editor.beginTransaction();
+        const descriptor = getMcpToolDescriptors(allowWrite).find((candidate) => candidate.name === tool.name);
+        if (descriptor?.requiresIds && !Object.hasOwn(request.arguments, "ids")) throw new Error("MCP 修改必须显式指定目标文档 ids");
+        const ownsTransaction = descriptor?.readOnly !== true && tool.transaction !== false;
+        if (ownsTransaction) editor.beginTransaction();
         try {
             signal.throwIfAborted();
             return result(true, await tool.execute(editor, request.arguments));
         } finally {
-            if (modifiesDocument) {
+            if (ownsTransaction) {
                 editor.endTransaction();
                 void editor.autoSave.flush();
             }

@@ -89,13 +89,6 @@ export class LeaferDocumentAdapter {
         return id;
     }
 
-    describeNode(node: IUI): DocumentNode {
-        const { data, type, version } = this.readNode(node);
-        delete data.tag;
-        delete data.children;
-        return { id: this.getId(node), type, version, data, children: this.documentChildren(node).map((child) => this.describeNode(child)) };
-    }
-
     readInteraction(document: EditorDocument): EditorDocument {
         const next = structuredClone(document);
         const previousEdges = new Map(document.edges.map((edge) => [edge.id, edge]));
@@ -219,8 +212,7 @@ export class LeaferDocumentAdapter {
                 this.nodeTypes.get(model.type, model.version)?.hydrate?.(runtime, model);
             };
             for (const node of document.nodes) {
-                // Legacy documents may contain a serialized editor helper; drop it
-                // (the next interaction readback removes it from the store too).
+                // The editor helper is runtime-only and must never enter document state.
                 if (node.type === INTERNAL_SIMULATE_TAG) continue;
                 this.app.tree.add(encode(node));
                 bind(node, this.app.tree.children[this.app.tree.children.length - 1] as IUI);

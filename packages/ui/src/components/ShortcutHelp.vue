@@ -19,7 +19,7 @@ const editing = ref(false);
 const editingAction = ref<string | null>(null);
 const editingKey = ref("");
 const conflictError = ref("");
-const { togglePanelDock } = usePanelDock();
+const { togglePanel } = usePanelDock();
 const mode = usePanelMode("shortcut-help");
 
 const { position, startDrag } = useDraggable({
@@ -240,7 +240,7 @@ watch(
         <span class="text-xs font-bold">快捷键</span>
       </div>
       <div class="flex gap-1">
-        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanelDock('shortcut-help')"
+        <button class="btn btn-ghost btn-xs btn-square" title="收纳到右侧槽" @click.stop="togglePanel('shortcut-help')"
           @mousedown.stop>
           <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
         </button>

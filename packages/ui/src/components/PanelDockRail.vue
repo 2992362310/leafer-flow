@@ -4,7 +4,7 @@ import type { DockPanelId } from "../composables/usePanelDock";
 import { usePanelDock } from "../composables/usePanelDock";
 import { PANEL_VISIBILITY_KEY } from "../context";
 
-const { dockedPanels, activeFlyoutId, isFlyoutOpen, toggleFlyout, moveDockedPanel } = usePanelDock();
+const { dockedPanels, activeFlyoutId, isFlyoutOpen, togglePanel, moveDockedPanel } = usePanelDock();
 const panelVisibility = inject(PANEL_VISIBILITY_KEY, null);
 
 const dragSourceId = ref<DockPanelId | null>(null);
@@ -13,9 +13,9 @@ const dragTargetId = ref<DockPanelId | null>(null);
 function handlePanelToggle(id: DockPanelId) {
   if (panelVisibility?.has(id)) {
     panelVisibility.toggle(id);
-    return;
+  } else {
+    togglePanel(id);
   }
-  toggleFlyout(id);
 }
 
 function handleDragStart(id: DockPanelId, evt: DragEvent) {

@@ -33,8 +33,10 @@ const { position, startDrag, consumeDrag } = useDraggable({
   initialX: Math.max(8, window.innerWidth - 424),
   initialY: 70,
 });
-const { isCollapsed, toggleCollapse } = useCollapsible(false);
-const { togglePanelDock } = usePanelDock();
+const panelDock = usePanelDock();
+const { isCollapsed, toggleCollapse } = useCollapsible(panelDock.isCollapsed("agent-chat"));
+watch(isCollapsed, (collapsed) => panelDock.setCollapsed("agent-chat", collapsed), { immediate: true });
+const { togglePanel } = panelDock;
 const mode = usePanelMode("agent-chat");
 
 const showSettings = ref(false);
@@ -65,7 +67,6 @@ const {
   activeTool,
   pendingQuestion,
   hasRestoredHistory,
-  restoreWarning,
   refinementReport,
   dismissRefinementReport,
   answerQuestion,
@@ -217,7 +218,7 @@ function handleKeydown(e: KeyboardEvent) {
               <Icon name="clear" class="h-4 w-4" />
             </button>
             <button v-if="mode === 'float'" class="agent-icon-button" title="收纳到右侧槽" aria-label="收纳到右侧槽"
-              @click="togglePanelDock('agent-chat')">
+              @click="togglePanel('agent-chat')">
               <Icon name="arrow-up" class="h-4 w-4 rotate-90" />
             </button>
             <button v-if="mode === 'float'" class="agent-icon-button" title="折叠" aria-label="折叠"
@@ -246,16 +247,12 @@ function handleKeydown(e: KeyboardEvent) {
           <div v-if="hasRestoredHistory" class="agent-resume-notice" role="status">
             已恢复本地对话。若上次中断，请先核对画布与工具执行结果再继续。
           </div>
-          <div v-if="restoreWarning" class="agent-resume-notice agent-resume-notice--warning" role="status">
-            {{ restoreWarning }}
-          </div>
           <div v-if="refinementReport" class="agent-resume-notice agent-refine-report" role="status">
             <div class="agent-refine-report-body">
               <span>
                 已精炼 {{ refinementReport.refinedCount }} 条：保留 {{ refinementReport.documentIds.length }} 个文档 ID、
                 {{ refinementReport.pendingCount }} 项待完成
                 <template v-if="refinementReport.missingIds.length">，自动补齐 {{ refinementReport.missingIds.length }} 个遗漏 ID</template>
-                <template v-if="refinementReport.usedFallback">；模型不可用，已用本地规则</template>
                 <template v-else-if="!refinementReport.verified">；仍有信息未能核对</template>
                 <template v-if="refinementReport.verification?.status === 'passed'">；语义核对通过</template>
                 <template v-else-if="refinementReport.verification?.status === 'issues'">；语义核对发现 {{ refinementReport.verification.issues.length }} 处疑点</template>

@@ -1,16 +1,4 @@
-export const MCP_TOOL_NAMES = [
-  "get_canvas_info",
-  "get_selection_info",
-  "search_elements",
-  "create_shape",
-  "batch_create_shapes",
-  "modify_text",
-  "set_style",
-  "connect_elements",
-] as const;
-
-export type McpToolName = (typeof MCP_TOOL_NAMES)[number];
-export const MCP_READ_ONLY_TOOLS: readonly McpToolName[] = ["get_canvas_info", "get_selection_info", "search_elements"];
+export type McpToolName = string;
 export type McpResourceName = "document" | "selection";
 export const MCP_MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
 export const MCP_REQUEST_TIMEOUT_MS = 30_000;
@@ -19,6 +7,8 @@ export interface McpToolDescriptor {
   name: McpToolName;
   description: string;
   inputSchema: { type: "object"; properties: Record<string, unknown>; required?: string[]; additionalProperties: false };
+  readOnly?: boolean;
+  requiresIds?: boolean;
 }
 
 export interface McpSessionInfo {
@@ -43,7 +33,10 @@ export interface McpBridgeResult {
 }
 
 export function isMcpToolName(name: unknown): name is McpToolName {
-  return typeof name === "string" && MCP_TOOL_NAMES.some((candidate) => candidate === name);
+  return typeof name === "string"
+    && name.length >= 1
+    && name.length <= 100
+    && /^[a-z][a-z0-9_]*$/.test(name);
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

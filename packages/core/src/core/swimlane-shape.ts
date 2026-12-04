@@ -31,7 +31,7 @@ const TITLE_TEXT_FILL = "#3730a3";
 const OUTLINE_STROKE = "#6366f1";
 
 /** Custom leafer tag so fresh-drawn elements persist with type "Swimlane". */
-export class Swimlane extends Group {}
+export class Swimlane extends Group { }
 
 // Leafer resolves tags via prototype.__tag, defined as a getter-only accessor
 // on ancestor prototypes (assignment throws in strict mode); subclasses

@@ -24,18 +24,18 @@ export interface PanelVisibility {
 export const PANEL_VISIBILITY_KEY: InjectionKey<PanelVisibility> = Symbol("panel-visibility");
 
 export function usePanelVisibility(state: PanelState, dock = usePanelDock()): PanelVisibility {
-  const { isPanelDocked, isFlyoutOpen, toggleFlyout, closeFlyout } = dock;
+  const { isPanelDocked, isFloatHidden, openPanel, closePanel, togglePanel, getPanelMode } = dock;
 
   function isDocked(id: PagePanelId) {
     return isPanelDocked(id);
   }
 
   function isFloatOpen(id: PagePanelId) {
-    return state.isPanelOpen(id);
+    return !isPanelDocked(id) && !isFloatHidden(id);
   }
 
   function isMounted(id: PagePanelId) {
-    return isDocked(id) || isFloatOpen(id);
+    return getPanelMode(id) !== "hidden";
   }
 
   function shouldShowFloat(id: PagePanelId) {
@@ -43,27 +43,15 @@ export function usePanelVisibility(state: PanelState, dock = usePanelDock()): Pa
   }
 
   function toggle(id: PagePanelId) {
-    if (isPanelDocked(id)) {
-      toggleFlyout(id);
-      return;
-    }
-    state.togglePanel(id);
+    togglePanel(id);
   }
 
   function open(id: PagePanelId) {
-    if (isPanelDocked(id)) {
-      if (!isFlyoutOpen(id)) toggleFlyout(id);
-      return;
-    }
-    state.openPanel(id);
+    openPanel(id);
   }
 
   function closeFloat(id: PagePanelId) {
-    if (isPanelDocked(id)) {
-      if (isFlyoutOpen(id)) closeFlyout();
-      return;
-    }
-    state.closePanel(id);
+    closePanel(id);
   }
 
   return {

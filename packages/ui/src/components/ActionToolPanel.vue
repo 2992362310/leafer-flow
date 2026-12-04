@@ -28,7 +28,7 @@ const emit = defineEmits<{
   close: [];
 }>();
 
-const { togglePanelDock } = usePanelDock();
+const { togglePanel } = usePanelDock();
 const mode = usePanelMode(props.panelId);
 
 const { position, startDrag } = useDraggable({
@@ -67,7 +67,7 @@ async function runCommand(command: string) {
         <button
           class="btn btn-ghost btn-xs btn-square"
           title="收纳到右侧槽"
-          @click.stop="togglePanelDock(panelId)"
+          @click.stop="togglePanel(panelId)"
           @mousedown.stop
         >
           <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
