@@ -50,7 +50,7 @@ test('panel registration accepts plugin ids and release handles cannot remove re
     assert.equal(changes, 4);
 });
 
-test('the action tool panel is pinned to the rail and always sorts first', () => {
+test('the action tool panel defaults to the rail and sorts first while docked', () => {
     const { dock } = createDock();
 
     // 默认就停在右侧栏，并且是展开的。
@@ -58,7 +58,7 @@ test('the action tool panel is pinned to the rail and always sorts first', () =>
     assert.equal(dock.getPanelMode('action-bar'), 'flyout');
     assert.equal(dock.dockedPanels.value[0].id, 'action-bar');
 
-    // 其他面板停靠后排在它后面；试图把别的面板拖到它前面会被忽略。
+    // 其他面板停靠后排在它后面；把它拖到后面也会被排回首位。
     dock.dockPanel('shape-library');
     assert.equal(dock.dockedPanels.value.map((panel) => panel.id).join(','), 'action-bar,shape-library');
     dock.moveDockedPanel('shape-library', 'action-bar');
@@ -72,12 +72,51 @@ test('the action tool panel is pinned to the rail and always sorts first', () =>
         'action-bar,property-panel,shape-library',
     );
 
-    // 操作工具不允许浮动或关闭。
-    dock.undockPanel('action-bar');
-    assert.equal(dock.getPanelPlacement('action-bar'), 'rail');
+    // 可以收起成栏里的图标，再点开。
     dock.closePanel('action-bar');
     assert.equal(dock.getPanelPlacement('action-bar'), 'rail');
+    assert.equal(dock.isPanelVisible('action-bar'), false);
+    dock.togglePanel('action-bar');
     assert.equal(dock.getPanelMode('action-bar'), 'flyout');
+});
+
+test('the action tool panel can be undocked and closed like any other panel', () => {
+    const { dock } = createDock();
+
+    // 移出槽位：恢复浮动，不再占着栏里的第一位。
+    dock.undockPanel('action-bar');
+    assert.equal(dock.getPanelPlacement('action-bar'), 'float');
+    assert.equal(dock.isPanelVisible('action-bar'), true);
+    assert.equal(dock.dockedPanels.value.some((panel) => panel.id === 'action-bar'), false);
+
+    // 浮动时同样可以折叠、关闭。
+    dock.toggleCollapsed('action-bar');
+    assert.equal(dock.isCollapsed('action-bar'), true);
+    dock.closePanel('action-bar');
+    assert.equal(dock.getPanelPlacement('action-bar'), 'closed');
+    assert.equal(dock.isPanelVisible('action-bar'), false);
+
+    // 重新停靠后依旧排第一。
+    dock.dockPanel('action-bar');
+    assert.equal(dock.dockedPanels.value[0].id, 'action-bar');
+});
+
+test('undocking the action tool panel survives a reload', () => {
+    const { dock, storage } = createDock();
+    dock.undockPanel('action-bar');
+    assert.equal(dock.getPanelPlacement('action-bar'), 'float');
+
+    // 刷新不能又把它拽回栏里。
+    const restored = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, {
+        window: {
+            localStorage: {
+                getItem: (key) => storage.get(key) ?? null,
+                setItem: (key, value) => storage.set(key, value),
+            },
+        },
+    }).createPanelDock();
+    assert.equal(restored.getPanelPlacement('action-bar'), 'float');
+    assert.equal(restored.isPanelVisible('action-bar'), true);
 });
 
 test('rail panels expand into a flyout and collapse back to just an icon', () => {

@@ -54,7 +54,7 @@ const panel = usePanelController(props.panelId, {
   panelHeight: props.panelHeight,
 });
 
-const { mode, isFloat, isFlyout, isCollapsed, isPinned } = panel;
+const { mode, isFloat, isFlyout, isCollapsed } = panel;
 
 const resolvedTitle = computed(() => props.title ?? panel.meta.value?.label ?? "");
 const resolvedIcon = computed(() => (props.icon ?? panel.meta.value?.icon ?? "settings") as IconName);
@@ -128,7 +128,7 @@ function handleHeaderMouseDown(event: MouseEvent) {
               @click.stop="panel.toggleCollapse(panel.isDragging.value)">
               <Icon :name="isCollapsed ? 'arrow-down' : 'arrow-up'" class="h-3.5 w-3.5" />
             </button>
-            <button v-if="!isPinned" type="button" class="btn btn-ghost btn-xs btn-square"
+            <button type="button" class="btn btn-ghost btn-xs btn-square"
               title="收起到右侧栏" aria-label="收起到右侧栏" @click.stop="panel.dock({ open: false })">
               <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
             </button>
@@ -140,7 +140,7 @@ function handleHeaderMouseDown(event: MouseEvent) {
               @click.stop="panel.close()">
               <Icon name="arrow-down" class="h-3.5 w-3.5" />
             </button>
-            <button v-if="!isPinned" type="button" class="btn btn-ghost btn-xs btn-square"
+            <button type="button" class="btn btn-ghost btn-xs btn-square"
               title="移出槽位，恢复浮动" aria-label="移出槽位，恢复浮动" @click.stop="panel.undock()">
               <Icon name="arrow-up" class="h-3.5 w-3.5 -rotate-90" />
             </button>

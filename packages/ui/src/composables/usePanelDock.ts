@@ -114,13 +114,16 @@ export function createPanelDock() {
     return id === ACTION_BAR_PANEL_ID;
   }
 
-  /** 收纳栏顺序：操作工具永远第一，其余按用户拖拽顺序。 */
+  /**
+   * 收纳栏顺序：操作工具在栏内时永远第一，其余按用户拖拽顺序。
+   * 这只是一条排序偏好，不限制它被移出栏外。
+   */
   function normalizeRailOrder(ids: PanelId[]): PanelId[] {
+    if (!ids.includes(ACTION_BAR_PANEL_ID)) return [...ids];
     return [ACTION_BAR_PANEL_ID, ...ids.filter((id) => id !== ACTION_BAR_PANEL_ID)];
   }
 
   function setPlacement(id: PanelId, placement: PanelPlacement) {
-    if (isPinnedPanel(id) && placement !== "rail") return;
     if (placementOf(id) === placement) return;
     placements.value = { ...placements.value, [id]: placement };
     if (placement === "rail" && !railOrder.value.includes(id)) {
@@ -154,8 +157,10 @@ export function createPanelDock() {
       placements.value[id] = placement;
     }
 
-    // 操作工具永远停靠在栏里。
-    placements.value[ACTION_BAR_PANEL_ID] = "rail";
+    // 操作工具默认停靠在栏里，但用户把它移出后要尊重这个选择。
+    if (placements.value[ACTION_BAR_PANEL_ID] === undefined) {
+      placements.value[ACTION_BAR_PANEL_ID] = "rail";
+    }
 
     const rail = Object.entries(placements.value)
       .filter(([, placement]) => placement === "rail")
@@ -272,7 +277,10 @@ export function createPanelDock() {
         placementChanged = true;
       }
     }
-    nextPlacement[ACTION_BAR_PANEL_ID] = "rail";
+    if (nextPlacement[ACTION_BAR_PANEL_ID] === undefined) {
+      nextPlacement[ACTION_BAR_PANEL_ID] = DEFAULT_PLACEMENT[ACTION_BAR_PANEL_ID];
+      placementChanged = true;
+    }
     if (placementChanged) {
       placements.value = nextPlacement;
       persistPlacement();
@@ -308,6 +316,11 @@ export function createPanelDock() {
     return placementOf(id);
   }
 
+  /**
+   * 是否为「主面板」（当前即操作工具）。
+   * 只影响两件事：默认停靠在栏里、在栏内时排在第一位。
+   * 用户仍然可以折叠、收起、移出槽位或关闭它。
+   */
   function isPanelPinned(id: PanelId) {
     return isPinnedPanel(id);
   }
@@ -338,15 +351,15 @@ export function createPanelDock() {
 
   /** 移出右侧栏：恢复为浮动形态并保持展开。 */
   function undockPanel(id: PanelId) {
-    if (isPinnedPanel(id)) return;
     if (placementOf(id) !== "rail") return;
     setExpanded(id, false);
     setCollapsed(id, false);
     setPlacement(id, "float");
   }
 
+  /** 栏内拖拽排序；操作工具参与排序时会自动回到首位（见 `normalizeRailOrder`）。 */
   function moveDockedPanel(sourceId: PanelId, targetId: PanelId) {
-    if (sourceId === targetId || isPinnedPanel(sourceId) || isPinnedPanel(targetId)) return;
+    if (sourceId === targetId) return;
     const sourceIndex = railOrder.value.indexOf(sourceId);
     const targetIndex = railOrder.value.indexOf(targetId);
     if (sourceIndex < 0 || targetIndex < 0) return;
@@ -416,10 +429,9 @@ export function createPanelDock() {
   /**
    * 关闭面板：
    * - 栏内：收起 flyout，图标仍留在栏里，随时可以再展开。
-   * - 浮动：直接移出画面；入口在「操作工具 → 面板」里，不会丢失。
+   * - 浮动：移出画面；入口在「操作工具 → 面板」里，不会丢失。
    */
   function closePanel(id: PanelId) {
-    if (isPinnedPanel(id)) return;
     if (placementOf(id) === "rail") {
       setExpanded(id, false);
       return;

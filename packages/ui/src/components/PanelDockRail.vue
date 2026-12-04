@@ -31,10 +31,6 @@ function handleClick(id: PanelId) {
 }
 
 function handleDragStart(id: PanelId, evt: DragEvent) {
-  if (isPanelPinned(id)) {
-    evt.preventDefault();
-    return;
-  }
   dragSourceId.value = id;
   if (evt.dataTransfer) {
     evt.dataTransfer.effectAllowed = "move";
@@ -43,7 +39,7 @@ function handleDragStart(id: PanelId, evt: DragEvent) {
 }
 
 function handleDragOver(id: PanelId, evt: DragEvent) {
-  if (isPanelPinned(id) || dragSourceId.value === null) return;
+  if (dragSourceId.value === null) return;
   evt.preventDefault();
   dragTargetId.value = id;
 }
@@ -71,8 +67,8 @@ function buttonClass(id: PanelId) {
 }
 
 function railTitle(id: PanelId, label: string) {
-  if (isPanelPinned(id)) return `${label}（固定在右侧栏）`;
-  return `${isPanelVisible(id) ? "收起" : "展开"}${label}`;
+  const hint = isPanelPinned(id) ? "（主面板）" : "";
+  return `${isPanelVisible(id) ? "收起" : "展开"}${label}${hint}`;
 }
 </script>
 
@@ -82,7 +78,7 @@ function railTitle(id: PanelId, label: string) {
     <div class="mb-1 px-1 text-center text-[10px] text-base-content/45">固定</div>
     <div class="grid grid-cols-2 gap-1">
       <button v-for="panel in dockedPanels" :key="panel.id" :class="buttonClass(panel.id)"
-        :title="railTitle(panel.id, panel.label)" :draggable="!isPanelPinned(panel.id)"
+        :title="railTitle(panel.id, panel.label)" draggable="true"
         @dragstart="handleDragStart(panel.id, $event)" @dragover="handleDragOver(panel.id, $event)"
         @drop="handleDrop(panel.id, $event)" @dragend="handleDragEnd" @click.stop="handleClick(panel.id)">
         <Icon :name="panel.icon" class="h-4 w-4" />
