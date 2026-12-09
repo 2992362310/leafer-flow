@@ -117,8 +117,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <PanelShell panel-id="connector-panel" title="连线中心" icon="draw_arrow" :width="320" :float-width="320"
-    :max-height="'min(72vh, 32rem)'" :panel-width="320" :panel-height="480"
+  <PanelShell panel-id="connector-panel" title="连线中心" icon="draw_arrow"
+    :sizing="{ flyoutWidth: 320, floatMaxHeight: 'min(72vh, 32rem)', snapHeight: 480 }"
     :initial-position="initialPosition">
     <div class="space-y-4 p-3">
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
@@ -232,9 +232,12 @@ onUnmounted(() => {
 
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
         <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">连线编辑</div>
-        <div class="grid grid-cols-3 gap-2">
+        <div class="grid grid-cols-4 gap-2">
           <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start" @click="run('addConnectorWaypoint')">
             <Icon name="draw_arrow" class="h-4 w-4" /> 中间点
+          </button>
+          <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start" @click="run('removeConnectorWaypoint')">
+            <Icon name="clear" class="h-4 w-4" /> 删末点
           </button>
           <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start" @click="run('removeConnectorWaypoints')">
             <Icon name="clear" class="h-4 w-4" /> 清中间点

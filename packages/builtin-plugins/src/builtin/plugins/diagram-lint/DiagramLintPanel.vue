@@ -204,8 +204,8 @@ watch(filteredIssues, () => {
 </script>
 
 <template>
-  <PanelShell panel-id="diagram-lint" title="规范检查结果" icon="warning" :width="380" :float-width="380"
-    fill-height :panel-width="380" :panel-height="720"
+  <PanelShell panel-id="diagram-lint" title="规范检查结果" icon="warning"
+    :sizing="{ flyoutWidth: 380, floatMaxHeight: 'calc(100vh - 8rem)', fillFlyoutHeight: true, snapHeight: 720 }"
     :initial-position="initialPosition">
     <template #actions>
       <button class="btn btn-xs" :disabled="!hasIssues" @click.stop="navigateIssue(-1)">上一条</button>

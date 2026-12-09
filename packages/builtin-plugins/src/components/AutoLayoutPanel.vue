@@ -49,8 +49,8 @@ async function apply(nextDirection: LayoutDirection) {
 </script>
 
 <template>
-  <PanelShell panel-id="auto-layout-panel" title="智能布局" icon="auto-layout" :width="288" :float-width="288"
-    :max-height="'min(60vh, 24rem)'" :panel-width="288" :panel-height="280"
+  <PanelShell panel-id="auto-layout-panel" title="智能布局" icon="auto-layout"
+    :sizing="{ flyoutWidth: 288, floatMaxHeight: 'min(60vh, 24rem)', snapHeight: 280 }"
     :initial-position="initialPosition">
     <div class="space-y-4 p-3">
       <div>

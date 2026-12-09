@@ -87,8 +87,8 @@ defineExpose({
 </script>
 
 <template>
-  <PanelShell panel-id="event-log" title="事件日志" icon="activity" :width="384" :float-width="384"
-    :max-height="'min(50vh, 24rem)'" :panel-width="384" :panel-height="320"
+  <PanelShell panel-id="event-log" title="事件日志" icon="activity"
+    :sizing="{ flyoutWidth: 384, floatMaxHeight: 'min(50vh, 24rem)', snapHeight: 320 }"
     :initial-position="initialPosition"
     collapsible :collapsed-width="160">
     <template #actions>

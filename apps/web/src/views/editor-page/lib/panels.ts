@@ -28,8 +28,8 @@ function toPanelDef(contribution: PanelContribution): PanelDef {
     id,
     component,
     shouldMount: (ctx) => {
-      if (needsEditor && !ctx.editor) return false;
-      return ctx.panelDock.isPanelVisible(id);
+      // 注册后即挂载；显隐由 PanelShell 根据 panelDock 状态决定，隐藏时不销毁组件状态。
+      return !(needsEditor && !ctx.editor);
     },
     getBindings: (ctx) => {
       // 面板自身通过 PanelShell 读取模式与显隐，这里只注入业务数据。

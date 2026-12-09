@@ -1,7 +1,7 @@
 import { PointerEvent, type IPointData, type IUI } from "leafer";
 import { Connector } from "../core/connector";
 import type { ConnectorRouteType, ConnectorSide } from "../core/connector";
-import { chooseAutoPort } from "../core/connector-ports";
+import { chooseAutoPort, type ConnectorPort } from "../core/connector-ports";
 import type { IDrawOptions, IDrawResult } from "../types";
 import { DrawBase } from "./draw-base";
 import { getConnectorRouteType } from "../core/drawing-settings";
@@ -13,6 +13,7 @@ type ConnectorTarget = {
   point: IPointData;
   reason: ConnectorTargetReason;
   confidence: number;
+  port?: ConnectorPort;
 };
 
 type EditableConnector = Connector & {
@@ -23,6 +24,7 @@ export class DrawArrow extends DrawBase {
   private options: IDrawOptions;
   private startNode: IUI | null = null;
   private startAnchorPoint: IPointData | null = null;
+  private startPort: ConnectorPort | undefined;
   private lastEndTarget: ConnectorTarget | null = null;
   private snapDisabled = false;
   private readonly BASE_SNAP_DISTANCE = 64;
@@ -69,6 +71,7 @@ export class DrawArrow extends DrawBase {
 
     const startTarget = this.pickConnectableNode(startPoint);
     this.startNode = startTarget.node;
+    this.startPort = startTarget.port;
     const fromPoint = startTarget.point;
     this.startAnchorPoint = fromPoint;
 
@@ -105,6 +108,7 @@ export class DrawArrow extends DrawBase {
     if (!this.element) {
       this.startAnchorPoint = null;
       this.startNode = null;
+      this.startPort = undefined;
       this.lastEndTarget = null;
       this.snapDisabled = false;
       super.onUp(evt);
@@ -125,13 +129,19 @@ export class DrawArrow extends DrawBase {
         ignoredNodes: this.getIgnoredNodes(connector),
       });
     const endNode = endTarget.node;
+    const startPort =
+      this.startPort ||
+      (this.startNode ? getNearestSideAnchor(this.startNode, endTarget.point).port : undefined);
+    const endPort =
+      endTarget.port ||
+      (endNode ? getNearestSideAnchor(endNode, startPoint).port : undefined);
 
     (connector as EditableConnector).routeType = this.getRouteType();
 
     if (this.startNode && endNode && this.startNode !== endNode) {
       bindConnectorToNodes(connector, this.startNode, endNode, {
-        opt1: this.getTargetOption(),
-        opt2: this.getTargetOption(),
+        opt1: this.getTargetOption(startPort),
+        opt2: this.getTargetOption(endPort),
       });
     } else {
       const fromPoint =
@@ -151,16 +161,15 @@ export class DrawArrow extends DrawBase {
             fromPoint: this.startNode ? undefined : fromPoint,
             toPoint: endNode ? undefined : endTarget.point,
           },
-          { updateMode: "event" },
         );
         const state = connector.getState();
         connector.setState(
           {
             ...state,
             opt1: this.startNode
-              ? this.getTargetOption()
+              ? this.getTargetOption(startPort)
               : state.opt1,
-            opt2: endNode ? this.getTargetOption() : state.opt2,
+            opt2: endNode ? this.getTargetOption(endPort) : state.opt2,
           } as never,
           (id: string | number) => {
             if (this.startNode && matchesNodeId(this.startNode, id)) return this.startNode;
@@ -176,6 +185,7 @@ export class DrawArrow extends DrawBase {
     connector.hittable = true;
     this.startAnchorPoint = null;
     this.startNode = null;
+    this.startPort = undefined;
     this.lastEndTarget = null;
     super.onUp(evt);
   }
@@ -204,7 +214,7 @@ export class DrawArrow extends DrawBase {
       !(pickedNode instanceof Connector)
     ) {
       const anchor = getNearestSideAnchor(pickedNode, toward || point);
-      return { node: pickedNode, point: anchor.point, reason: "hit", confidence: 1 };
+      return { node: pickedNode, point: anchor.point, reason: "hit", confidence: 1, port: anchor.port };
     }
 
     const ignoredNodes = options.ignoredNodes || [];
@@ -216,6 +226,7 @@ export class DrawArrow extends DrawBase {
         point: anchor.point,
         reason: "nearby",
         confidence: 1 - nearby.distance / this.getSnapDistance(),
+        port: anchor.port,
       };
     }
 
@@ -234,6 +245,7 @@ export class DrawArrow extends DrawBase {
           point: anchor.point,
           reason: "directional",
           confidence: 0.5,
+          port: anchor.port,
         };
       }
     }
@@ -245,11 +257,10 @@ export class DrawArrow extends DrawBase {
     return [connector, ...(this.startNode ? [this.startNode] : [])];
   }
 
-  private getTargetOption() {
-    return {
-      side: "auto" as const,
-      percent: 0.5,
-    };
+  private getTargetOption(port?: ConnectorPort): { side: ConnectorSide | "auto"; percent: number } {
+    return port
+      ? { side: port.side, percent: port.percent }
+      : { side: "auto", percent: 0.5 };
   }
 }
 
@@ -262,7 +273,7 @@ function bindConnectorToNodes(
     opt2: ReturnType<DrawArrow["getTargetOption"]>;
   },
 ) {
-  connector.switchToNodeMode(from, to, { updateMode: "event" });
+  connector.switchToNodeMode(from, to);
   const state = connector.getState();
   connector.setState(
     {
@@ -378,19 +389,20 @@ function getNodeCenter(node: IUI): IPointData {
 function getNearestSideAnchor(
   node: IUI,
   toward: IPointData,
-): { point: IPointData; side: ConnectorSide } {
+): { point: IPointData; side: ConnectorSide; port: ConnectorPort } {
   const bounds = node.getBounds("box", "page");
-  const { side, percent } = chooseAutoPort(bounds, toward);
+  const port = chooseAutoPort(bounds, toward);
+  const { side, percent } = port;
   if (side === "left") {
-    return { side, point: { x: bounds.x, y: bounds.y + bounds.height * percent } };
+    return { side, port, point: { x: bounds.x, y: bounds.y + bounds.height * percent } };
   }
   if (side === "right") {
-    return { side, point: { x: bounds.x + bounds.width, y: bounds.y + bounds.height * percent } };
+    return { side, port, point: { x: bounds.x + bounds.width, y: bounds.y + bounds.height * percent } };
   }
   if (side === "top") {
-    return { side, point: { x: bounds.x + bounds.width * percent, y: bounds.y } };
+    return { side, port, point: { x: bounds.x + bounds.width * percent, y: bounds.y } };
   }
-  return { side, point: { x: bounds.x + bounds.width * percent, y: bounds.y + bounds.height } };
+  return { side, port, point: { x: bounds.x + bounds.width * percent, y: bounds.y + bounds.height } };
 }
 
 function distanceToBounds(

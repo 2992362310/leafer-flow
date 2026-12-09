@@ -1,5 +1,26 @@
 export type ConnectorSide = "top" | "right" | "bottom" | "left";
 
+export type ConnectorPort = {
+  side: ConnectorSide;
+  percent: number;
+};
+
+export const DEFAULT_PORT_GRID_STEP = 0.25;
+let portGridStep = DEFAULT_PORT_GRID_STEP;
+
+/** Configure how finely explicit connector anchors may be placed along an edge. */
+export function setConnectorPortGridStep(step?: number): void {
+  if (step === undefined || !Number.isFinite(step) || step <= 0) {
+    portGridStep = DEFAULT_PORT_GRID_STEP;
+    return;
+  }
+  portGridStep = clamp(step, 0.05, 0.5);
+}
+
+export function getConnectorPortGridStep(): number {
+  return portGridStep;
+}
+
 export type PortBounds = {
   x: number;
   y: number;
@@ -21,14 +42,17 @@ export type PortPoint = {
 export function chooseAutoPort(
   bounds: PortBounds,
   toward: PortPoint,
-): { side: ConnectorSide; percent: number } {
+  gridStep = portGridStep,
+): ConnectorPort {
   const side = inferSideFromBounds(bounds, toward);
-  const raw = clamp(projectPercentOntoSide(bounds, side, toward), 0.25, 0.75);
-  return { side, percent: clamp(Math.round(raw / PORT_GRID_STEP) * PORT_GRID_STEP, 0.25, 0.75) };
+  const step = clamp(gridStep, 0.05, 0.5);
+  const edgeMargin = step;
+  const raw = clamp(projectPercentOntoSide(bounds, side, toward), edgeMargin, 1 - edgeMargin);
+  return { side, percent: clamp(Math.round(raw / step) * step, edgeMargin, 1 - edgeMargin) };
 }
 
-/** Coarse grid for shared connection points; keeps port anchors aligned. */
-export const PORT_GRID_STEP = 0.25;
+/** Kept for compatibility; default grid for shared connection points. */
+export const PORT_GRID_STEP = DEFAULT_PORT_GRID_STEP;
 
 export function inferSideFromBounds(bounds: PortBounds, toward: PortPoint): ConnectorSide {
   return inferSideByVector(getBoundsCenter(bounds), toward);

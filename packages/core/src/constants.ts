@@ -109,6 +109,7 @@ export const ACTION_NAME = {
   ADD_CONNECTOR_LABEL: "addConnectorLabel",
   ADD_CONNECTOR_WAYPOINT: "addConnectorWaypoint",
   REMOVE_CONNECTOR_WAYPOINTS: "removeConnectorWaypoints",
+  REMOVE_CONNECTOR_WAYPOINT: "removeConnectorWaypoint",
   TEMPLATE_APPROVAL: "templateApproval",
   TEMPLATE_DECISION: "templateDecision",
   TEMPLATE_WORK_ORDER: "templateWorkOrder",

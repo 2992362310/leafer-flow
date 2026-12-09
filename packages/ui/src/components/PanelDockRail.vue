@@ -8,7 +8,7 @@ const {
   dockedPanels,
   isPanelPinned,
   isPanelVisible,
-  dockPanel,
+  openPanel,
   moveDockedPanel,
   togglePanel,
 } = usePanelDock();
@@ -16,7 +16,7 @@ const {
 const dragSourceId = ref<PanelId | null>(null);
 const dragTargetId = ref<PanelId | null>(null);
 
-/** 栏外且当前不可见的面板：点一下停靠并直接展开。 */
+/** 栏外且当前不可见的面板：点一下恢复浮动，与操作工具入口保持一致。 */
 const closedPanels = computed(() => {
   const docked = new Set(dockedPanels.value.map((panel) => panel.id));
   return availablePanels.value.filter((panel) => !docked.has(panel.id) && !isPanelVisible(panel.id));
@@ -24,7 +24,7 @@ const closedPanels = computed(() => {
 
 function handleClick(id: PanelId) {
   if (!dockedPanels.value.some((panel) => panel.id === id)) {
-    dockPanel(id, { open: true });
+    openPanel(id);
     return;
   }
   togglePanel(id);

@@ -72,8 +72,8 @@ const statusClass = computed(() => (isSelectMode.value ? "alert-success" : "aler
 </script>
 
 <template>
-  <PanelShell panel-id="status-bar" title="状态信息" icon="info" :width="256" :float-width="256"
-    :max-height="'min(40vh, 20rem)'" :panel-width="256" :panel-height="320"
+  <PanelShell panel-id="status-bar" title="状态信息" icon="info"
+    :sizing="{ flyoutWidth: 256, floatMaxHeight: 'min(40vh, 20rem)', snapHeight: 320 }"
     :initial-position="initialPosition" collapsible :collapsed-width="160">
     <div class="space-y-2 p-3 pt-2 text-xs" @click.stop>
       <div v-if="formatBrushReady">

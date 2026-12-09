@@ -30,8 +30,8 @@ async function runCommand(command: string) {
 </script>
 
 <template>
-  <PanelShell :panel-id="panelId" :title="title" :icon="icon" :width="width" :float-width="width"
-    :max-height="'min(70vh, 28rem)'" :panel-width="width" :panel-height="420"
+  <PanelShell :panel-id="panelId" :title="title" :icon="icon"
+    :sizing="{ flyoutWidth: width, floatMaxHeight: 'min(70vh, 28rem)', snapHeight: 420 }"
     :initial-position="initialPosition">
     <div class="space-y-3 p-3">
       <section v-for="(section, index) in sections" :key="`${section.title ?? 's'}-${index}`">

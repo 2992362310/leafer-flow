@@ -208,11 +208,21 @@ export function routeAroundObstacles(
 
   const step = Math.ceil(Math.sqrt((xs.length * ys.length) / maxGridNodes));
   if (step > 1) {
-    const keep = (values: number[], anchor: number) => values.filter(
-      (value, index) => index % step === 0 || value === anchor,
+    // Obstacle edges are the only viable turn lanes; dropping one during
+    // thinning can make every valid route disappear. Keep them explicitly.
+    const criticalX = new Set<number>([startX, endX]);
+    const criticalY = new Set<number>([startY, endY]);
+    for (const bounds of padded) {
+      criticalX.add(bounds.x);
+      criticalX.add(bounds.x + bounds.width);
+      criticalY.add(bounds.y);
+      criticalY.add(bounds.y + bounds.height);
+    }
+    const keep = (values: number[], critical: Set<number>) => values.filter(
+      (value, index) => critical.has(value) || index % step === 0,
     );
-    xs = keep(xs, startX);
-    ys = keep(ys, startY);
+    xs = keep(xs, criticalX);
+    ys = keep(ys, criticalY);
     if (!xs.includes(endX)) xs.push(endX);
     if (!ys.includes(endY)) ys.push(endY);
     xs.sort((a, b) => a - b);

@@ -37,8 +37,8 @@ function updateSnap(value: boolean) {
 </script>
 
 <template>
-  <PanelShell panel-id="drawing-settings" title="绘图设置" icon="settings" :width="288" :float-width="288"
-    :max-height="'min(60vh, 24rem)'" :panel-width="288" :panel-height="320"
+  <PanelShell panel-id="drawing-settings" title="绘图设置" icon="settings"
+    :sizing="{ flyoutWidth: 288, floatMaxHeight: 'min(60vh, 24rem)', snapHeight: 320 }"
     :initial-position="initialPosition">
     <div class="space-y-4 p-3">
       <div>

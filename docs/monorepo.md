@@ -92,7 +92,7 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 
 | 维度     | 取值                          | 说明                                                     |
 | -------- | ----------------------------- | -------------------------------------------------------- |
-| 位置     | `float` / `rail` / `closed`   | 浮动卡片、右侧固定栏、不在画面上（入口在操作工具里）        |
+| 位置     | `float` / `rail` / `closed`   | 浮动卡片、右侧固定栏、不在画面上（入口在操作工具和右侧栏未打开区） |
 | 展开度   | 展开 / 收起                   | 浮动态收起=隐藏正文（可再收窄）；栏内收起=只留一个图标       |
 
 由这两个维度派生出渲染模式 `PanelMode`：`float`（浮动态）、`flyout`（栏内展开）、`hidden`（不渲染）。
@@ -103,19 +103,22 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 | 状态机            | `usePanelDock()`                                                            | 位置、展开度、栏内顺序、折叠与位置持久化                          |
 | 控制器            | `usePanelController(panelId)`                                               | 面板侧唯一 API：`placement` / `isFloat` / `isFlyout` / `isCollapsed` |
 | 外壳              | `PanelShell`                                                                | 同一个组件渲染浮动卡片与栏内弹出，标题栏动作随位置切换            |
-| 内容              | 面板组件的默认插槽                                                          | 只写一份 body，浮动与弹出共用；标题栏定制走 `#header` / `#actions` |
+| 内容              | 面板组件的默认插槽                                                          | 只写一份 body，浮动与弹出共用；标题微调走 `#title` / `#subtitle`，业务按钮走 `#actions` |
+| 尺寸              | `PanelShell.sizing`                                                         | 统一配置 `flyoutWidth` / `floatWidth` / `floatMaxHeight` / `flyoutMaxHeight` / `fillFlyoutHeight` / `snapHeight` |
 
 **操作工具 `action-bar` 是主面板**：默认停在 `rail` 且展开，在栏内时永远排第一位。它和其他面板一样可以折叠、收起、移出槽位（变成浮动卡片）甚至关闭——"主面板"只表达默认位置与排序偏好，不限制用户操作。
 
-每个位置的合法迁移只有一条出路：
+注册型面板由 `PanelHost` 在注册后即挂载；收起或关闭时由各面板内部的 `PanelShell` 停止渲染，但不销毁组件状态。基础面板同样常驻挂载，显隐统一由 `PanelShell` 决定。
 
-- 浮动态：`折叠`（正文收起）、`收起到右侧栏`（转 `rail` 并展开）。浮动态不提供"关闭"。
-- 栏内展开态：`收起`（只合上弹窗，图标留在栏里）、`移出槽位`（转 `float` 并保持展开）。
-- 关闭（`closed`）只由 `closePanel` 从浮动态触发，或从「操作工具 → 面板」里再次点开。
+常见迁移路径：
 
-动作语义：`open` 打开（栏内展开 flyout，`closed`/`float` 恢复浮动）、`close` 关闭、`toggle` 在可见与不可见之间切换、`dock` 收纳进右侧栏并展开、`undock` 移出槽位恢复浮动。
+- 浮动态：`折叠`（正文收起）、`收起到右侧栏`（转 `rail` 并可只留图标）；`closable` 面板还可直接关闭。
+- 栏内展开态：`收起`（只合上弹窗，图标留在栏里）、`移出槽位`（转 `float` 并保持展开）；`closable` 面板还可直接关闭。
+- 关闭（`closed`）只由显式 `closePanel` 或 `closable` 标题栏按钮触发；右侧栏「未打开」区和操作工具「面板」页签都通过 `openPanel` 恢复浮动。
 
-**入口收敛在操作工具里**：`EditorActionBar` 的「面板」页签由 `usePanelDock().availablePanels` 派生，任何注册过的面板（含插件面板）都会自动出现，不需要手写按钮。右侧栏同时列出已固定面板与未打开面板，两处入口操作同一条状态机。
+动作语义：`open` 打开（栏内展开 flyout，`closed`/`float` 恢复浮动）、`close` 关闭、`toggle` 在可见与不可见之间切换、`dock` 收纳进右侧栏（`open: true` 展开 flyout，`open: false` 只留图标）、`undock` 移出槽位恢复浮动。
+
+**入口收敛在操作工具里**：`EditorActionBar` 的「面板」页签由 `usePanelDock().availablePanels` 派生，任何注册过的面板（含插件面板）都会自动出现，不需要手写按钮。右侧栏同时列出已固定面板与未打开面板；未打开面板与操作工具入口都走 `openPanel`，不会因入口不同而得到不同 placement。
 
 存储键：`leafer-flow-panel-placement`（位置）、`leafer-flow-panel-rail-order`（栏内顺序）、`leafer-flow-panel-expanded`（栏内展开）、`leafer-flow-panel-collapsed`（浮动折叠）、`leafer-flow-panel-positions`（浮动坐标）。旧版本的 `leafer-flow-docked-panels`、`leafer-flow-hidden-float-panels` 和按面板分散的坐标键会在首次启动时迁移。
 

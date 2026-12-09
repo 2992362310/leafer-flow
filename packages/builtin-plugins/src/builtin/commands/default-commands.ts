@@ -15,7 +15,7 @@ import {
 } from "@leafer-flow/core/action/do-clipboard";
 import { doAddConnectorLabel } from "@leafer-flow/core/action/do-connector-label";
 import { doConnectorToFront } from "@leafer-flow/core/action/do-connector-layer";
-import { doRemoveConnectorWaypoints } from "@leafer-flow/core/action/do-connector-waypoint";
+import { doRemoveConnectorWaypoint, doRemoveConnectorWaypoints } from "@leafer-flow/core/action/do-connector-waypoint";
 import { doDelete } from "@leafer-flow/core/action/do-delete";
 import { doFlip } from "@leafer-flow/core/action/do-flip";
 import { doFormatPainterCopy, doFormatPainterApply } from "@leafer-flow/core/action/do-format-painter";
@@ -163,6 +163,16 @@ const CORE_COMMANDS: CommandContribution[] = [
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
     run: doRemoveConnectorWaypoints,
+  },
+  {
+    id: ACTION_NAME.REMOVE_CONNECTOR_WAYPOINT,
+    label: "移除最后一个连接线中间点",
+    pluginId: BUILTIN_PLUGIN_ID,
+    warning: false,
+    run: (currentEditor, payload) => {
+      const index = (payload as { index?: number } | undefined)?.index;
+      return doRemoveConnectorWaypoint(currentEditor, index);
+    },
   },
   {
     id: ACTION_NAME.SELECT_ALL,
