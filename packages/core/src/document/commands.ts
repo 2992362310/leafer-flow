@@ -5,6 +5,7 @@ import type { ResourceService } from "./resources";
 import type { DocumentClipboard } from "./clipboard";
 import type { FlowGraph, FlowGraphNodeStyle } from "../core/flow-graph";
 import { edgeToConnectorState } from "../core/flow-graph";
+import { chooseAutoPort } from "../core/connector-ports";
 import type { FlowNodeKind } from "../core/flow-node-shape";
 import { FLOW_NODE_DOCUMENT_TYPE } from "../core/builtin-node-types";
 
@@ -313,11 +314,19 @@ export class DocumentCommands {
     ) throw new Error("Connected nodes overlap");
 
     const routeType = typeof options.routeType === "string" ? options.routeType : "orthogonal";
+    const fromCenter = {
+      x: fromBounds.x + fromBounds.width / 2,
+      y: fromBounds.y + fromBounds.height / 2,
+    };
+    const toCenter = {
+      x: toBounds.x + toBounds.width / 2,
+      y: toBounds.y + toBounds.height / 2,
+    };
     const edge: DocumentEdge = {
       id: crypto.randomUUID(),
       parentId: null,
-      from: { nodeId: fromId, port: { side: "auto", percent: 0.5 } },
-      to: { nodeId: toId, port: { side: "auto", percent: 0.5 } },
+      from: { nodeId: fromId, port: chooseAutoPort(fromBounds, toCenter) },
+      to: { nodeId: toId, port: chooseAutoPort(toBounds, fromCenter) },
       data: { routeType, endArrow: "arrow" },
     };
     return this.insertEdge(edge);
@@ -370,6 +379,18 @@ export class DocumentCommands {
       if (!edge) throw new Error(`Unknown connector: ${edgeId}`);
       const waypoints = Array.isArray(edge.data.waypoints) ? edge.data.waypoints as JsonObject[] : [];
       edge.data.waypoints = [...waypoints, { x: point.x, y: point.y }];
+    });
+  }
+
+  removeConnectorWaypoint(edgeId: string, index: number) {
+    if (!Number.isInteger(index) || index < 0) throw new Error("Waypoint index must be a non-negative integer");
+    this.document.transact("Remove connector waypoint", (draft) => {
+      const edge = draft.edges.find((item) => item.id === edgeId);
+      if (!edge) throw new Error(`Unknown connector: ${edgeId}`);
+      const waypoints = Array.isArray(edge.data.waypoints) ? edge.data.waypoints as JsonObject[] : [];
+      if (index >= waypoints.length) throw new Error(`Unknown connector waypoint: ${index}`);
+      edge.data.waypoints = waypoints.filter((_, itemIndex) => itemIndex !== index);
+      if (edge.data.waypoints.length === 0) delete edge.data.waypoints;
     });
   }
 

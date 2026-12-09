@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadModule } from './runtime-helpers.mjs';
+import { loadModule, createDocumentRuntime } from './runtime-helpers.mjs';
 
 test('connector orthogonal routing avoids obstacles and keeps a clearance margin', () => {
   const { routeAroundObstacles, intersectsBounds } = loadModule('packages/core/src/core/connector-routing.ts');
@@ -114,4 +114,236 @@ test('detour budget is progressive and inflateBounds pads a rect', () => {
   assert.equal(routing.detourBudgetFactor(1200), 5, ' long links may swing wide');
   const padded = routing.inflateBounds({ x: 10, y: 20, width: 30, height: 40 }, 5);
   assert.deepEqual([padded.x, padded.y, padded.width, padded.height], [5, 15, 40, 50]);
+});
+
+test('dense routing keeps obstacle-edge lanes available after grid thinning', () => {
+  const { routeAroundObstacles, intersectsBounds } = loadModule('packages/core/src/core/connector-routing.ts');
+  const obstacles = [];
+  for (let row = 0; row < 10; row++) {
+    for (let column = 0; column < 8; column++) {
+      obstacles.push({ x: 90 + column * 55, y: -120 + row * 26, width: 20, height: 8 });
+    }
+  }
+  const points = routeAroundObstacles({ x: 0, y: 0 }, { x: 620, y: 0 }, obstacles, { maxGridNodes: 400 });
+  assert.ok(points && points.length > 2, ' a dense obstacle field still has a route');
+  for (let index = 1; index < points.length; index++) {
+    const a = points[index - 1];
+    const b = points[index];
+    assert.ok(a.x === b.x || a.y === b.y, ` segment ${index} is axis aligned`);
+    assert.ok(obstacles.every(bounds => !intersectsBounds(a, b, bounds)), ` segment ${index} clears every obstacle`);
+  }
+});
+
+function createConnectorRuntime() {
+  let currentApp;
+  class StubUI {
+    constructor(props = {}) {
+      this.parent = undefined;
+      this.children = [];
+      this.handlers = new Map();
+      this.visible = true;
+      this.hittable = true;
+      this.editable = true;
+      Object.assign(this, props);
+      if (!Array.isArray(this.children)) this.children = [];
+      for (const child of this.children) child.parent = this;
+    }
+    add(items) {
+      for (const item of Array.isArray(items) ? items : [items]) {
+        item.parent = this;
+        item.app = currentApp;
+        this.children.push(item);
+      }
+      return this;
+    }
+    on(name, handler) {
+      const handlers = this.handlers.get(name) ?? [];
+      handlers.push(handler);
+      this.handlers.set(name, handlers);
+      return this;
+    }
+    off(name, handler) {
+      const handlers = this.handlers.get(name) ?? [];
+      this.handlers.set(name, handlers.filter(item => item !== handler));
+      return this;
+    }
+    emit(name, event = {}) {
+      for (const handler of [...(this.handlers.get(name) ?? [])]) handler(event);
+      return this;
+    }
+    getBounds() { return this.bounds; }
+    getLocalPoint(point) { return { ...point }; }
+    getWorldPointByLocal(point) { return { ...point }; }
+    destroy() {
+      this.destroyed = true;
+      if (this.parent) this.parent.children = this.parent.children.filter(item => item !== this);
+    }
+  }
+  class StubRect extends StubUI { }
+  class StubPath extends StubUI { }
+  class StubLinker extends StubUI {
+    constructor(props = {}) {
+      super(props);
+      this['__'] = { path: [] };
+    }
+    __updatePath() {
+      const path = [1, this.startPoint?.x ?? 0, this.startPoint?.y ?? 0];
+      for (const point of this.points ?? []) path.push(2, point.x, point.y);
+      if (this.endPoint) path.push(2, this.endPoint.x, this.endPoint.y);
+      this['__'].path = path;
+    }
+  }
+
+  const app = {
+    tree: new StubUI({ name: 'tree' }),
+    editor: { list: [] },
+    pick: () => undefined,
+  };
+  currentApp = app;
+  app.tree.app = app;
+
+  const modules = {
+    ports: loadModule('packages/core/src/core/connector-ports.ts'),
+    routing: loadModule('packages/core/src/core/connector-routing.ts'),
+    paths: loadModule('packages/core/src/core/connector-paths.ts'),
+  };
+  const connector = loadModule('packages/core/src/core/connector.ts', {
+    leafer: { Group: StubUI, Path: StubPath, Rect: StubRect },
+    '@leafer-in/linker': { Linker: StubLinker },
+    './flow-node-shape': { FLOW_BOX_SIZE_PROP: '__flowBoxSize' },
+    './connector-ports': modules.ports,
+    './connector-routing': modules.routing,
+    './connector-paths': modules.paths,
+  }, { requestAnimationFrame: callback => callback(), structuredClone });
+
+  const makeNode = (id, x, y, width = 100, height = 100) => new StubUI({
+    innerId: id,
+    name: id,
+    x,
+    y,
+    width,
+    height,
+    bounds: { x, y, width, height },
+  });
+
+  return { app, connector, StubUI, makeNode };
+}
+
+test('connector state roundtrips and crossing dashes do not pollute document state', () => {
+  const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
+  const from = makeNode('from', 0, 0);
+  const to = makeNode('to', 300, 0);
+  app.tree.add([from, to]);
+
+  const connector = new Connector(app, {
+    from,
+    to,
+    dashPattern: [8, 6],
+    getNodeId: node => node.innerId,
+  });
+  app.tree.add(connector);
+
+  connector.routeCrossing = true;
+  connector.wire.dashPattern = [6, 4];
+  assert.equal(JSON.stringify(connector.getState().dashPattern), '[8,6]', ' temporary crossing dash stays out of state');
+
+  const state = connector.getState();
+  connector.setState({
+    ...state,
+    routeType: 'bezier',
+    dashPattern: [2, 2],
+    waypoints: [{ x: 200, y: 60 }],
+  }, id => (id === 'from' ? from : to));
+
+  const restored = connector.getState();
+  assert.equal(restored.routeType, 'bezier');
+  assert.equal(JSON.stringify(restored.dashPattern), '[2,2]');
+  assert.equal(JSON.stringify(restored.waypoints), '[{"x":200,"y":60}]');
+});
+
+test('dragging an endpoint to a node keeps the explicit port and excludes connector handles from obstacles', () => {
+  const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
+  const from = makeNode('from', 0, 0);
+  const to = makeNode('to', 300, 0);
+  const third = makeNode('third', 600, 0);
+  app.tree.add([from, to, third]);
+
+  const connector = new Connector(app, { from, to, getNodeId: node => node.innerId });
+  app.tree.add(connector);
+  connector.setWaypoints([{ x: 150, y: 40 }]);
+  const obstacleXs = connector.getRoutingObstacles(connector.getSharedRoutingData()).map(bounds => bounds.x);
+  assert.equal(JSON.stringify(obstacleXs), '[600]', ' only the third node is an obstacle; connector handles are skipped');
+
+  connector.updateDraggedEndpoint('to', { x: 650, y: 80 });
+  const state = connector.getState();
+  assert.equal(state.toId, 'third');
+  assert.equal(state.opt2.side, 'bottom');
+  assert.notEqual(state.opt2.side, 'auto');
+});
+
+test('waypoint handles follow selection, commit on drag end, and drop degenerate points', () => {
+  const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
+  const from = makeNode('from', 0, 0);
+  const to = makeNode('to', 300, 0);
+  app.tree.add([from, to]);
+
+  let commits = 0;
+  const connector = new Connector(app, {
+    from,
+    to,
+    onEndpointEditEnd: () => { commits++; },
+    getNodeId: node => node.innerId,
+  });
+  app.tree.add(connector);
+
+  connector.setEndpointHandlesVisible(true);
+  connector.setWaypoints([{ x: 150, y: 40 }, { x: 200, y: 60 }]);
+  assert.equal(connector.waypointHandles.length, 2);
+  assert.ok(connector.waypointHandles.every(handle => handle.visible && handle.hittable));
+
+  const handle = connector.waypointHandles[0];
+  handle.emit('drag', { target: { x: 146, y: 156 } });
+  const dragged = connector.getWaypoints()[0];
+  assert.equal(dragged.x, 150);
+  assert.equal(dragged.y, 160);
+  handle.emit('drag.end');
+  assert.equal(commits, 1);
+
+  connector.setWaypoints([{ x: 150, y: 40 }, { x: 200, y: 40.5 }, { x: 250, y: 40 }]);
+  assert.equal(connector.getWaypoints().length, 2, ' collinear waypoints are removed');
+});
+
+test('connectors nested in groups can be found from their labels', () => {
+  const { app, connector: { Connector }, StubUI } = createConnectorRuntime();
+  const labels = loadModule('packages/core/src/core/connector-labels.ts', {
+    leafer: { Text: StubUI },
+    './connector': { Connector },
+  });
+
+  const connector = new Connector(app, { fromPoint: { x: 0, y: 0 }, toPoint: { x: 100, y: 0 } });
+  connector.innerId = 'edge-1';
+  const label = new StubUI({ name: '连接线标签', __connectorLabelFor: 'edge-1' });
+  const group = new StubUI({ name: 'group' });
+  app.tree.add(group);
+  group.add([connector, label]);
+
+  assert.equal(labels.findSelectedConnector([label], app), connector);
+});
+
+test('programmatic connections pick explicit anchor sides from node bounds', () => {
+  const { document, commands } = createDocumentRuntime();
+  commands.insertNode({
+    id: 'a', type: 'Rect', version: 1,
+    data: { x: 0, y: 0, width: 100, height: 60 }, children: [],
+  });
+  commands.insertNode({
+    id: 'b', type: 'Rect', version: 1,
+    data: { x: 400, y: 100, width: 100, height: 60 }, children: [],
+  });
+
+  const edgeId = commands.connectNodes('a', 'b');
+  const edge = document.snapshot().edges.find(item => item.id === edgeId);
+  assert.equal(edge.from.port.side, 'right');
+  assert.equal(edge.to.port.side, 'left');
+  assert.notEqual(edge.from.port.side, 'auto');
 });

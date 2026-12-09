@@ -1,5 +1,6 @@
 import type Editor from "../editor";
 import { getConnectorRouteType } from "./drawing-settings";
+import { getConnectorPortGridStep, setConnectorPortGridStep } from "./connector-ports";
 import type { FlowDocumentSettings } from "../document/model";
 
 const CONNECTOR_ANIMATION_STORAGE_PREFIX = "leafer-flow.plugin.leafer-flow.connector-animation.";
@@ -41,6 +42,7 @@ export function getConnectorWorkbenchSettings(): FlowDocumentSettings {
 
   return {
     connectorRouteType: getConnectorRouteType(),
+    connectorPortGridStep: getConnectorPortGridStep(),
     connectorFlowAnimation: {
       enabled,
       speed,
@@ -55,6 +57,10 @@ export async function applyConnectorWorkbenchSettings(
   settings?: FlowDocumentSettings,
 ): Promise<void> {
   if (!settings) return;
+
+  if (settings.connectorPortGridStep !== undefined) {
+    setConnectorPortGridStep(settings.connectorPortGridStep);
+  }
 
   const animation = settings.connectorFlowAnimation;
   if (!animation) return;

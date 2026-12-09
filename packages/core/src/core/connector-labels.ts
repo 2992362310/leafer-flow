@@ -63,9 +63,7 @@ export function syncConnectorLabels(app: App, only?: Connector) {
     return;
   }
 
-  app.tree.children?.forEach((child) => {
-    if (child instanceof Connector) child.syncAttachedLabels();
-  });
+  visitConnectors(app.tree.children as IUI[] | undefined, (connector) => connector.syncAttachedLabels());
 }
 
 export function captureSelectedConnectorLabelOffsets(app: App) {
@@ -128,10 +126,17 @@ export function rebindConnectorLabelsFromTree(app: App) {
   });
 }
 
-export function findSelectedConnector(list: IUI[]): Connector | null {
+export function findSelectedConnector(list: IUI[], app?: App): Connector | null {
+  const connectors = app ? collectConnectorLabels(app).connectors : new Map<string | number, Connector>();
   for (const item of list) {
     const connector = findOwningConnector(item);
     if (connector) return connector;
+
+    const target = readLabelProp(item, CONNECTOR_LABEL_PROP);
+    if (target != null) {
+      const labelled = resolveConnector(connectors, target);
+      if (labelled) return labelled;
+    }
   }
   return null;
 }
@@ -148,22 +153,38 @@ function findOwningConnector(item: IUI): Connector | null {
   return null;
 }
 
+function visitConnectors(items: IUI[] | undefined, visit: (connector: Connector) => void) {
+  for (const node of items ?? []) {
+    if (node instanceof Connector) {
+      visit(node);
+      continue;
+    }
+    const children = (node as IUI & { children?: IUI[] }).children;
+    if (children) visitConnectors(children, visit);
+  }
+}
+
 function collectConnectorLabels(app: App) {
   const connectors = new Map<string | number, Connector>();
   const labels: ConnectorLabel[] = [];
 
-  app.tree.children?.forEach((child) => {
-    if (child instanceof Connector) {
-      connectors.set(child.innerId, child);
-      connectors.set(String(child.innerId), child);
-      return;
-    }
+  const visit = (items: IUI[] | undefined) => {
+    for (const child of items ?? []) {
+      if (child instanceof Connector) {
+        connectors.set(child.innerId, child);
+        connectors.set(String(child.innerId), child);
+        continue;
+      }
 
-    // Do not rely on `instanceof Text` (duplicate leafer copies break it).
-    if (readLabelProp(child, CONNECTOR_LABEL_PROP) != null || child.name === "连接线标签") {
-      labels.push(child as ConnectorLabel);
+      // Do not rely on `instanceof Text` (duplicate leafer copies break it).
+      if (readLabelProp(child, CONNECTOR_LABEL_PROP) != null || child.name === "连接线标签") {
+        labels.push(child as ConnectorLabel);
+      }
+      const children = (child as IUI & { children?: IUI[] }).children;
+      if (children) visit(children);
     }
-  });
+  };
+  visit(app.tree.children as IUI[] | undefined);
 
   return { connectors, labels };
 }

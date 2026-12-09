@@ -232,9 +232,12 @@ onUnmounted(() => {
 
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
         <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">连线编辑</div>
-        <div class="grid grid-cols-3 gap-2">
+        <div class="grid grid-cols-4 gap-2">
           <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start" @click="run('addConnectorWaypoint')">
             <Icon name="draw_arrow" class="h-4 w-4" /> 中间点
+          </button>
+          <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start" @click="run('removeConnectorWaypoint')">
+            <Icon name="clear" class="h-4 w-4" /> 删末点
           </button>
           <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start" @click="run('removeConnectorWaypoints')">
             <Icon name="clear" class="h-4 w-4" /> 清中间点

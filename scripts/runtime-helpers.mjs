@@ -207,10 +207,12 @@ function createDocumentRuntime(limits = {}) {
   const { DocumentStore } = loadModule('packages/core/src/document/document-store.ts', { './model': model }, { structuredClone });
   const operations = loadModule('packages/core/src/document/element-operations.ts', {}, { crypto });
   const flowGraph = loadModule('packages/core/src/core/flow-graph.ts');
+  const connectorPorts = loadModule('packages/core/src/core/connector-ports.ts');
   const imageFilters = loadModule('packages/core/src/document/image-filters.ts');
   const { DocumentCommands } = loadModule('packages/core/src/document/commands.ts', {
     './element-operations': operations,
     '../core/flow-graph': flowGraph,
+    '../core/connector-ports': connectorPorts,
     '../core/builtin-node-types': { FLOW_NODE_DOCUMENT_TYPE: 'leafer-flow.flow-node' },
   }, { structuredClone, crypto });
   const { NodeTypeRegistry } = loadModule('packages/core/src/core/node-type-registry.ts');
