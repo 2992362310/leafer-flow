@@ -147,8 +147,8 @@ function getElementLabel(el: IUI): string {
 </script>
 
 <template>
-  <PanelShell panel-id="canvas-search" title="搜索" icon="search" :width="320" :float-width="320"
-    :max-height="'min(60vh, 26rem)'" :panel-width="320" :panel-height="360"
+  <PanelShell panel-id="canvas-search" title="搜索" icon="search"
+    :sizing="{ flyoutWidth: 320, floatMaxHeight: 'min(60vh, 26rem)', snapHeight: 360 }"
     :initial-position="initialPosition">
     <div class="p-3">
       <input ref="inputRef" v-model="query" type="search" placeholder="搜索元素..."

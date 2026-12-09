@@ -51,8 +51,8 @@ function jumpTo(index: number) {
 </script>
 
 <template>
-  <PanelShell panel-id="history-panel" title="撤销历史" icon="history" :width="288" :float-width="288"
-    :max-height="'min(60vh, 24rem)'" :panel-width="288" :panel-height="320"
+  <PanelShell panel-id="history-panel" title="撤销历史" icon="history"
+    :sizing="{ flyoutWidth: 288, floatMaxHeight: 'min(60vh, 24rem)', snapHeight: 320 }"
     :initial-position="initialPosition">
     <div class="max-h-80 space-y-0.5 overflow-y-auto p-1">
       <div v-for="entry in entries" :key="entry.index"

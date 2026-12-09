@@ -117,8 +117,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <PanelShell panel-id="connector-panel" title="连线中心" icon="draw_arrow" :width="320" :float-width="320"
-    :max-height="'min(72vh, 32rem)'" :panel-width="320" :panel-height="480"
+  <PanelShell panel-id="connector-panel" title="连线中心" icon="draw_arrow"
+    :sizing="{ flyoutWidth: 320, floatMaxHeight: 'min(72vh, 32rem)', snapHeight: 480 }"
     :initial-position="initialPosition">
     <div class="space-y-4 p-3">
       <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">

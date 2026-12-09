@@ -67,9 +67,9 @@ const DEFAULT_EXPANDED: PanelId[] = [ACTION_BAR_PANEL_ID];
  *
  * - `float`：画布上的浮动卡片，可拖动、可折叠成条。
  * - `rail`：停靠在右侧固定栏里，展开时以 flyout 弹出，收起时只留图标。
- * - `closed`：不在画面上，入口统一收在「操作工具 → 面板」里，随时可再打开。
+ * - `closed`：不在画面上，入口在「操作工具 → 面板」和右侧栏未打开区，随时可再打开。
  *
- * 操作工具永远停在 rail 且排在栏首位，不允许浮动或关闭。
+ * 操作工具默认停在 rail 且排在栏首位，但仍可折叠、收起、移出槽位或关闭；关闭后可从右侧栏未打开区恢复。
  */
 export function createPanelDock() {
   const panelMetaMap = shallowRef(new Map(Object.entries(basePanelMeta)));

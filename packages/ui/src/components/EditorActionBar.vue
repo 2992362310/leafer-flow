@@ -96,9 +96,9 @@ function handleItem(action: string) {
 </script>
 
 <template>
-  <PanelShell :panel-id="ACTION_BAR_PANEL_ID" title="操作工具" icon="toolbar" :width="320" :float-width="320"
-    :max-height="'min(68vh, 38rem)'" :panel-width="320" :panel-height="480"
-    :initial-position="initialPosition" collapsible :collapsed-width="140">
+  <PanelShell :panel-id="ACTION_BAR_PANEL_ID" title="操作工具" icon="toolbar"
+    :sizing="{ flyoutWidth: 320, floatMaxHeight: 'min(68vh, 38rem)', snapHeight: 480 }"
+    :initial-position="initialPosition" collapsible closable :collapsed-width="140">
     <div class="p-3">
       <EditorActionBarContent :sections="sections" :active-panel-ids="activePanelIds" @action="handleItem"
         @open-plugin-market="emit('openPluginMarket')" @open-template-market="emit('openTemplateMarket')" />

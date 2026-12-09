@@ -54,8 +54,8 @@ async function runFlip(command: string) {
 </script>
 
 <template>
-  <PanelShell v-if="visible" panel-id="property-panel" title="属性" icon="sliders" :width="256" :float-width="256"
-    :max-height="'min(70vh, 38rem)'" :panel-width="256" :panel-height="520"
+  <PanelShell v-if="visible" panel-id="property-panel" title="属性" icon="sliders"
+    :sizing="{ flyoutWidth: 256, floatMaxHeight: 'min(70vh, 38rem)', snapHeight: 520 }"
     :initial-position="{ x: 340, y: 110 }" collapsible :collapsed-width="160">
     <div class="p-3 pt-2">
       <div v-if="panelState.isMultiSelection.value" class="alert alert-info py-2 px-3 text-xs">

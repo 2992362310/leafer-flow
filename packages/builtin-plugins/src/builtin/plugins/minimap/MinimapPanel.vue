@@ -564,8 +564,8 @@ function navigateToPoint(mapX: number, mapY: number) {
 </script>
 
 <template>
-  <PanelShell panel-id="minimap-panel" title="缩略图" icon="map" :width="196" :float-width="196"
-    :max-height="'172px'" :panel-width="196" :panel-height="152"
+  <PanelShell panel-id="minimap-panel" title="缩略图" icon="map"
+    :sizing="{ flyoutWidth: 196, floatMaxHeight: '172px', snapHeight: 152 }"
     :initial-position="initialPosition"
     collapsible :collapsed-width="48" :scrollable="false">
     <div class="p-1">

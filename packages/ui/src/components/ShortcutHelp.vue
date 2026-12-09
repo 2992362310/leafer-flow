@@ -152,8 +152,8 @@ watch(
 </script>
 
 <template>
-  <PanelShell panel-id="shortcut-help" title="快捷键" icon="info" :width="480" :float-width="512"
-    :max-height="'min(80vh, 40rem)'" :panel-width="512" :panel-height="640"
+  <PanelShell panel-id="shortcut-help" title="快捷键" icon="info"
+    :sizing="{ flyoutWidth: 480, floatWidth: 512, floatMaxHeight: 'min(80vh, 40rem)', snapHeight: 640 }"
     :initial-position="initialPosition">
     <template #actions>
       <button class="btn btn-xs" :class="editing ? 'btn-primary' : 'btn-ghost'"

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import type Editor from "@leafer-flow/core/editor";
-import { usePanelController } from "@leafer-flow/ui/composables";
 import { PanelShell } from "@leafer-flow/ui/components";
 import { useAgentChat } from "./useAgentChat";
 import { AGENT_PROVIDERS, type AgentConfig } from "./agent-config";
@@ -24,10 +23,7 @@ interface Props {
 
 const props = defineProps<Props>();
 
-const panel = usePanelController("agent-chat");
 const initialPosition = { x: Math.max(8, window.innerWidth - 424), y: 70 };
-const mode = panel.mode;
-const isCollapsed = panel.isCollapsed;
 
 const showSettings = ref(false);
 const showMcp = ref(false);
@@ -73,7 +69,6 @@ const {
   saveConfig,
   cancel,
 } = useAgentChat(props.editor);
-const isLoading = computed(() => status.value === "sending");
 const isCompressing = computed(() => status.value === "compressing");
 const providerName = computed(() => AGENT_PROVIDERS.find((provider) => provider.id === config.value.provider)?.name ?? "自定义模型");
 const busyLabel = computed(() =>
@@ -83,6 +78,11 @@ const busyLabel = computed(() =>
       ? "精炼上下文中"
       : "思考中");
 const flyoutTitle = computed(() => (isBusy.value ? `AI 助手 · ${busyLabel.value}` : "AI 助手"));
+const agentSubtitle = computed(() => {
+  if (pendingQuestion.value) return "等待你的回答";
+  if (isReady.value) return `${providerName.value} · ${config.value.model}`;
+  return "尚未连接模型";
+});
 
 /** Canvas lock: active while the agent runs, unless disabled in settings or user-released. */
 watch(isBusy, (busy) => setAgentRunActive(busy), { immediate: true });
@@ -127,12 +127,6 @@ onUnmounted(() => {
   if (typeof window !== "undefined") window.removeEventListener("keydown", onLockKeydown, true);
 });
 
-/** 折叠态按钮自身可拖拽：拖拽松手后的 click 不应展开，且标记必须消费掉 */
-function onCollapsedClick() {
-  if (panel.consumeDrag()) return;
-  panel.toggleCollapse();
-}
-
 function handleSaveConfig(newConfig: AgentConfig) {
   if (saveConfig(newConfig)) showSettings.value = false;
 }
@@ -156,63 +150,27 @@ function handleKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <PanelShell v-if="mode === 'flyout' || (mode === 'float' && !isCollapsed)" panel-id="agent-chat"
-    :title="flyoutTitle" icon="agent" :width="400" :float-width="400" fill-height :scrollable="false"
-    :max-height="'calc(100dvh - 16px)'" :panel-width="400" :panel-height="672"
-    :initial-position="initialPosition">
-    <template #header>
-      <header class="agent-header" :class="{ 'agent-header--draggable': mode === 'float' }"
-        @mousedown="mode === 'float' && panel.startDrag($event)">
-        <div class="agent-identity">
-          <div class="agent-mark">
-            <Icon name="agent" class="h-5 w-5" aria-hidden="true" />
-          </div>
-          <div class="min-w-0">
-            <h2>AI 助手</h2>
-            <div class="agent-model" :title="isReady ? `${providerName} · ${config.model}` : '尚未连接模型'">
-              <span class="connection-dot" :class="{ 'connection-dot--ready': isReady }"></span>
-              <span>{{
-                pendingQuestion
-                  ? '等待你的回答'
-                  : activeTool
-                    ? `调用 ${activeTool}`
-                    : isLoading
-                      ? '思考中'
-                      : isReady
-                        ? config.model
-                        : '尚未连接模型'
-              }}</span>
-            </div>
-          </div>
-        </div>
-        <nav class="agent-actions" aria-label="对话操作" @mousedown.stop>
-          <button v-if="shouldRefine && isReady" class="agent-icon-button" title="精炼上下文" aria-label="精炼上下文"
-            :disabled="isBusy" @click="handleRefineContext">
-            <Icon name="compress" class="h-4 w-4" />
-          </button>
-          <button class="agent-icon-button" :class="{ 'is-active': showSettings }" title="设置" aria-label="设置"
-            :aria-pressed="showSettings" :disabled="isBusy" @click="showSettings = !showSettings; showMcp = false">
-            <Icon name="settings" class="h-4 w-4" />
-          </button>
-          <button class="agent-icon-button" :class="{ 'is-active': showMcp || mcpStatus === 'connected' }"
-            title="MCP 连接" aria-label="MCP 连接" :aria-pressed="showMcp" :disabled="isBusy"
-            @click="showMcp = !showMcp; showSettings = false">
-            <Icon :name="mcpStatus === 'connected' ? 'unlock' : 'lock'" class="h-4 w-4" />
-          </button>
-          <button class="agent-icon-button" title="清空历史" aria-label="清空历史"
-            :disabled="isBusy || !displayMessages.length" @click="handleClearHistory">
-            <Icon name="clear" class="h-4 w-4" />
-          </button>
-          <button v-if="mode === 'float'" class="agent-icon-button" title="收纳到右侧槽" aria-label="收纳到右侧槽"
-            @click="panel.dock()">
-            <Icon name="arrow-up" class="h-4 w-4 rotate-90" />
-          </button>
-          <button v-if="mode === 'float'" class="agent-icon-button" title="折叠" aria-label="折叠"
-            @click.stop="panel.toggleCollapse()">
-            <Icon name="arrow-down" class="h-4 w-4" />
-          </button>
-        </nav>
-      </header>
+  <PanelShell panel-id="agent-chat" :title="flyoutTitle" :subtitle="agentSubtitle" icon="agent"
+    :sizing="{ flyoutWidth: 400, floatMaxHeight: 'calc(100dvh - 16px)', fillFlyoutHeight: true, snapHeight: 672 }"
+    :initial-position="initialPosition" :collapsed-width="160" :scrollable="false">
+    <template #actions>
+      <button v-if="shouldRefine && isReady" class="agent-icon-button" title="精炼上下文" aria-label="精炼上下文"
+        :disabled="isBusy" @click="handleRefineContext">
+        <Icon name="compress" class="h-4 w-4" />
+      </button>
+      <button class="agent-icon-button" :class="{ 'is-active': showSettings }" title="设置" aria-label="设置"
+        :aria-pressed="showSettings" :disabled="isBusy" @click="showSettings = !showSettings; showMcp = false">
+        <Icon name="settings" class="h-4 w-4" />
+      </button>
+      <button class="agent-icon-button" :class="{ 'is-active': showMcp || mcpStatus === 'connected' }"
+        title="MCP 连接" aria-label="MCP 连接" :aria-pressed="showMcp" :disabled="isBusy"
+        @click="showMcp = !showMcp; showSettings = false">
+        <Icon :name="mcpStatus === 'connected' ? 'unlock' : 'lock'" class="h-4 w-4" />
+      </button>
+      <button class="agent-icon-button" title="清空历史" aria-label="清空历史"
+        :disabled="isBusy || !displayMessages.length" @click="handleClearHistory">
+        <Icon name="clear" class="h-4 w-4" />
+      </button>
     </template>
 
     <section class="agent-shell" aria-label="AI 助手对话">
@@ -311,15 +269,6 @@ function handleKeydown(e: KeyboardEvent) {
       </Transition>
     </div>
   </div>
-  <button v-if="isCollapsed && mode === 'float'" class="agent-collapsed" :style="{
-    left: `clamp(8px, ${panel.position.value.x}px, calc(100vw - 120px))`,
-    top: `clamp(8px, ${panel.position.value.y}px, calc(100dvh - 48px))`,
-  }" @mousedown="panel.startDrag" @click="onCollapsedClick">
-    <Icon name="agent" class="h-4 w-4" />AI 助手
-    <span v-if="isBusy" class="collapsed-busy">
-      <span class="loading loading-dots loading-xs" aria-hidden="true"></span>{{ busyLabel }}
-    </span>
-  </button>
 </template>
 
 <style scoped>
@@ -338,22 +287,6 @@ function handleKeydown(e: KeyboardEvent) {
   background: var(--color-base-100);
   font-size: 13px;
   letter-spacing: 0;
-}
-
-.agent-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-shrink: 0;
-  gap: 8px;
-  padding: 14px 12px 14px 16px;
-  border-bottom: 1px solid var(--color-base-200);
-  background: color-mix(in oklab, var(--color-base-200) 36%, var(--color-base-100));
-}
-
-.agent-header--draggable {
-  cursor: move;
-  user-select: none;
 }
 
 .agent-busy-bar {
@@ -398,66 +331,6 @@ function handleKeydown(e: KeyboardEvent) {
   background: color-mix(in oklab, var(--color-warning) 6%, var(--color-base-100));
   font-size: 10.5px;
   line-height: 1.5;
-}
-
-.agent-identity {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.agent-mark {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-  color: var(--agent-accent);
-  background: color-mix(in oklab, var(--agent-accent) 9%, var(--color-base-100));
-  border-radius: 8px;
-}
-
-.agent-header h2 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 1.5;
-}
-
-.agent-model {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 2px;
-  color: var(--agent-muted);
-  font-size: 10px;
-  min-width: 0;
-}
-
-.agent-model>span:last-child {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.connection-dot {
-  width: 5px;
-  height: 5px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--color-warning);
-}
-
-.connection-dot--ready {
-  background: var(--agent-accent);
-}
-
-.agent-actions {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 1px;
 }
 
 .agent-icon-button {
@@ -778,34 +651,6 @@ function handleKeydown(e: KeyboardEvent) {
 .agent-undo-feedback {
   color: color-mix(in oklab, var(--color-base-content) 62%, transparent);
   font-size: 10.5px;
-}
-
-.agent-collapsed {
-  position: fixed;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  padding: 0 12px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 6px;
-  background: var(--color-base-100);
-  color: var(--color-base-content);
-  box-shadow: 0 4px 16px #00000010;
-  cursor: move;
-  font-size: 12px;
-}
-
-.collapsed-busy {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 140px;
-  overflow: hidden;
-  white-space: nowrap;
-  color: var(--agent-accent, #087b6b);
-  font-size: 11px;
 }
 
 .slide-fade-enter-active,

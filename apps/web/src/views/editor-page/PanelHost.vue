@@ -30,7 +30,8 @@ const panelContext = computed<PanelContext>(() => ({
 
 <template>
   <template v-for="def in panelDefs" :key="def.id">
-    <component :is="def.component" v-if="def.shouldMount(panelContext)" v-bind="def.getBindings(panelContext)"
-      v-on="def.getListeners?.(panelContext) ?? {}" />
+    <!-- 注册后即挂载，显隐由各面板内部的 PanelShell 处理，避免草稿与连接状态丢失。 -->
+    <component :is="def.component" v-if="def.shouldMount(panelContext)" :key="def.id"
+      v-bind="def.getBindings(panelContext)" v-on="def.getListeners?.(panelContext) ?? {}" />
   </template>
 </template>
