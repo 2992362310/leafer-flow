@@ -216,6 +216,18 @@ function boundsOfPoints(points: IPointData[]): RoutingBounds {
 }
 
 let routingBatch: { app: App; data: SharedRoutingData } | undefined;
+const routingContexts = new WeakMap<App, SharedRoutingData>();
+let pendingInvalidation: App[] = [];
+
+function invalidateRoutingContext(app: App) {
+  if (routingBatch?.app === app) return;
+  if (pendingInvalidation.includes(app)) return;
+  pendingInvalidation.push(app);
+  void Promise.resolve().then(() => {
+    routingContexts.delete(app);
+    pendingInvalidation = pendingInvalidation.filter((item) => item !== app);
+  });
+}
 
 function collectSharedRoutingData(app: App): SharedRoutingData {
   const nodes: CachedRoutingNode[] = [];
@@ -243,13 +255,22 @@ function collectSharedRoutingData(app: App): SharedRoutingData {
 
 /** Share one immutable routing snapshot across all connectors updated in a batch. */
 function beginRoutingBatch(app: App): () => void {
+  if (routingBatch?.app === app) return () => { };
   const previous = routingBatch;
-  routingBatch = { app, data: collectSharedRoutingData(app) };
+  const data = collectSharedRoutingData(app);
+  routingContexts.set(app, data);
+  routingBatch = { app, data };
   return () => { routingBatch = previous; };
 }
 
 function getSharedRoutingData(app: App): SharedRoutingData {
-  return routingBatch?.app === app ? routingBatch.data : collectSharedRoutingData(app);
+  if (routingBatch?.app === app) return routingBatch.data;
+  let data = routingContexts.get(app);
+  if (!data) {
+    data = collectSharedRoutingData(app);
+    routingContexts.set(app, data);
+  }
+  return data;
 }
 /** Keep in sync with connector-labels.ts (avoid circular import). */
 const CONNECTOR_LABEL_OFFSET_X = "__connectorLabelOffsetX";
@@ -420,10 +441,12 @@ export class Connector extends Group {
   }
 
   invalidate() {
+    invalidateRoutingContext(this.rootApp);
     this.update();
   }
 
   requestUpdate() {
+    invalidateRoutingContext(this.rootApp);
     this.update();
   }
 
@@ -831,6 +854,7 @@ export class Connector extends Group {
 
   private scheduleUpdate() {
     if (this.disposed || this.updateScheduled) return;
+    invalidateRoutingContext(this.rootApp);
     this.updateScheduled = true;
     this.rafId = requestAnimationFrame(() => {
       this.rafId = undefined;

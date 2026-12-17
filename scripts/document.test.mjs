@@ -402,10 +402,12 @@ test('editor-internal simulate elements are neither rendered nor persisted as do
 
 test('projection patches transform and style edits in place and rebuilds on type changes', () => {
   const { adapter } = createNodeProjection();
+  const assets = {};
+  const settings = {};
   const makeDoc = (x, extra = {}, type = 'Rect') => ({
     schema: 'leafer-flow.document', version: 6, id: 'doc',
     nodes: [{ id: 'rect', type, version: 1, data: { x, y: 0, width: 40, height: 30, ...extra }, children: [] }],
-    edges: [], assets: {}, settings: {},
+    edges: [], assets, settings,
   });
   adapter.render(makeDoc(0));
   const original = adapter.getNode('rect');
@@ -431,10 +433,12 @@ test('projection patches transform and style edits in place and rebuilds on type
 
 test('keyed render adds, removes and reorders nodes without rebuilding survivors', () => {
   const { adapter, app } = createNodeProjection();
+  const assets = {};
+  const settings = {};
   const node = (id, x = 0) => ({ id, type: 'Rect', version: 1, data: { x, y: 0, width: 20, height: 10 }, children: [] });
   const makeDoc = (nodes) => ({
     schema: 'leafer-flow.document', version: 6, id: 'doc',
-    nodes, edges: [], assets: {}, settings: {},
+    nodes, edges: [], assets, settings,
   });
   adapter.render(makeDoc([node('a'), node('b', 30)]));
   const a = adapter.getNode('a');
@@ -456,6 +460,8 @@ test('keyed render adds, removes and reorders nodes without rebuilding survivors
 
 test('keyed render adds, updates and removes connectors in place', () => {
   const { adapter } = createNodeProjection();
+  const assets = {};
+  const settings = {};
   const nodes = [
     { id: 'from', type: 'Rect', version: 1, data: { x: 0, y: 0, width: 20, height: 10 }, children: [] },
     { id: 'to', type: 'Rect', version: 1, data: { x: 80, y: 0, width: 20, height: 10 }, children: [] },
@@ -468,7 +474,7 @@ test('keyed render adds, updates and removes connectors in place', () => {
   });
   const makeDoc = (edges) => ({
     schema: 'leafer-flow.document', version: 6, id: 'doc',
-    nodes, edges, assets: {}, settings: {},
+    nodes, edges, assets, settings,
   });
   adapter.render(makeDoc([]));
   const from = adapter.getNode('from');

@@ -77,8 +77,9 @@ function nodeDepths(nodes: DocumentNode[]): Map<string, number> {
     return result;
 }
 
-function sameJson(a: unknown, b: unknown): boolean {
-    return JSON.stringify(a) === JSON.stringify(b);
+/** Persistent document state shares identity for every untouched subtree. */
+function sameValue(a: unknown, b: unknown): boolean {
+    return a === b || (typeof a !== "object" && typeof b !== "object" && Object.is(a, b));
 }
 
 export class LeaferDocumentAdapter {
@@ -120,7 +121,7 @@ export class LeaferDocumentAdapter {
         };
         remember(document.nodes);
         // 交互提交会把运行时状态写回文档；同步基准快照，避免后续命令用旧值误判 patch。
-        this.lastRendered = structuredClone(document);
+        this.lastRendered = document;
     }
 
     getNode(id: string): IUI | undefined {
@@ -312,7 +313,7 @@ export class LeaferDocumentAdapter {
      */
     private keyedPatch(previous: EditorDocument, next: EditorDocument): boolean {
         if (previous.id !== next.id || previous.schema !== next.schema || previous.version !== next.version) return false;
-        if (!sameJson(previous.assets, next.assets) || !sameJson(previous.settings, next.settings)) return false;
+        if (!sameValue(previous.assets, next.assets) || !sameValue(previous.settings, next.settings)) return false;
 
         const prevNodes = indexNodes(previous.nodes);
         const nextNodes = indexNodes(next.nodes);
@@ -328,10 +329,9 @@ export class LeaferDocumentAdapter {
             const after = nextNodes.get(id);
             if (!after) continue;
             if (before.type !== after.type || before.version !== after.version) return false;
-            if (!sameJson(before.label, after.label)) return false;
-            if (!sameJson(before.data, after.data)) dataNodes.add(id);
-            const patch = this.dataPatch(before, after, next);
-            if (patch === null) return false;
+            if (!sameValue(before.label, after.label)) return false;
+            if (!sameValue(before.data, after.data)) dataNodes.add(id);
+            const patch = this.dataPatch(before, after);
             if (patch && Object.keys(patch).length) nodePatches.set(id, patch);
         }
         for (const id of nextEdges.keys()) {
@@ -411,41 +411,28 @@ export class LeaferDocumentAdapter {
             this.applyOrder(next, runtimes);
             this.syncLabels(next, runtimes);
             syncConnectorLabels(this.app);
-            this.lastRendered = structuredClone(next);
+            this.lastRendered = next;
             return true;
         } finally {
             this.projecting = false;
         }
     }
 
-    private dataPatch(before: DocumentNode, after: DocumentNode, document: EditorDocument): Record<string, unknown> | null | undefined {
-        if (sameJson(before.data, after.data)) return undefined;
-        const definition = this.nodeTypes.get(after.type, after.version);
-        if (!definition) {
-            const patch: Record<string, unknown> = {};
-            for (const key of TRANSFORM_KEYS) {
-                if (!sameJson(before.data[key], after.data[key])) patch[key] = after.data[key];
-            }
-            return patch;
-        }
-        const context = { resolveAsset: (id: string) => this.resources.resolve(id, document) };
-        const beforeView = definition.render(structuredClone(before), context);
-        const afterView = definition.render(structuredClone(after), context);
-        if (!sameJson(beforeView.children ?? [], afterView.children ?? [])) return null;
+    private dataPatch(before: DocumentNode, after: DocumentNode): Record<string, unknown> | undefined {
+        if (sameValue(before.data, after.data)) return undefined;
         const patch: Record<string, unknown> = {};
-        const keys = new Set([...Object.keys(beforeView), ...Object.keys(afterView)]);
+        const keys = new Set([...Object.keys(before.data), ...Object.keys(after.data)]);
         for (const key of keys) {
-            if (key === "children") continue;
-            if (!sameJson(beforeView[key], afterView[key])) patch[key] = afterView[key];
+            if (!sameValue(before.data[key], after.data[key])) patch[key] = after.data[key];
         }
         return patch;
     }
 
     private edgeEqual(before: DocumentEdge, after: DocumentEdge): boolean {
         return before.parentId === after.parentId
-            && sameJson(before.from, after.from)
-            && sameJson(before.to, after.to)
-            && sameJson(before.data, after.data);
+            && sameValue(before.from, after.from)
+            && sameValue(before.to, after.to)
+            && sameValue(before.data, after.data);
     }
 
     private encodeNode(document: EditorDocument, node: DocumentNode): JsonObject {
@@ -617,7 +604,7 @@ export class LeaferDocumentAdapter {
                 const connector = this.runtimeById.get(edge.id);
                 if (connector && connector instanceof Connector) connector.invalidate();
             }
-            this.lastRendered = structuredClone(document);
+            this.lastRendered = document;
         } finally {
             this.projecting = false;
         }
@@ -654,7 +641,7 @@ export class LeaferDocumentAdapter {
                 return node ? [node] : [];
             });
             if (selected.length) this.app.editor?.select(selected);
-            this.lastRendered = structuredClone(document);
+            this.lastRendered = document;
         } finally {
             this.projecting = false;
         }

@@ -154,6 +154,48 @@ function segmentsCross(a: IPointData, b: IPointData, c: IPointData, d: IPointDat
   return vStart.x > hx1 && vStart.x < hx2 && hStart.y > vy1 && hStart.y < vy2;
 }
 
+function lowerBound(values: number[], value: number): number {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (values[middle] < value) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+function upperBound(values: number[], value: number): number {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (values[middle] <= value) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** Columns whose x-interval strictly contains value. */
+function spanningColumns(xs: number[], value: number): [number, number] {
+  const last = xs.length - 2;
+  let first = 0;
+  let end = last;
+  while (first <= last && !(xs[first] < value && xs[first + 1] > value)) first++;
+  while (end >= 0 && !(xs[end] < value && xs[end + 1] > value)) end--;
+  return [first, end];
+}
+
+/** Rows whose y-interval strictly contains value. */
+function spanningRows(ys: number[], value: number): [number, number] {
+  const last = ys.length - 2;
+  let first = 0;
+  let end = last;
+  while (first <= last && !(ys[first] < value && ys[first + 1] > value)) first++;
+  while (end >= 0 && !(ys[end] < value && ys[end + 1] > value)) end--;
+  return [first, end];
+}
+
 /**
  * Orthogonal obstacle avoidance on a sparse grid built from obstacle edges.
  * Returns world-space polyline points including start and end, or null when
@@ -237,22 +279,79 @@ export function routeAroundObstacles(
   const endRow = ys.indexOf(endY);
   if (startColumn < 0 || startRow < 0 || endColumn < 0 || endRow < 0) return null;
 
+  // Precompute blocked/crossing edge costs once. The search then only reads
+  // typed arrays instead of scanning every obstacle and avoid route per edge.
+  const blockedH = new Uint8Array(Math.max(0, width - 1) * height);
+  const blockedV = new Uint8Array(width * Math.max(0, height - 1));
+  const avoidH = new Uint16Array(blockedH.length);
+  const avoidV = new Uint16Array(blockedV.length);
+  for (const bounds of padded) {
+    const left = bounds.x;
+    const right = left + bounds.width;
+    const top = bounds.y;
+    const bottom = top + bounds.height;
+    const rowStart = upperBound(ys, top);
+    const rowEnd = lowerBound(ys, bottom) - 1;
+    const firstColumn = Math.max(0, upperBound(xs, left) - 1);
+    const lastColumn = Math.min(width - 2, lowerBound(xs, right) - 1);
+    for (let row = rowStart; row <= rowEnd; row++) {
+      for (let column = firstColumn; column <= lastColumn; column++) {
+        blockedH[column + row * (width - 1)] = 1;
+      }
+    }
+    const columnStart = upperBound(xs, left);
+    const columnEnd = lowerBound(xs, right) - 1;
+    const firstRow = Math.max(0, upperBound(ys, top) - 1);
+    const lastRow = Math.min(height - 2, lowerBound(ys, bottom) - 1);
+    for (let column = columnStart; column <= columnEnd; column++) {
+      for (let row = firstRow; row <= lastRow; row++) {
+        blockedV[column + row * width] = 1;
+      }
+    }
+  }
+
+  for (const [a, b] of avoidSegments) {
+    if (a.y === b.y) {
+      const [firstColumn, lastColumn] = spanningColumns(xs, a.x);
+      const low = Math.min(a.y, b.y);
+      const high = Math.max(a.y, b.y);
+      const rowStart = upperBound(ys, low);
+      const rowEnd = lowerBound(ys, high) - 1;
+      for (let row = rowStart; row <= rowEnd; row++) {
+        for (let column = firstColumn; column <= lastColumn; column++) {
+          if (column >= 0 && column < width - 1) avoidH[column + row * (width - 1)]++;
+        }
+      }
+    } else {
+      const [firstRow, lastRow] = spanningRows(ys, a.y);
+      const low = Math.min(a.x, b.x);
+      const high = Math.max(a.x, b.x);
+      const columnStart = upperBound(xs, low);
+      const columnEnd = lowerBound(xs, high) - 1;
+      for (let column = columnStart; column <= columnEnd; column++) {
+        for (let row = firstRow; row <= lastRow; row++) {
+          if (row >= 0 && row < height - 1) avoidV[column + row * width]++;
+        }
+      }
+    }
+  }
+
   const startNode = startRow * width + startColumn;
   const endNode = endRow * width + endColumn;
   const stateCount = width * height * 3;
   const distances = new Float64Array(stateCount).fill(Infinity);
   const previous = new Int32Array(stateCount).fill(-1);
-  const queue: Array<{ state: number; score: number }> = [];
-  const push = (state: number, score: number) => {
-    queue.push({ state, score });
+  const queue: Array<{ state: number; g: number; f: number }> = [];
+  const push = (state: number, g: number, f: number) => {
+    queue.push({ state, g, f });
     let index = queue.length - 1;
     while (index > 0) {
       const parent = Math.floor((index - 1) / 2);
-      if (queue[parent].score <= score) break;
+      if (queue[parent].f <= f) break;
       queue[index] = queue[parent];
       index = parent;
     }
-    queue[index] = { state, score };
+    queue[index] = { state, g, f };
   };
   const pop = () => {
     const first = queue[0];
@@ -261,8 +360,8 @@ export function routeAroundObstacles(
       let index = 0;
       while (index * 2 + 1 < queue.length) {
         let child = index * 2 + 1;
-        if (child + 1 < queue.length && queue[child + 1].score < queue[child].score) child++;
-        if (queue[child].score >= last.score) break;
+        if (child + 1 < queue.length && queue[child + 1].f < queue[child].f) child++;
+        if (queue[child].f >= last.f) break;
         queue[index] = queue[child];
         index = child;
       }
@@ -270,34 +369,38 @@ export function routeAroundObstacles(
     }
     return first;
   };
+  const heuristic = (column: number, row: number) =>
+    Math.abs(xs[column] - endX) + Math.abs(ys[row] - endY);
 
   const initial = startNode * 3;
   distances[initial] = 0;
-  push(initial, 0);
+  push(initial, 0, heuristic(startColumn, startRow));
   let final = -1;
   while (queue.length) {
     const current = pop();
-    if (current.score !== distances[current.state]) continue;
+    if (current.g !== distances[current.state]) continue;
     const node = Math.floor(current.state / 3);
     if (node === endNode) { final = current.state; break; }
     const column = node % width;
     const row = Math.floor(node / width);
-    const point = { x: xs[column], y: ys[row] };
-    for (const [nextColumn, nextRow, axis] of [[column - 1, row, 1], [column + 1, row, 1], [column, row - 1, 2], [column, row + 1, 2]]) {
-      if (nextColumn < 0 || nextColumn >= width || nextRow < 0 || nextRow >= height) continue;
-      const next = { x: xs[nextColumn], y: ys[nextRow] };
-      if (padded.some((bounds) => intersectsBounds(point, next, bounds))) continue;
-      const crossing = avoidSegments.some(([a, b]) => segmentsCross(point, next, a, b)) ? crossingCost : 0;
+    const previousAxis = current.state % 3;
+    const neighbors = [
+      [column - 1, row, 1, column > 0 ? blockedH[(column - 1) + row * (width - 1)] : 1, column > 0 ? avoidH[(column - 1) + row * (width - 1)] : 0, Math.abs(xs[column] - xs[column - 1])],
+      [column + 1, row, 1, column < width - 1 ? blockedH[column + row * (width - 1)] : 1, column < width - 1 ? avoidH[column + row * (width - 1)] : 0, Math.abs(xs[column] - xs[column + 1])],
+      [column, row - 1, 2, row > 0 ? blockedV[column + (row - 1) * width] : 1, row > 0 ? avoidV[column + (row - 1) * width] : 0, Math.abs(ys[row] - ys[row - 1])],
+      [column, row + 1, 2, row < height - 1 ? blockedV[column + row * width] : 1, row < height - 1 ? avoidV[column + row * width] : 0, Math.abs(ys[row] - ys[row + 1])],
+    ] as const;
+    for (const [nextColumn, nextRow, axis, blocked, crossings, distance] of neighbors) {
+      if (blocked) continue;
       const nextState = (nextRow * width + nextColumn) * 3 + axis;
-      const previousAxis = current.state % 3;
-      const score = current.score
-        + Math.abs(point.x - next.x) + Math.abs(point.y - next.y)
+      const score = current.g
+        + distance
         + (previousAxis && previousAxis !== axis ? turnCost : 0)
-        + crossing;
+        + crossings * crossingCost;
       if (score >= distances[nextState]) continue;
       distances[nextState] = score;
       previous[nextState] = current.state;
-      push(nextState, score);
+      push(nextState, score, score + heuristic(nextColumn, nextRow));
     }
   }
   if (final < 0) return null;
