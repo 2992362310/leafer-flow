@@ -51,6 +51,28 @@ test('autosave subscribes once, flushes pending changes and unsubscribes on disp
   assert.equal(state.restored, 0);
 });
 
+test('autosave skips unchanged revisions and writes again after clear', async () => {
+  const state = createAutoSave();
+  assert.equal(await state.autoSave.save(), true);
+  assert.equal(state.writes, 1);
+  assert.equal(state.snapshots, 1);
+  assert.equal(await state.autoSave.save(), true);
+  assert.equal(state.writes, 1, 'same revision is not persisted twice');
+  assert.equal(state.snapshots, 1, 'same revision is not serialized twice');
+
+  state.setRevision(1);
+  assert.equal(await state.autoSave.save(), true);
+  assert.equal(state.writes, 2);
+  assert.equal(state.snapshots, 2);
+  assert.equal(await state.autoSave.save(), true);
+  assert.equal(state.writes, 2);
+
+  await state.autoSave.clear();
+  assert.equal(await state.autoSave.save(), true);
+  assert.equal(state.writes, 3, 'clear invalidates the saved revision');
+  await state.autoSave.destroy();
+});
+
 test('editor commits canvas transforms on drag and gesture end, not during dragging', async () => {
   const state = createEditor();
   const commits = [];

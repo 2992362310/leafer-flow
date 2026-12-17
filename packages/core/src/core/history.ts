@@ -38,6 +38,7 @@ export class HistoryManager {
   private undoStack: HistorySnapshot[] = [];
   private redoStack: HistorySnapshot[] = [];
   private lastSavedHash = "";
+  private lastSavedRevision?: number;
   private limit = 30;
   private isExecuting = false;
   private transactionDepth = 0;
@@ -57,9 +58,12 @@ export class HistoryManager {
         this.undoStack = [];
         this.redoStack = [];
         this.lastSavedHash = "";
+        this.lastSavedRevision = undefined;
       }
       this.pendingLabel = change.label || DEFAULT_LABEL;
       this.pendingRevision = change.revision;
+      // DocumentStore 只在内容真正变化时递增 revision；同 revision 的重复通知无需重新快照。
+      if (typeof change.revision === "number" && change.revision === this.lastSavedRevision) return;
       this.save();
     });
     this.save();
@@ -75,12 +79,21 @@ export class HistoryManager {
     this.listeners.forEach((listener) => listener());
   }
 
+  private syncRevision() {
+    const revision = this.document.revision;
+    if (typeof revision === "number") this.lastSavedRevision = revision;
+  }
+
   public save() {
     if (this.isExecuting) return;
     if (this.transactionDepth > 0) return; // 事务期间延迟保存
 
+    const revision = this.document.revision;
+    if (typeof revision === "number" && revision === this.lastSavedRevision) return;
+
     const data = this.document.snapshot();
     const hash = documentHash(JSON.stringify(data));
+    if (typeof revision === "number") this.lastSavedRevision = revision;
 
     if (hash === this.lastSavedHash) return;
 
@@ -105,6 +118,7 @@ export class HistoryManager {
       this.document.replace(prev.data, "history", "Undo");
       this.redoStack.push(this.undoStack.pop()!);
       this.lastSavedHash = prev.hash;
+      this.syncRevision();
       this.notify();
       return true;
     } finally {
@@ -122,6 +136,7 @@ export class HistoryManager {
       this.redoStack.pop();
       this.undoStack.push(next);
       this.lastSavedHash = next.hash;
+      this.syncRevision();
       this.notify();
       return true;
     } finally {
@@ -167,6 +182,7 @@ export class HistoryManager {
         this.redoStack.push(this.undoStack.pop()!);
       }
       this.lastSavedHash = target.hash;
+      this.syncRevision();
       this.notify();
       return true;
     } finally {
@@ -209,6 +225,7 @@ export class HistoryManager {
     try {
       this.document.replace(snapshot, "history", "Rollback");
       this.lastSavedHash = documentHash(JSON.stringify(snapshot));
+      this.syncRevision();
       this.notify();
     } finally {
       this.isExecuting = false;

@@ -97,8 +97,9 @@ export default class Editor {
     this.cleanups.push(this.nodeTypes.subscribe(() => {
       if (!this.disposed) {
         this.media.beforeRender();
-        this.renderer.render(this.document.snapshot());
-        this.media.sync(this.document.snapshot());
+        const snapshot = this.document.snapshot();
+        this.renderer.render(snapshot);
+        this.media.sync(snapshot);
       }
     }));
     this.cleanups.push(this.document.connect({

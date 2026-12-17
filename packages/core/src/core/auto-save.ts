@@ -21,6 +21,9 @@ export class AutoSave {
   private cleanups: Array<() => void> = [];
   private saves = new Set<Promise<boolean>>();
   private writeQueue: Promise<boolean> = Promise.resolve(true);
+  private lastSavedRevision?: number;
+  private pendingRevision?: number;
+  private pendingSave?: Promise<boolean>;
 
   constructor(private document: DocumentStore, private resources?: ResourceService) {
     this.dbReady = this.openDB();
@@ -44,11 +47,32 @@ export class AutoSave {
 
   save(): Promise<boolean> {
     if (this.disposed) return Promise.resolve(false);
+    const revision = this.document.revision;
+    // 只有成功写入才记录 revision；失败后再次 save() 必须重试。
+    if (typeof revision === "number") {
+      if (revision === this.lastSavedRevision) return Promise.resolve(true);
+      if (revision === this.pendingRevision && this.pendingSave) return this.pendingSave;
+    }
+
     const json = JSON.stringify(this.document.snapshot());
     const task = this.writeQueue.then(() => this.persist(json));
     this.writeQueue = task;
     this.saves.add(task);
-    void task.then(() => this.saves.delete(task));
+    void task.then((ok) => {
+      this.saves.delete(task);
+      if (this.pendingSave === task) {
+        this.pendingSave = undefined;
+        this.pendingRevision = undefined;
+      }
+      if (ok && typeof revision === "number"
+        && (this.lastSavedRevision === undefined || revision >= this.lastSavedRevision)) {
+        this.lastSavedRevision = revision;
+      }
+    });
+    if (typeof revision === "number") {
+      this.pendingSave = task;
+      this.pendingRevision = revision;
+    }
     return task;
   }
 
@@ -135,6 +159,9 @@ export class AutoSave {
       this.timer = null;
     }
     await Promise.allSettled([...this.saves]);
+    this.lastSavedRevision = undefined;
+    this.pendingRevision = undefined;
+    this.pendingSave = undefined;
     localStorage.removeItem(STORAGE_KEY);
     const db = await this.dbReady;
     if (db) {

@@ -403,10 +403,13 @@ function createAutoSave(globals = {}) {
   const timers = new Map();
   let nextTimer = 0;
   let restored = 0;
+  let revision = 0;
+  let writes = 0;
+  let snapshots = 0;
   const { AutoSave } = loadModule('packages/core/src/core/auto-save.ts', { '../document/model': { validateDocument() { } } }, {
     localStorage: {
       getItem: key => storage.get(key) ?? null,
-      setItem: (key, value) => storage.set(key, value),
+      setItem: (key, value) => { writes++; storage.set(key, value); },
       removeItem: key => storage.delete(key),
     },
     setTimeout(callback) { const id = ++nextTimer; timers.set(id, callback); return id; },
@@ -414,11 +417,18 @@ function createAutoSave(globals = {}) {
     ...globals,
   });
   const document = {
-    snapshot: () => ({ version: 2, nodes: [] }),
+    get revision() { return revision; },
+    snapshot: () => { snapshots++; return { version: 2, nodes: [] }; },
     subscribe(handler) { tree.on('change', handler); return () => tree.off('change', handler); },
     replace() { restored++; },
   };
-  return { autoSave: new AutoSave(document), tree, editor, storage, timers, get restored() { return restored; } };
+  return {
+    autoSave: new AutoSave(document), tree, editor, storage, timers,
+    setRevision(next) { revision = next; },
+    get restored() { return restored; },
+    get writes() { return writes; },
+    get snapshots() { return snapshots; },
+  };
 }
 
 function createEditor(options = {}) {

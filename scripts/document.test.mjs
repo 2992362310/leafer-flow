@@ -490,6 +490,37 @@ test('history records style, text, nested data and subpixel changes', () => {
   assert.equal(state.children[0].children[0].fill, 'blue');
 });
 
+test('history skips redundant snapshots when revision is unchanged', () => {
+  let revision = 0;
+  let data = { id: 'doc', nodes: [{ id: 'node', data: { x: 0 } }], assets: {} };
+  let snapshots = 0;
+  const { HistoryManager } = loadModule('packages/core/src/core/history.ts');
+  const document = {
+    get revision() { return revision; },
+    snapshot() { snapshots++; return structuredClone(data); },
+    subscribe() { return () => { }; },
+    replace(next) { data = structuredClone(next); revision++; },
+  };
+  const history = new HistoryManager(document);
+  assert.equal(snapshots, 1);
+
+  history.save();
+  history.save();
+  assert.equal(snapshots, 1, 'explicit saves at the same revision reuse the cached state');
+  assert.equal(history.undoCount, 1);
+
+  data.nodes[0].data.x = 1;
+  revision++;
+  history.save();
+  assert.equal(snapshots, 2);
+  assert.equal(history.undoCount, 2);
+
+  assert.equal(history.undo(), true);
+  assert.equal(data.nodes[0].data.x, 0);
+  history.save();
+  assert.equal(snapshots, 2, 'undo records the restored revision without resnapshotting');
+});
+
 test('nested history batches commit once', () => {
   const state = createHistory([{ x: 0 }]);
   state.history.beginTransaction();
