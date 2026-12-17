@@ -281,6 +281,29 @@ test('dragging an endpoint to a node keeps the explicit port and excludes connec
   assert.notEqual(state.opt2.side, 'auto');
 });
 
+test('routing obstacle lookup queries nearby cells and keeps oversized nodes', () => {
+  const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
+  const from = makeNode('from', 0, 0);
+  const to = makeNode('to', 300, 0);
+  const near = makeNode('near', 150, 20, 40, 40);
+  const far = makeNode('far', 5000, 0, 40, 40);
+  const oversized = makeNode('oversized', 3000, -1000, 8000, 2000);
+  app.tree.add([from, to, near, far, oversized]);
+
+  const connector = new Connector(app, { from, to, getNodeId: node => node.innerId });
+  app.tree.add(connector);
+  const data = connector.getSharedRoutingData();
+
+  const localXs = connector.getRoutingObstacles(data, { x: 100, y: -40, width: 200, height: 120 })
+    .map(bounds => bounds.x);
+  assert.ok(localXs.includes(150), 'nearby obstacle is indexed');
+  assert.equal(localXs.includes(5000), false, 'distant obstacle is excluded from the corridor');
+  assert.ok(localXs.includes(3000), 'oversized obstacle is always considered');
+
+  const allXs = connector.getRoutingObstacles(data).map(bounds => bounds.x);
+  assert.ok(allXs.includes(5000), 'unbounded lookup still sees every obstacle');
+});
+
 test('waypoint handles follow selection, commit on drag end, and drop degenerate points', () => {
   const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
   const from = makeNode('from', 0, 0);

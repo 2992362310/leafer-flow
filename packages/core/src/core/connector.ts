@@ -144,10 +144,76 @@ const ROUTE_CLEARANCE = 20;
 const FALLBACK_ROUTE_CLEARANCE = 32;
 
 type CachedRoutingNode = { node: IUI; bounds: RoutingBounds };
+type RoutingSpatialIndex = {
+  all: CachedRoutingNode[];
+  cells: Map<string, CachedRoutingNode[]>;
+  oversized: CachedRoutingNode[];
+};
 type SharedRoutingData = {
   nodes: CachedRoutingNode[];
+  index: RoutingSpatialIndex;
   routes: Array<{ connector: Connector; points: IPointData[] }>;
 };
+
+const ROUTE_GRID_SIZE = 160;
+const MAX_INDEX_CELLS_PER_NODE = 64;
+const MAX_QUERY_CELLS = 512;
+
+function buildRoutingIndex(nodes: CachedRoutingNode[]): RoutingSpatialIndex {
+  const index: RoutingSpatialIndex = { all: nodes, cells: new Map(), oversized: [] };
+  for (const entry of nodes) {
+    const { x, y, width, height } = entry.bounds;
+    const minX = Math.floor(x / ROUTE_GRID_SIZE);
+    const maxX = Math.floor((x + width - 1) / ROUTE_GRID_SIZE);
+    const minY = Math.floor(y / ROUTE_GRID_SIZE);
+    const maxY = Math.floor((y + height - 1) / ROUTE_GRID_SIZE);
+    if ((maxX - minX + 1) * (maxY - minY + 1) > MAX_INDEX_CELLS_PER_NODE) {
+      index.oversized.push(entry);
+      continue;
+    }
+    for (let cx = minX; cx <= maxX; cx++) {
+      for (let cy = minY; cy <= maxY; cy++) {
+        const key = `${cx}:${cy}`;
+        const bucket = index.cells.get(key);
+        if (bucket) bucket.push(entry);
+        else index.cells.set(key, [entry]);
+      }
+    }
+  }
+  return index;
+}
+
+function queryRoutingIndex(index: RoutingSpatialIndex, area: RoutingBounds): CachedRoutingNode[] {
+  const minX = Math.floor(area.x / ROUTE_GRID_SIZE);
+  const maxX = Math.floor((area.x + area.width - 1) / ROUTE_GRID_SIZE);
+  const minY = Math.floor(area.y / ROUTE_GRID_SIZE);
+  const maxY = Math.floor((area.y + area.height - 1) / ROUTE_GRID_SIZE);
+  if ((maxX - minX + 1) * (maxY - minY + 1) > MAX_QUERY_CELLS) return index.all;
+  const result = new Set<CachedRoutingNode>();
+  for (let cx = minX; cx <= maxX; cx++) {
+    for (let cy = minY; cy <= maxY; cy++) {
+      for (const entry of index.cells.get(`${cx}:${cy}`) ?? []) result.add(entry);
+    }
+  }
+  for (const entry of index.oversized) result.add(entry);
+  return [...result];
+}
+
+function boundsOfPoints(points: IPointData[]): RoutingBounds {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const point of points) {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+    minX = Math.min(minX, point.x);
+    minY = Math.min(minY, point.y);
+    maxX = Math.max(maxX, point.x);
+    maxY = Math.max(maxY, point.y);
+  }
+  if (!Number.isFinite(minX)) return { x: 0, y: 0, width: 0, height: 0 };
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
 
 let routingBatch: { app: App; data: SharedRoutingData } | undefined;
 
@@ -172,7 +238,7 @@ function collectSharedRoutingData(app: App): SharedRoutingData {
     }
   };
   visit((app.tree.children as IUI[] | undefined) ?? []);
-  return { nodes, routes };
+  return { nodes, index: buildRoutingIndex(nodes), routes };
 }
 
 /** Share one immutable routing snapshot across all connectors updated in a batch. */
@@ -609,10 +675,19 @@ export class Connector extends Group {
         this.wire.__updatePath();
         this.lastRoutePoints = readLinkerRoutePoints(this.wire);
       };
-      // Obstacles are shared by the detour attempt and the crossing check below;
-      // collecting them walks every node, so memoize per update.
+      // Query only the corridor that can affect this route; far-away nodes cannot
+      // influence detours or crossing detection. Memoize the result per update.
+      const routeArea = inflateBounds(
+        boundsOfPoints([
+          endpoints.from.paddingPoint,
+          endpoints.to.paddingPoint,
+          ...middlePoints,
+          ...simpleMiddle,
+        ]),
+        FALLBACK_ROUTE_CLEARANCE + HUG_PROBE_MARGIN,
+      );
       let cachedObstacles: RoutingBounds[] | null = null;
-      const getObstacles = (): RoutingBounds[] => cachedObstacles ??= this.getRoutingObstacles(sharedRouting);
+      const getObstacles = (): RoutingBounds[] => cachedObstacles ??= this.getRoutingObstacles(sharedRouting, routeArea);
       // Inflated variant: direct routes hugging obstacle edges trigger a detour.
       let cachedHugObstacles: RoutingBounds[] | null = null;
       const getHugObstacles = (): RoutingBounds[] =>
@@ -722,8 +797,9 @@ export class Connector extends Group {
     return getSharedRoutingData(this.rootApp);
   }
 
-  private getRoutingObstacles(data: SharedRoutingData): RoutingBounds[] {
-    return data.nodes
+  private getRoutingObstacles(data: SharedRoutingData, area?: RoutingBounds): RoutingBounds[] {
+    const candidates = area ? queryRoutingIndex(data.index, area) : data.nodes;
+    return candidates
       .filter(({ node }) => node !== this.fromNode && node !== this.toNode
         && !containsNode(node, this) && !containsNode(node, this.fromNode) && !containsNode(node, this.toNode))
       .map(({ bounds }) => bounds);
