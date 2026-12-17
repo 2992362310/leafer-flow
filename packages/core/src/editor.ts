@@ -341,6 +341,12 @@ export default class Editor {
     this.history.endTransaction();
   }
 
+  /** 取消事务：把文档回滚到事务开始前的状态，不产生历史条目 */
+  rollbackTransaction(): boolean {
+    if (this.disposed) return false;
+    return this.history.rollbackTransaction();
+  }
+
   registerTool(contribution: ToolContribution) {
     return this.toolRegistry.register(contribution);
   }

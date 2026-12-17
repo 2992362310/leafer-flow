@@ -313,11 +313,12 @@ export class ResourceService {
         count++;
       }
     });
-    removed.forEach((id) => this.removeIfUnused(id));
+    // 只取一次快照：删除 R 个资源时避免 R 次整文档深拷贝。
     const assets = this.document.snapshot().assets;
+    removed.forEach((id) => this.removeIfUnused(id, assets));
     for (const id of this.cache.keys()) {
       if (removed.includes(id) || Object.hasOwn(assets, id) || this.retained.has(id)) continue;
-      if (this.removeIfUnused(id)) count++;
+      if (this.removeIfUnused(id, assets)) count++;
     }
     return count;
   }
@@ -335,8 +336,9 @@ export class ResourceService {
     return () => this.referenceSources.delete(source);
   }
 
-  private removeIfUnused(id: string) {
-    if (Object.hasOwn(this.document.snapshot().assets, id) || this.retained.has(id)) return false;
+  private removeIfUnused(id: string, assets?: Record<string, DocumentAsset>) {
+    const current = assets ?? this.document.snapshot().assets;
+    if (Object.hasOwn(current, id) || this.retained.has(id)) return false;
     for (const source of this.referenceSources) if (new Set(source()).has(id)) return false;
     const cached = this.cache.get(id);
     if (cached) URL.revokeObjectURL(cached.url);

@@ -320,7 +320,12 @@ function loadAgentTools(actionNames = {}) {
       TOOL_NAME: coreConstants.TOOL_NAME,
     },
     '@leafer-flow/core/tool-definitions': { toolDefinitions: toolDefinitions.toolDefinitions },
-    '../../../templates/defs': {},
+    '../../../templates/defs': {
+      templateMap: Object.fromEntries([
+        "approval", "decision", "workOrder", "crm", "login", "payment",
+        "bpmnOrder", "systemArchitecture", "swimlaneCollaboration",
+      ].map((kind) => [kind, () => ({ message: "", graph: { nodes: [], edges: [] } })])),
+    },
     '../../../templates/insert': {},
     '../../templates/registry': {},
     './agent-skills': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-skills.ts'),
@@ -332,7 +337,8 @@ function loadMcpBrowser(globals = {}, toolModule = loadAgentTools()) {
   return loadModule('packages/builtin-plugins/src/builtin/plugins/agent/mcp-bridge.ts', {
     '@leafer-flow/mcp/protocol': loadModule('packages/mcp/src/protocol.ts'),
     './agent-tools': toolModule,
-  }, { AbortController, crypto, TextEncoder, setTimeout, clearTimeout, ...globals });
+    './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+  }, { AbortController, AbortSignal, crypto, TextEncoder, setTimeout, clearTimeout, ...globals });
 }
 
 function createAgentService(globals = {}, toolModule = { getAgentTools: () => [] }) {

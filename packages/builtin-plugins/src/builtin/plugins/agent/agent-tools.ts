@@ -26,6 +26,11 @@ const TARGET_IDS_PARAMETER: ToolParameter = {
   description: "目标文档 ID 列表，来自搜索或创建结果；省略时使用当前选区",
 };
 
+const REQUIRED_TARGET_IDS_PARAMETER: ToolParameter = {
+  ...TARGET_IDS_PARAMETER,
+  description: "目标文档 ID 列表，来自 get_canvas_info、search_elements 或创建结果",
+};
+
 const MAX_CANVAS_INFO_NODES = 80;
 const MAX_CANVAS_INFO_EDGES = 100;
 
@@ -114,7 +119,7 @@ export interface AgentTool {
   execute: (editor: Editor, args: Record<string, unknown>, context?: AgentToolContext) => Promise<string> | string;
   category: ToolCategory;
   mcp?: { readOnly?: boolean; requiresIds?: boolean };
-  confirmation?: (editor: Editor) => import("./agent-question").UserQuestion | undefined;
+  confirmation?: (editor: Editor, args?: Record<string, unknown>) => import("./agent-question").UserQuestion | undefined;
   confirmationAction?: string;
   transaction?: boolean;
 }
@@ -192,6 +197,33 @@ function selectedActionConfirmation(editor: Editor, action: string) {
   };
 }
 
+function targetIdsConfirmation(
+  editor: Editor,
+  args: Record<string, unknown> | undefined,
+  action: string,
+) {
+  const rawIds = Array.isArray(args?.ids) ? args.ids : [];
+  const ids = [...new Set(rawIds.filter((id): id is string => typeof id === "string" && id.length > 0))];
+  if (!ids.length) return undefined;
+
+  const document = editor.document.snapshot();
+  const edges = new Map(document.edges.map((edge) => [edge.id, edge]));
+  const { labels } = summarizeCanvasNodes(document.nodes);
+  const nodes = ids.map((id) => editor.document.getNode(id)).filter(Boolean);
+  const edgeCount = ids.filter((id) => edges.has(id)).length;
+  const examples = nodes.slice(0, 3).map((node) =>
+    findNodeText(node!) || String(node!.data.name ?? node!.type));
+  if (edgeCount) examples.push(`${edgeCount} 条连接线${labels.size ? `（如 ${[...labels.values()][0]}）` : ""}`);
+  const remaining = ids.length - nodes.length - edgeCount;
+  if (remaining > 0) examples.push(`另有 ${remaining} 个元素`);
+
+  return {
+    question: `将${action} ${ids.length} 个指定文档元素${examples.length ? `（${examples.join("、")}）` : ""}？`,
+    options: ["继续执行", "取消"],
+    multiple: false,
+  };
+}
+
 function canvasActionConfirmation(editor: Editor, action: "clear" | "load") {
   const document = editor.document.snapshot();
   const nodeCount = summarizeCanvasNodes(document.nodes).total;
@@ -240,6 +272,24 @@ const AGENT_TOOLS: AgentTool[] = [
     ...commandTool("delete", "删除选中的元素（执行前会确认影响范围）", "edit", ACTION_NAME.DELETE),
     confirmation: (editor) => selectedActionConfirmation(editor, "删除"),
   },
+  {
+    name: "delete_elements",
+    category: "edit",
+    mcp: { requiresIds: true },
+    description: "按稳定文档 ID 删除指定元素，包括单条连接线（执行前会确认影响范围）",
+    parameters: {
+      type: "object",
+      properties: { ids: REQUIRED_TARGET_IDS_PARAMETER },
+      required: ["ids"],
+    },
+    confirmation: (editor, args) => targetIdsConfirmation(editor, args, "删除"),
+    execute: async (editor, args) => {
+      const ids = getTargetIds(editor, args);
+      const result = await editor.commands.execute("document.elements.delete", { ids });
+      if (!result.success) throw new Error(result.message);
+      return result.message;
+    },
+  },
   commandTool("copy", "复制选中的元素", "edit", ACTION_NAME.COPY),
   {
     ...commandTool("cut", "剪切选中的元素（执行前会确认影响范围）", "edit", ACTION_NAME.CUT),
@@ -248,6 +298,27 @@ const AGENT_TOOLS: AgentTool[] = [
   commandTool("paste", "粘贴复制的元素", "edit", ACTION_NAME.PASTE),
   commandTool("duplicate", "复制选中元素到偏移位置", "edit", ACTION_NAME.DUPLICATE),
   commandTool("select_all", "选中画布上所有元素", "edit", ACTION_NAME.SELECT_ALL),
+  {
+    name: "select_elements",
+    category: "interaction",
+    mcp: { readOnly: true, requiresIds: true },
+    transaction: false,
+    description: "按稳定文档 ID 选中节点或连接线；只改变选区，不修改文档",
+    parameters: {
+      type: "object",
+      properties: { ids: REQUIRED_TARGET_IDS_PARAMETER },
+      required: ["ids"],
+    },
+    execute: (editor, args) => {
+      const ids = getTargetIds(editor, args);
+      const elements = ids
+        .map((id) => editor.renderer.getNode(id))
+        .filter((element): element is NonNullable<typeof element> => Boolean(element));
+      if (elements.length !== ids.length) throw new Error("无法定位部分目标元素，请先刷新画布状态");
+      editor.app.editor.select(elements);
+      return JSON.stringify({ selectedIds: ids, count: elements.length });
+    },
+  },
 
   // 布局操作
   {
@@ -489,17 +560,7 @@ const AGENT_TOOLS: AgentTool[] = [
       properties: {
         template_type: {
           type: "string",
-          enum: [
-            "approval",
-            "decision",
-            "workOrder",
-            "crm",
-            "login",
-            "payment",
-            "bpmnOrder",
-            "systemArchitecture",
-            "swimlaneCollaboration",
-          ],
+          enum: Object.keys(templateMap),
           description: "模板类型",
         },
         offset_x: {
@@ -757,8 +818,36 @@ const AGENT_TOOLS: AgentTool[] = [
         ...new Set((editor.app.editor.list ?? []).map((element) => editor.renderer.getId(element))),
       ];
       const edges = new Map(editor.document.snapshot().edges.map((edge) => [edge.id, edge]));
+      // 投影到摘要字段，避免返回递归渲染子树和完整 data 撑爆工具结果与 context。
+      const elements = ids.slice(0, 50).map((id) => {
+        const edge = edges.get(id);
+        if (edge) {
+          return {
+            id: edge.id,
+            type: "connector",
+            from: edge.from,
+            to: edge.to,
+            ...(edge.data.routeType ? { routeType: edge.data.routeType } : {}),
+          };
+        }
+        const node = editor.document.getNode(id);
+        if (!node) return undefined;
+        const { x, y, width, height, kind, name } = node.data;
+        const text = findNodeText(node);
+        return {
+          id: node.id,
+          type: node.type,
+          ...(typeof kind === "string" ? { kind } : {}),
+          ...(typeof name === "string" ? { name } : {}),
+          ...(text ? { text: text.slice(0, 160) } : {}),
+          ...(typeof x === "number" ? { x } : {}),
+          ...(typeof y === "number" ? { y } : {}),
+          ...(typeof width === "number" ? { width } : {}),
+          ...(typeof height === "number" ? { height } : {}),
+        };
+      }).filter(Boolean);
       return JSON.stringify({
-        elements: ids.slice(0, 50).map((id) => editor.document.getNode(id) ?? edges.get(id)),
+        elements,
         total: ids.length,
         truncated: ids.length > 50,
       });

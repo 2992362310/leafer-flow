@@ -34,6 +34,7 @@ function isInternalEditorElement(node: IUI): boolean {
 
 export class LeaferDocumentAdapter {
     private ids = new WeakMap<IUI, string>();
+    private runtimeById = new Map<string, IUI>();
     private models = new WeakMap<IUI, DocumentNode>();
     private visualChildren = new WeakSet<IUI>();
     private transforms = new WeakMap<IUI, Record<string, unknown>>();
@@ -69,9 +70,15 @@ export class LeaferDocumentAdapter {
     }
 
     getNode(id: string): IUI | undefined {
+        const cached = this.runtimeById.get(id);
+        if (cached && !cached.destroyed) return cached;
+        // 交互新建、尚未经过全量 render 的节点走一次遍历，并回填索引。
         const visit = (nodes: IUI[]): IUI | undefined => {
             for (const node of nodes) {
-                if (this.ids.get(node) === id) return node;
+                if (this.ids.get(node) === id) {
+                    this.runtimeById.set(id, node);
+                    return node;
+                }
                 const found = visit(this.children(node));
                 if (found) return found;
             }
@@ -175,6 +182,7 @@ export class LeaferDocumentAdapter {
         try {
             this.app.editor?.cancel();
             this.app.tree.clear();
+            this.runtimeById.clear();
             const nodes = new Map<string, IUI>();
             const childOffsets = new Map<string, number>();
             const encode = (node: DocumentNode): JsonObject => {
@@ -198,10 +206,11 @@ export class LeaferDocumentAdapter {
                 this.visualChildren.add(runtime);
                 this.children(runtime).forEach(markVisual);
             };
-            const bind = (model: DocumentNode, runtime: IUI) => {
-                this.ids.set(runtime, model.id);
-                this.rememberNode(model, runtime);
-                nodes.set(model.id, runtime);
+    const bind = (model: DocumentNode, runtime: IUI) => {
+        this.ids.set(runtime, model.id);
+        this.runtimeById.set(model.id, runtime);
+        this.rememberNode(model, runtime);
+        nodes.set(model.id, runtime);
                 if (model.data.customData !== undefined) {
                     (runtime as IUI & Record<string, unknown>)[CUSTOM_DATA_PROP] = structuredClone(model.data.customData);
                 }
@@ -228,6 +237,7 @@ export class LeaferDocumentAdapter {
                 connector.visible = edge.data.visible !== false;
                 connector.zIndex = Number(edge.data.zIndex ?? 0);
                 this.ids.set(connector, edge.id);
+                this.runtimeById.set(edge.id, connector);
                 connectors.set(edge.id, connector);
                 const fromNode = "nodeId" in edge.from ? nodes.get(edge.from.nodeId) : undefined;
                 const toNode = "nodeId" in edge.to ? nodes.get(edge.to.nodeId) : undefined;

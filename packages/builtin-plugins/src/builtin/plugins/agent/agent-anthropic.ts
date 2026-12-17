@@ -22,6 +22,17 @@ interface AnthropicReply {
     delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string | null };
 }
 
+function parseJsonObject(raw: string): Record<string, unknown> {
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+            ? parsed as Record<string, unknown>
+            : {};
+    } catch {
+        return {};
+    }
+}
+
 function convertMessages(messages: ChatMessage[]) {
     const converted: { role: "user" | "assistant"; content: ContentBlock[] }[] = [];
     for (const message of messages) {
@@ -29,12 +40,12 @@ function convertMessages(messages: ChatMessage[]) {
         const role = message.role === "assistant" ? "assistant" : "user";
         const content: ContentBlock[] = [];
         if (message.role === "tool") {
-            const result = JSON.parse(message.content) as { success?: boolean };
+            const result = parseJsonObject(message.content);
             content.push({ type: "tool_result", tool_use_id: message.tool_call_id, content: message.content, is_error: result.success === false });
         } else {
             if (message.content) content.push({ type: "text", text: message.content });
             for (const call of message.tool_calls ?? []) {
-                content.push({ type: "tool_use", id: call.id, name: call.function.name, input: JSON.parse(call.function.arguments) });
+                content.push({ type: "tool_use", id: call.id, name: call.function.name, input: parseJsonObject(call.function.arguments) });
             }
         }
         if (!content.length) continue;
@@ -102,6 +113,7 @@ export async function requestAnthropic(
     if (!reader) throw new Error("无法读取 Claude 响应流");
     const decoder = new TextDecoder();
     const calls = new Map<number, ToolCall>();
+    const deltaStarted = new Set<number>();
     let content = "";
     let buffer = "";
     let completed = false;
@@ -127,7 +139,13 @@ export async function requestAnthropic(
         }
         if (reply.type === "content_block_delta" && reply.delta?.type === "input_json_delta") {
             const call = typeof reply.index === "number" ? calls.get(reply.index) : undefined;
-            if (!call) throw new Error("Claude 工具参数缺少对应工具块");
+            if (!call || typeof reply.index !== "number") throw new Error("Claude 工具参数缺少对应工具块");
+            // 一旦收到增量，就以增量为唯一来源：清掉 content_block_start 里可能非空的 input，
+            // 避免序列化后的完整 JSON 与分段 JSON 叠加导致 JSON.parse 失败。
+            if (!deltaStarted.has(reply.index)) {
+                call.function.arguments = "";
+                deltaStarted.add(reply.index);
+            }
             call.function.arguments += reply.delta.partial_json ?? "";
         }
     };

@@ -347,3 +347,24 @@ test('programmatic connections pick explicit anchor sides from node bounds', () 
   assert.equal(edge.to.port.side, 'left');
   assert.notEqual(edge.from.port.side, 'auto');
 });
+
+test('connector destroy detaches endpoint listeners and suppresses late updates', () => {
+  const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
+  const from = makeNode('from', 0, 0);
+  const to = makeNode('to', 300, 0);
+  app.tree.add([from, to]);
+
+  const connector = new Connector(app, { from, to, getNodeId: node => node.innerId });
+  app.tree.add(connector);
+  const moveHandlers = (from.handlers.get('move') || []).length;
+  assert.ok(moveHandlers > 0, 'endpoint listener is bound while connector is alive');
+
+  connector.destroy();
+  assert.equal(connector.destroyed, true);
+  assert.equal((from.handlers.get('move') || []).length, 0, 'endpoint listener removed on destroy');
+  assert.equal((to.handlers.get('move') || []).length, 0, 'endpoint listener removed on destroy');
+
+  // A late update on a destroyed connector must be a no-op (no throw, no state churn).
+  connector.invalidate();
+  assert.equal(connector.destroyed, true);
+});

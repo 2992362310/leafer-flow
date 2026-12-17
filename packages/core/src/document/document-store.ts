@@ -1,4 +1,4 @@
-import { createDocument, validateDocument, type DocumentNode, type EditorDocument } from "./model";
+import { createDocument, validateDocument, type DocumentEdge, type DocumentNode, type EditorDocument } from "./model";
 
 export type DocumentChangeOrigin = "command" | "interaction" | "load" | "history";
 export interface DocumentChange {
@@ -40,6 +40,12 @@ export class DocumentStore {
         };
         const node = find(this.state.nodes);
         return node ? structuredClone(node) : undefined;
+    }
+
+    /** Read a single edge by id without snapshotting the whole document. */
+    getEdge(id: string): DocumentEdge | undefined {
+        const edge = this.state.edges.find((item) => item.id === id);
+        return edge ? structuredClone(edge) : undefined;
     }
 
     connect(projection: DocumentProjection) {

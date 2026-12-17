@@ -1,4 +1,4 @@
-import { ref, watch, type Ref } from "vue";
+import { onUnmounted, ref, watch, type Ref } from "vue";
 import { Text, type IUI } from "leafer";
 import { Connector } from "@leafer-flow/core/core/connector";
 import {
@@ -52,6 +52,23 @@ export function useEditorPanelState(options: EditorPanelStateOptions) {
     () => inspector.selectedElement.value,
     () => updateState(),
   );
+
+  // 画布拖拽/命令改动几何不会改变 selectedElement 引用，订阅文档变更以刷新面板字段。
+  // updateState 只把运行时状态读回 ref，不写回文档，因此不会形成回环。
+  let unsubscribeDocument: (() => void) | undefined;
+  watch(
+    () => options.editor.value,
+    (editor) => {
+      unsubscribeDocument?.();
+      unsubscribeDocument = undefined;
+      if (editor) unsubscribeDocument = editor.document.subscribe(() => updateState());
+    },
+    { immediate: true },
+  );
+  onUnmounted(() => {
+    unsubscribeDocument?.();
+    unsubscribeDocument = undefined;
+  });
 
   function updateState() {
     const el = inspector.selectedElement.value;
@@ -121,7 +138,8 @@ export function useEditorPanelState(options: EditorPanelStateOptions) {
       lineDashed.value = Array.isArray(state.dashPattern) && state.dashPattern.length > 0;
       fromSide.value = state.opt1?.side || "auto";
       toSide.value = state.opt2?.side || "auto";
-      const edge = options.editor.value?.document.snapshot().edges.find((item) => item.id === options.editor.value?.renderer.getId(connector));
+      const editor = options.editor.value;
+      const edge = editor ? editor.document.getEdge(editor.renderer.getId(connector)) : undefined;
       connectorDescription.value = String(edge?.data.customData ?? "");
       const rawShape = typeof state.endArrow === "string"
         ? state.endArrow

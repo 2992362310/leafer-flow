@@ -20,7 +20,13 @@ export class CommandRegistry {
     const existing = this.contributions.get(command.id) as
       | CommandContribution<TPayload>
       | undefined;
-    if (existing) return existing;
+    if (existing) {
+      console.warn(
+        `Command id already registered: ${command.id} ` +
+        `(existing plugin: ${existing.pluginId ?? "unknown"}, ignored plugin: ${command.pluginId ?? "unknown"})`,
+      );
+      return existing;
+    }
 
     this.contributions.set(command.id, command as CommandContribution);
     return command;

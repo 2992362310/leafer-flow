@@ -15,10 +15,10 @@ const AGENT_SKILLS = [
     {
         name: "edit_elements",
         description: "定位并修改文字、样式或选中的元素",
-        tools: ["get_selection_info", "search_elements", "ask_user", "set_style", "modify_text"],
+        tools: ["get_selection_info", "search_elements", "select_elements", "ask_user", "set_style", "modify_text"],
         steps: [
             "“选中的”先 get_selection_info，具名目标先 search_elements。",
-            "目标不唯一时 ask_user 确认，不要猜测；用稳定文档 ID 作为后续 ids。",
+            "需要把具名目标变成当前选区时调用 select_elements；目标不唯一时 ask_user 确认，不要猜测；用稳定文档 ID 作为后续 ids。",
             "文字内容、字号、文字颜色用 modify_text；形状的填充、边框、位置、尺寸用 set_style。文本元素上 set_style 仅 fill（文字颜色）和 opacity 生效。",
             "一次调用只改一类属性：位置尺寸（x/y/width/height）与颜色样式分开调用，便于失败后定位。",
             "结果为 No visible change 表示值与当前相同或属性不适用，不要原样重复调用，先 get_canvas_info 确认目标类型与当前值。",
@@ -52,12 +52,12 @@ const AGENT_SKILLS = [
     {
         name: "safe_changes",
         description: "清空、删除、加载等高影响操作前的确认",
-        tools: ["get_canvas_info", "get_selection_info", "ask_user", "delete", "clear_canvas", "load_file", "undo"],
+        tools: ["get_canvas_info", "get_selection_info", "ask_user", "delete", "delete_elements", "clear_canvas", "load_file", "undo"],
         steps: [
             "先明确操作范围；需求含糊或可能覆盖现有内容时，用 ask_user 提供继续和取消选项。",
             "ask_user 必须单独调用，不要与编辑工具放在同一批请求。",
             "用户取消或没有回答时，不得继续执行修改；确认只针对当前明确的操作范围。",
-            "删除只操作实际选区；不确定目标时询问而非扩展到整个画布。",
+            "删除只操作实际选区；已知稳定文档 ID（包括单条连线 ID）时用 delete_elements 精确删除，不确定目标时询问而非扩展到整个画布。",
             "中断后先查询画布，已完成的修改不会自动回滚，不要盲目重复操作。",
         ],
     },

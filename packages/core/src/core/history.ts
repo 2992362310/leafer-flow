@@ -18,6 +18,22 @@ interface HistorySnapshot {
 
 const DEFAULT_LABEL = "编辑操作";
 
+/**
+ * 由文档 JSON 计算一个短摘要，用于变更检测。历史条目不再保留整份 JSON 字符串，
+ * 避免每条快照额外占用约一份文档体积的内存。
+ */
+function documentHash(json: string): string {
+  // FNV-1a 64 位（两个 32 位半字），对文档 JSON 足够低的碰撞率。
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5;
+  for (let i = 0; i < json.length; i++) {
+    const code = json.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (code >>> 8), 0x01000193) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
+}
+
 export class HistoryManager {
   private undoStack: HistorySnapshot[] = [];
   private redoStack: HistorySnapshot[] = [];
@@ -25,6 +41,7 @@ export class HistoryManager {
   private limit = 30;
   private isExecuting = false;
   private transactionDepth = 0;
+  private transactionStart?: EditorDocument;
   private pendingLabel = DEFAULT_LABEL;
   private pendingRevision = 0;
   private listeners = new Set<() => void>();
@@ -63,7 +80,7 @@ export class HistoryManager {
     if (this.transactionDepth > 0) return; // 事务期间延迟保存
 
     const data = this.document.snapshot();
-    const hash = JSON.stringify(data);
+    const hash = documentHash(JSON.stringify(data));
 
     if (hash === this.lastSavedHash) return;
 
@@ -159,6 +176,10 @@ export class HistoryManager {
 
   /** 开始事务：事务期间的 save() 调用会被延迟到 endTransaction() */
   public beginTransaction() {
+    if (this.transactionDepth === 0) {
+      // 仅在最外层事务开始时记录快照，供异常/取消时回滚。
+      this.transactionStart = this.document.snapshot();
+    }
     this.transactionDepth++;
   }
 
@@ -167,9 +188,32 @@ export class HistoryManager {
     if (this.transactionDepth > 0) {
       this.transactionDepth--;
       if (this.transactionDepth === 0) {
+        this.transactionStart = undefined;
         this.save();
       }
     }
+  }
+
+  /**
+   * 取消事务：把文档恢复到事务开始前的快照，且不产生历史条目。
+   * 用于工具调用被中止/超时的场景，避免留下半成品修改。
+   */
+  public rollbackTransaction(): boolean {
+    if (this.transactionDepth === 0) return false;
+    // 取消要一次性撤销整个事务（含嵌套层），而不是只退一层。
+    const snapshot = this.transactionStart;
+    this.transactionDepth = 0;
+    this.transactionStart = undefined;
+    if (!snapshot) return true;
+    this.isExecuting = true;
+    try {
+      this.document.replace(snapshot, "history", "Rollback");
+      this.lastSavedHash = documentHash(JSON.stringify(snapshot));
+      this.notify();
+    } finally {
+      this.isExecuting = false;
+    }
+    return true;
   }
 
   dispose() {

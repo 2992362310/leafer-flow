@@ -206,6 +206,8 @@ export class Connector extends Group {
   private lastEndpoints: { from: ConnectorPoint; to: ConnectorPoint } | null = null;
   private cleanupEndpointListeners: (() => void)[] = [];
   private updateScheduled = false;
+  private rafId?: number;
+  private disposed = false;
   private isUpdating = false;
   private waypoints: IPointData[] = [];
   private waypointHandles: Rect[] = [];
@@ -525,7 +527,7 @@ export class Connector extends Group {
   }
 
   update() {
-    if (this.isUpdating) return;
+    if (this.disposed || this.isUpdating) return;
     this.isUpdating = true;
     try {
       const sharedRouting = this.getSharedRoutingData();
@@ -735,11 +737,29 @@ export class Connector extends Group {
       .map(({ points }) => points);
   }
 
+  /** Release external listeners and any queued frame when the runtime connector is removed. */
+  destroy(): void {
+    if (this.disposed) {
+      super.destroy();
+      return;
+    }
+    this.disposed = true;
+    if (this.rafId !== undefined && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.rafId);
+    }
+    this.rafId = undefined;
+    this.updateScheduled = false;
+    this.cleanupNodeListeners();
+    super.destroy();
+  }
+
   private scheduleUpdate() {
-    if (this.updateScheduled) return;
+    if (this.disposed || this.updateScheduled) return;
     this.updateScheduled = true;
-    requestAnimationFrame(() => {
+    this.rafId = requestAnimationFrame(() => {
+      this.rafId = undefined;
       this.updateScheduled = false;
+      if (this.disposed) return;
       this.update();
     });
   }

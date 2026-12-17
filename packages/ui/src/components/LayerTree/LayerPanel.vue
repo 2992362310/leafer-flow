@@ -93,6 +93,16 @@ async function removeNode(node: IUI) {
 
 // 监听器清理函数
 let cleanups: (() => void)[] = [];
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+function cleanupListeners() {
+  if (retryTimer !== undefined) {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+  }
+  cleanups.forEach((fn) => fn());
+  cleanups = [];
+}
 
 function updateTree() {
   if (!props.editor?.app?.tree) return;
@@ -145,12 +155,14 @@ function initListeners() {
       app.editor.off("select", onSelectionChange);
     });
   } else {
-    // 延迟重试，等待 editor 就绪
-    setTimeout(() => {
-      if (app.editor) {
-        app.editor.on("select", onSelectionChange);
+    // 延迟重试，等待 editor 就绪；保存 timer id，卸载或切换 editor 时可取消。
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      const editor = props.editor?.app?.editor;
+      if (editor) {
+        editor.on("select", onSelectionChange);
         cleanups.push(() => {
-          app.editor.off("select", onSelectionChange);
+          editor.off("select", onSelectionChange);
         });
         updateSelection();
       }
@@ -251,10 +263,8 @@ function handleMoveBottom(node: IUI) {
 watch(
   () => props.editor,
   (newVal) => {
+    cleanupListeners();
     if (newVal) {
-      cleanups.forEach((fn) => fn());
-      cleanups = [];
-
       initListeners();
       updateTree();
       updateSelection();
@@ -263,9 +273,7 @@ watch(
   { immediate: true },
 );
 
-onUnmounted(() => {
-  cleanups.forEach((fn) => fn());
-});
+onUnmounted(cleanupListeners);
 
 // 默认停靠位置（用户拖拽后的位置由统一的位置存储接管）
 const initialPosition = { x: Math.max(window.innerWidth - 260, 24), y: 70 };

@@ -18,7 +18,13 @@ export class ToolRegistry {
 
   register(contribution: ToolContribution): RegisteredToolContribution {
     const existing = this.contributions.get(contribution.id);
-    if (existing) return existing;
+    if (existing) {
+      console.warn(
+        `Tool id already registered: ${contribution.id} ` +
+        `(existing plugin: ${existing.pluginId ?? "unknown"}, ignored plugin: ${contribution.pluginId ?? "unknown"})`,
+      );
+      return existing;
+    }
 
     const tool = contribution.createTool();
     tool.init(this.editor);

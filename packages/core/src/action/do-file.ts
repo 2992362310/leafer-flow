@@ -59,8 +59,10 @@ export function doLoad(editor: Editor): Promise<{ success: boolean; message: str
 }
 
 export async function doExportPNG(editor: Editor): Promise<{ success: boolean; message: string }> {
+  let objectUrl: string | undefined;
   try {
     const dataURL = await exportAsUrl(editor, "png");
+    if (dataURL.startsWith("blob:")) objectUrl = dataURL;
     const a = document.createElement("a");
     a.href = dataURL;
     a.download = `flow-${Date.now()}.png`;
@@ -75,6 +77,8 @@ export async function doExportPNG(editor: Editor): Promise<{ success: boolean; m
       success: false,
       message: "导出失败: " + (error instanceof Error ? error.message : "未知错误"),
     };
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
   }
 }
 

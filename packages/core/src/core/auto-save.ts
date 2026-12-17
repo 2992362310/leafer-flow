@@ -128,14 +128,19 @@ export class AutoSave {
     }
   }
 
-  clear() {
+  async clear(): Promise<void> {
+    // 先取消待写防抖并等在途写入结束，否则挂起的 save 会在删除后把旧内容写回。
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    await Promise.allSettled([...this.saves]);
     localStorage.removeItem(STORAGE_KEY);
-    this.dbReady.then((db) => {
-      if (db) {
-        const tx = db.transaction(IDB_STORE_NAME, "readwrite");
-        tx.objectStore(IDB_STORE_NAME).delete(IDB_KEY);
-      }
-    });
+    const db = await this.dbReady;
+    if (db) {
+      const tx = db.transaction(IDB_STORE_NAME, "readwrite");
+      tx.objectStore(IDB_STORE_NAME).delete(IDB_KEY);
+    }
   }
 
   destroy(): Promise<void> {

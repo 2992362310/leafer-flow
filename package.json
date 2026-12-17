@@ -9,6 +9,7 @@
   },
   "scripts": {
     "test": "pnpm mcp:build && node scripts/run-tests.mjs",
+    "test:fast": "node --test --test-timeout=120000 scripts/*.test.mjs",
     "typecheck": "pnpm -r typecheck",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "dev": "pnpm --filter @leafer-flow/web dev",

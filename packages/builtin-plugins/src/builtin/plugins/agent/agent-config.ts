@@ -36,7 +36,7 @@ const DEFAULT_CONFIG: AgentConfig = {
   temperature: 0.7,
   maxHistoryMessages: 40,
   contextTokenBudget: 12000,
-  rememberApiKey: true,
+  rememberApiKey: false,
   lockCanvasDuringRun: true,
 };
 
@@ -94,7 +94,7 @@ function normalizeConfig(config: AgentConfig): AgentConfig {
     contextTokenBudget: typeof budget === "number" && Number.isFinite(budget)
       ? Math.min(60000, Math.max(4000, Math.round(budget)))
       : DEFAULT_CONFIG.contextTokenBudget,
-    rememberApiKey: config.rememberApiKey !== false,
+    rememberApiKey: config.rememberApiKey === true,
     lockCanvasDuringRun: config.lockCanvasDuringRun !== false,
   };
 }
@@ -151,10 +151,20 @@ export function getApiEndpoint(config: AgentConfig): string {
   return `${base}${path}`;
 }
 
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return host === "localhost" || host === "127.0.0.1" || host === "::1";
+}
+
 export function isConfigValid(config: AgentConfig): boolean {
   if (!isStoredConfig(config) || (config.provider !== "ollama" && !config.apiKey.trim()) || !config.model.trim()) return false;
   try {
-    return ["https:", "http:"].includes(new URL(config.apiUrl).protocol);
+    const url = new URL(config.apiUrl);
+    if (!["https:", "http:"].includes(url.protocol)) return false;
+    // 明文 http 仅在本机回环地址允许携带密钥，避免非本机端点泄露 Bearer Token。
+    // ollama 默认 http://localhost 不受影响。
+    if (url.protocol === "http:" && config.apiKey.trim() && !isLoopbackHost(url.hostname)) return false;
+    return true;
   } catch {
     return false;
   }

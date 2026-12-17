@@ -80,12 +80,12 @@ export interface StreamCallbacks {
 const SYSTEM_PROMPT = `你是 Leafer Flow 编辑器的 AI 助手，使用工具完成用户的画布编辑需求，用简洁中文报告实际结果。
 工具及参数以提供的 Schema 为准，不要猜测不存在的能力。
 - “选中的”“这些”指当前选区。不确定目标时先查询或询问用户。
-- 搜索与创建返回稳定文档 ID。修改指定目标时传入 ids；省略 ids 才操作当前选区。
+- 搜索与创建返回稳定文档 ID。按 ID 选择用 select_elements，按 ID 删除用 delete_elements；修改指定目标时传入 ids，省略 ids 才操作当前选区。
 - 连接节点必须传入文档 ID，不能使用名称或列表序号。
 - 批量创建使用 batch_create_shapes，文字使用 modify_text，样式与几何属性使用 set_style。
 - 文字和样式工具自动处理节点内部结构，不要修改渲染子元素。文本元素的文字颜色/字号用 modify_text；set_style 作用于文本时仅 fill（文字颜色）和 opacity 生效。
 - 工具结果 success=false 代表失败，不要宣称已完成。结果为 No visible change 表示值未变化或属性不适用，不要原样重试，先确认目标类型与当前值。中断后先查询画布再决定是否重试，避免重复创建。
-- delete、cut、clear_canvas、load_file 等工具会显示影响范围并单独要求确认；用户取消时不得重试或换工具绕过确认。
+- delete、delete_elements、cut、clear_canvas、load_file 等工具会显示影响范围并单独要求确认；用户取消时不得重试或换工具绕过确认。
 - insert_image、insert_video、insert_audio 会请求用户确认并打开本机文件选择器；媒体只进入当前文档，不会上传给模型或自动分析。
 - 只有真实工具调用能修改画布，不得用文字模拟“工具执行”或声称未调用工具的操作成功。
 - 参数名必须逐字使用 Schema 中的键，不要翻译或添加参数；校验失败后按错误提示修正，不要原样重复。
@@ -380,6 +380,15 @@ export class AgentService {
     }
     for (const message of messages) {
       if (message.role === "tool") parseToolResult(message.content);
+      // Anthropic 协议会对每个 tool_use 的 arguments 做 JSON.parse；
+      // 被污染或跨版本的历史若含非 JSON 参数会让整轮请求崩溃，提前拦截。
+      for (const call of message.tool_calls ?? []) {
+        try {
+          JSON.parse(call.function.arguments);
+        } catch {
+          throw new Error("无效的对话历史：工具参数不是合法 JSON");
+        }
+      }
     }
     this.history = structuredClone(messages);
     this.completePendingCalls();
@@ -479,8 +488,13 @@ export class AgentService {
   }
 
   getContextUsage(): { tokens: number; budget: number; count: number } {
+    // 真实请求还包含每轮注入的画布快照与 tools schema；一并计入，避免预算显示偏低、
+    // 自动精炼触发过晚。
     return {
-      tokens: estimateTokens(SYSTEM_PROMPT) + estimateMessagesTokens(this.history),
+      tokens: estimateTokens(SYSTEM_PROMPT)
+        + estimateTokens(this.getCanvasContext())
+        + estimateTokens(JSON.stringify(this.toolsSchema))
+        + estimateMessagesTokens(this.history),
       budget: getContextTokenBudget(this.config),
       count: this.history.length,
     };
@@ -502,7 +516,10 @@ export class AgentService {
         split = lastUser;
       }
     } else {
-      const reserve = estimateTokens(SYSTEM_PROMPT) + 1500;
+      const reserve = estimateTokens(SYSTEM_PROMPT)
+        + estimateTokens(this.getCanvasContext())
+        + estimateTokens(JSON.stringify(this.toolsSchema))
+        + 1500;
       const limit = Math.max(1000, getContextTokenBudget(this.config) - reserve);
       split = findRefineSplit(this.history, limit);
     }
@@ -679,7 +696,7 @@ export class AgentService {
                 confirmed = false;
               } else {
                 try {
-                  const question = tool.confirmation(this.editor);
+                  const question = tool.confirmation(this.editor, preview.arguments);
                   if (question) {
                     const answer = validateUserAnswer(
                       question,
@@ -720,9 +737,14 @@ export class AgentService {
                 }
               } finally {
                 if (ownsTransaction) {
-                  this.editor.endTransaction();
-                  // Agent mutations only debounce via document subscribe; flush so refresh keeps them.
-                  void this.editor.autoSave.flush();
+                  if (operation.signal.aborted) {
+                    // 中止时回滚当前工具的半成品修改；此前已提交的工具保留。
+                    this.editor.rollbackTransaction?.();
+                  } else {
+                    this.editor.endTransaction();
+                    // Agent mutations only debounce via document subscribe; flush so refresh keeps them.
+                    void this.editor.autoSave.flush();
+                  }
                 }
               }
             }

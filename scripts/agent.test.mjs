@@ -17,6 +17,9 @@ test('MCP browser derives granted tools and target requirements from Agent metad
   assert.ok(readOnly.every(tool => tool.readOnly === true));
   assert.ok(writable.find(tool => tool.name === 'set_style').inputSchema.required.includes('ids'));
   assert.ok(writable.find(tool => tool.name === 'modify_text').inputSchema.required.includes('ids'));
+  assert.ok(writable.find(tool => tool.name === 'delete_elements').inputSchema.required.includes('ids'));
+  assert.ok(writable.find(tool => tool.name === 'select_elements').inputSchema.required.includes('ids'));
+  assert.ok(readOnly.find(tool => tool.name === 'select_elements').readOnly === true);
   const createShape = writable.find(tool => tool.name === 'create_shape');
   assert.ok(createShape.inputSchema.properties.shape_type.enum.includes('rect'));
   assert.ok(createShape.inputSchema.properties.shape_type.enum.includes('flow_process'));
@@ -26,7 +29,7 @@ test('MCP browser derives granted tools and target requirements from Agent metad
   const editor = {
     app: { tree: { children: [], scaleX: 1 }, editor: { list: [] } },
     document: { snapshot: () => ({ id: 'document', nodes: [], edges: [] }) },
-    beginTransaction() { depth++; }, endTransaction() { depth--; },
+    beginTransaction() { depth++; }, endTransaction() { depth--; }, rollbackTransaction() { depth--; return true; },
     autoSave: { async flush() { } },
     createShape() { mutations++; return {}; },
     createShapes(specs) { mutations += specs.length; return specs.map((_, index) => ({ index })); },
@@ -81,7 +84,7 @@ test('MCP browser closes on document changes and discards queued edits after dis
   const statuses = [];
   const bridge = new EditorMcpBridge({
     document: { snapshot: () => ({ id: documentId }), subscribe(callback) { listener = callback; return () => { listener = undefined; }; } },
-    beginTransaction() { depth++; }, endTransaction() { depth--; },
+    beginTransaction() { depth++; }, endTransaction() { depth--; }, rollbackTransaction() { depth--; return true; },
     autoSave: { async flush() { } },
   }, (...status) => statuses.push(status));
   bridge.connect({ port: 4318, token: 'mcp-test-token-not-a-real-secret-123456', allowWrite: true });
@@ -97,6 +100,45 @@ test('MCP browser closes on document changes and discards queued edits after dis
   assert.equal(mutations, 1);
   assert.equal(depth, 0);
   assert.equal(socket.sent.filter(message => message.type === 'result').length, 0);
+});
+
+test('MCP destructive tools require an in-browser confirmation and fail closed', async () => {
+  const { executeMcpRequest } = loadMcpBrowser();
+  let deleted = 0;
+  const editor = {
+    app: { tree: { children: [] }, editor: { list: [] } },
+    document: {
+      snapshot: () => ({
+        id: 'document',
+        nodes: [{ id: 'node-1', type: 'Rect', data: {}, children: [] }],
+        edges: [],
+      }),
+      getNode: (id) => ({ id, type: 'Rect', data: {}, children: [] }),
+    },
+    beginTransaction() { }, endTransaction() { }, rollbackTransaction() { return true; },
+    autoSave: { async flush() { } },
+    commands: { async execute(_name, payload) { deleted += payload.ids.length; return { success: true, message: 'ok' }; } },
+  };
+  const request = (name, args = {}) => ({ type: 'request', id: 'request', kind: 'tool', name, arguments: args });
+  const signal = new AbortController().signal;
+
+  // 没有确认通道：拒绝执行，文档不变。
+  const noChannel = await executeMcpRequest(editor, request('delete_elements', { ids: ['node-1'] }), true, signal);
+  assert.equal(noChannel.success, false);
+  assert.match(noChannel.result, /确认通道/);
+  assert.equal(deleted, 0);
+
+  // 用户取消：不执行。
+  const cancelled = await executeMcpRequest(editor, request('delete_elements', { ids: ['node-1'] }), true, signal,
+    async () => ({ selected: ['取消'], text: '' }));
+  assert.equal(cancelled.success, false);
+  assert.equal(deleted, 0);
+
+  // 用户确认：执行删除。
+  const approved = await executeMcpRequest(editor, request('delete_elements', { ids: ['node-1'] }), true, signal,
+    async (question) => ({ selected: [question.options[0]], text: '' }));
+  assert.equal(approved.success, true);
+  assert.equal(deleted, 1);
 });
 
 test('agent stream flushes final SSE data and rejects truncated or invalid responses', async () => {
@@ -619,6 +661,15 @@ test('agent configuration accepts only the current complete format and bounded s
   assert.equal(configModule.loadAgentConfig().apiKey, '');
   assert.equal(JSON.parse(stored).apiKey, 'stored-key');
   assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'javascript:example' }), false);
+  // 明文 http 携带密钥：拒绝非本机端点，放行回环地址（ollama/scene tools）。
+  assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'http://example.test/v1' }), false);
+  assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'http://127.0.0.1:11434/v1' }), true);
+  assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'http://[::1]:11434/v1' }), true);
+  assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'https://example.test/v1' }), true);
+  // 新配置默认不在 localStorage 持久化密钥。
+  stored = undefined;
+  sessionKey = undefined;
+  assert.equal(configModule.loadAgentConfig().rememberApiKey, false);
   assert.throws(() => configModule.saveAgentConfig({ ...config, maxHistoryMessages: -1 }));
   stored = JSON.stringify({ ...config, contextTokenBudget: undefined });
   assert.equal(configModule.loadAgentConfig().contextTokenBudget, 12000);
@@ -692,6 +743,86 @@ test('agent search returns document ids and style/text tools target them without
   assert.equal(editor.app.editor.list.length, 0);
   assert.throws(() => tools.find(tool => tool.name === 'set_style').execute(editor, { ids: ['missing'], fill: 'red' }));
   assert.equal(calls.length, 2);
+});
+
+test('agent selects and deletes stable document ids including a single connector', async () => {
+  const tools = loadAgentTools().getAgentTools();
+  const nodes = [
+    { id: 'node-1', type: 'Task', data: { text: 'Approval', x: 10 }, children: [] },
+    { id: 'edge-label', type: 'Text', data: { text: 'Next' }, children: [], label: { edgeId: 'edge-1' } },
+  ];
+  const edges = [{ id: 'edge-1', from: { nodeId: 'node-1', port: {} }, to: { x: 200, y: 40 }, data: {} }];
+  const runtime = { 'node-1': { name: 'node' }, 'edge-1': { name: 'connector' } };
+  let selected = [];
+  const calls = [];
+  const editor = {
+    app: { editor: { list: [], select(items) { selected = items; } } },
+    document: {
+      snapshot: () => ({ nodes, edges }),
+      getNode: id => nodes.find(node => node.id === id),
+    },
+    renderer: { getNode: id => runtime[id] },
+    commands: {
+      async execute(name, payload) {
+        calls.push({ name, payload });
+        return { success: true, message: 'Deleted 2 elements' };
+      },
+    },
+  };
+
+  const selectTool = tools.find(tool => tool.name === 'select_elements');
+  const selectedResult = JSON.parse(selectTool.execute(editor, { ids: ['node-1', 'edge-1'] }));
+  assert.equal(selectedResult.count, 2);
+  assert.equal(JSON.stringify(selectedResult.selectedIds), '["node-1","edge-1"]');
+  assert.equal(JSON.stringify(selected.map(item => item.name)), '["node","connector"]');
+  assert.throws(() => selectTool.execute(editor, { ids: ['missing'] }), /目标不存在/);
+
+  const deleteTool = tools.find(tool => tool.name === 'delete_elements');
+  const question = deleteTool.confirmation(editor, { ids: ['node-1', 'edge-1'] });
+  assert.match(question.question, /2 个指定文档元素/);
+  assert.match(question.question, /连接线/);
+  assert.match(question.question, /Next/);
+  assert.equal(deleteTool.confirmation(editor, {}), undefined);
+  assert.equal(await deleteTool.execute(editor, { ids: ['node-1', 'edge-1'] }), 'Deleted 2 elements');
+  assert.equal(calls[0].name, 'document.elements.delete');
+  assert.equal(JSON.stringify(calls[0].payload), '{"ids":["node-1","edge-1"]}');
+  await assert.rejects(deleteTool.execute(editor, { ids: ['missing'] }), /目标不存在/);
+  assert.equal(calls.length, 1);
+});
+
+test('agent passes tool arguments to confirmation callbacks', async () => {
+  let confirmedArguments;
+  const tool = {
+    name: 'delete_elements',
+    category: 'interaction',
+    description: 'delete',
+    parameters: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } } } },
+    confirmation: (_editor, args) => {
+      confirmedArguments = args;
+      return { question: '删除指定元素？', options: ['继续执行', '取消'], multiple: false };
+    },
+    execute: () => 'deleted',
+    transaction: false,
+  };
+  const service = createAgentService({}, {
+    getAgentTools: () => [tool],
+    validateToolArguments() { },
+  });
+  service.editor = { app: { editor: { list: [] } } };
+  let requests = 0;
+  service.requestChat = async () => ++requests === 1 ? {
+    content: '',
+    toolCalls: [{
+      id: 'delete-1', type: 'function',
+      function: { name: 'delete_elements', arguments: '{"ids":["edge-1"]}' },
+    }],
+  } : { content: '完成', toolCalls: [] };
+
+  const response = await service.processMessage('删除这条连线', {
+    onQuestion: async () => ({ selected: ['继续执行'], text: '' }),
+  });
+  assert.equal(response.toolCalls[0].success, true);
+  assert.equal(JSON.stringify(confirmedArguments), '{"ids":["edge-1"]}');
 });
 
 test('agent clears selection and fits the view after a drawing turn', async () => {

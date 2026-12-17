@@ -16,6 +16,7 @@ import AgentSettings from "./AgentSettings.vue";
 import AgentQuestion from "./AgentQuestion.vue";
 import McpConnection from "./McpConnection.vue";
 import { EditorMcpBridge, type ConnectionOptions } from "./mcp-bridge";
+import type { UserAnswer, UserQuestion } from "./agent-question";
 
 interface Props {
   editor: Editor;
@@ -32,11 +33,47 @@ const mcpError = ref("");
 const mcpSessionId = ref("");
 const mcpPort = ref(4318);
 const mcpWriteGranted = ref(false);
+// MCP 破坏性操作的浏览器侧确认：暴露一个待回答问题，等待用户作答后 resolve。
+const mcpPendingQuestion = ref<UserQuestion | null>(null);
+let mcpAnswerResolve: ((answer: UserAnswer) => void) | null = null;
+function answerMcpQuestion(answer: UserAnswer) {
+  const resolve = mcpAnswerResolve;
+  mcpAnswerResolve = null;
+  mcpPendingQuestion.value = null;
+  resolve?.(answer);
+}
+function cancelMcpQuestion() {
+  const question = mcpPendingQuestion.value;
+  answerMcpQuestion({ selected: question?.options.includes("取消") ? ["取消"] : [], text: "" });
+}
+function confirmMcp(question: UserQuestion, signal: AbortSignal): Promise<UserAnswer> {
+  if (mcpPendingQuestion.value) return Promise.reject(new Error("已有待确认的 MCP 操作"));
+  mcpPendingQuestion.value = question;
+  return new Promise<UserAnswer>((resolve, reject) => {
+    mcpAnswerResolve = resolve;
+    const onAbort = () => {
+      signal.removeEventListener("abort", onAbort);
+      if (mcpPendingQuestion.value === question) {
+        mcpPendingQuestion.value = null;
+        mcpAnswerResolve = null;
+      }
+      reject(signal.reason ?? new Error("MCP 确认已取消"));
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+watch(mcpPendingQuestion, (question) => {
+  if (question) {
+    showMcp.value = true;
+    showSettings.value = false;
+  }
+});
 const mcpBridge = new EditorMcpBridge(props.editor, (status, error, sessionId) => {
   mcpStatus.value = status;
   mcpError.value = error ?? "";
   mcpSessionId.value = sessionId ?? "";
-});
+}, confirmMcp);
 onUnmounted(() => mcpBridge.disconnect());
 
 function connectMcp(options: ConnectionOptions) {
@@ -186,6 +223,9 @@ function handleKeydown(e: KeyboardEvent) {
           <McpConnection :status="mcpStatus" :error="mcpError" :session-id="mcpSessionId" :connection-port="mcpPort"
             :write-granted="mcpWriteGranted" @connect="connectMcp" @disconnect="mcpBridge.disconnect()"
             @close="showMcp = false" />
+          <div v-if="mcpPendingQuestion" class="agent-question-area">
+            <AgentQuestion :question="mcpPendingQuestion" @answer="answerMcpQuestion" @cancel="cancelMcpQuestion" />
+          </div>
         </div>
         <div v-else-if="showSettings" class="agent-settings-area">
           <AgentSettings :config="config" @save="handleSaveConfig" @close="showSettings = false" />

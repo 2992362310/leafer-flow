@@ -480,6 +480,19 @@ test('nested history batches commit once', () => {
   assert.equal(state.history.undoCount, 2);
 });
 
+test('cancelled history batch rolls back to the pre-transaction snapshot', () => {
+  const state = createHistory([{ x: 0 }]);
+  state.history.beginTransaction();
+  state.history.beginTransaction();
+  state.children[0].x = 5;
+  state.history.save();
+  assert.equal(state.children[0].x, 5);
+  assert.equal(state.history.rollbackTransaction(), true);
+  assert.equal(state.history.undoCount, 1, 'rollback does not create a history entry');
+  assert.equal(state.children[0].x, 0, 'document restored to pre-transaction state');
+  assert.equal(state.history.rollbackTransaction(), false, 'no-op once depth is zero');
+});
+
 test('flow container validates layout settings and nests children', () => {
   const { document, nodeTypes, commands } = createDocumentRuntime();
   const flow = nodeTypes.get('Flow', 1);
