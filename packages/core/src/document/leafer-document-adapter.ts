@@ -238,19 +238,21 @@ export class LeaferDocumentAdapter {
      */
     private transformPatch(previous: EditorDocument, next: EditorDocument): Map<string, Partial<Record<(typeof TRANSFORM_KEYS)[number], number>>> | undefined {
         if (previous.id !== next.id || previous.schema !== next.schema || previous.version !== next.version) return undefined;
-        if (JSON.stringify(previous.assets) !== JSON.stringify(next.assets)) return undefined;
-        if (JSON.stringify(previous.settings) !== JSON.stringify(next.settings)) return undefined;
+        if (!sameValue(previous.assets, next.assets)) return undefined;
+        if (!sameValue(previous.settings, next.settings)) return undefined;
         if (previous.nodes.length !== next.nodes.length || previous.edges.length !== next.edges.length) return undefined;
         const patch = new Map<string, Partial<Record<(typeof TRANSFORM_KEYS)[number], number>>>();
         const transformSet = new Set<string>(TRANSFORM_KEYS);
         const nodePairs: Array<[DocumentNode, DocumentNode]> = [];
         const visit = (a: DocumentNode[], b: DocumentNode[]): boolean => {
+            if (a === b) return true;
             if (a.length !== b.length) return false;
             for (let i = 0; i < a.length; i++) {
                 const left = a[i];
                 const right = b[i];
+                if (left === right) continue;
                 if (left.id !== right.id || left.type !== right.type || left.version !== right.version) return false;
-                if (JSON.stringify(left.label) !== JSON.stringify(right.label)) return false;
+                if (!sameValue(left.label, right.label)) return false;
                 if (!visit(left.children, right.children)) return false;
                 nodePairs.push([left, right]);
             }
@@ -260,6 +262,7 @@ export class LeaferDocumentAdapter {
 
         // 逐节点比较 data：只允许 transform 键的数值变化。
         for (const [left, right] of nodePairs) {
+            if (sameValue(left.data, right.data)) continue;
             const keys = new Set([...Object.keys(left.data), ...Object.keys(right.data)]);
             const delta: Partial<Record<(typeof TRANSFORM_KEYS)[number], number>> = {};
             for (const key of keys) {
@@ -279,16 +282,16 @@ export class LeaferDocumentAdapter {
         for (let i = 0; i < previous.edges.length; i++) {
             const left = previous.edges[i];
             const right = next.edges[i];
-            if (left.id !== right.id || left.parentId !== right.parentId
-                || JSON.stringify(left.from) !== JSON.stringify(right.from)
-                || JSON.stringify(left.to) !== JSON.stringify(right.to)
-                || JSON.stringify(left.data) !== JSON.stringify(right.data)) return undefined;
+            if (left === right) continue;
+            if (left.id !== right.id || !this.edgeEqual(left, right)) return undefined;
         }
         return patch;
     }
 
     render(document: EditorDocument) {
         const previous = this.lastRendered;
+        // 持久化内核让未变更的 state 保持引用相等；同一棵树无需任何投影工作。
+        if (previous === document) return;
         if (previous) {
             const patch = this.transformPatch(previous, document);
             if (patch) {
@@ -327,7 +330,7 @@ export class LeaferDocumentAdapter {
         const nodePatches = new Map<string, Record<string, unknown>>();
         for (const [id, before] of prevNodes) {
             const after = nextNodes.get(id);
-            if (!after) continue;
+            if (!after || before === after) continue;
             if (before.type !== after.type || before.version !== after.version) return false;
             if (!sameValue(before.label, after.label)) return false;
             if (!sameValue(before.data, after.data)) dataNodes.add(id);

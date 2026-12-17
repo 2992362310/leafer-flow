@@ -568,11 +568,24 @@ export class DocumentCommands {
   }
 
   private find(nodes: DocumentNode[], id: string): DocumentNode | undefined {
+    const path = this.document.getNodePath(id);
+    if (path && path.length) {
+      let candidate = nodes[path[0]];
+      for (let i = 1; i < path.length && candidate; i++) candidate = candidate.children[path[i]];
+      if (candidate?.id === id) return candidate;
+    }
+    // Path is based on the shared snapshot; a prior edit in the same
+    // transaction may have shifted indices, so keep the scan as a fallback.
+    return this.scanForNode(nodes, id);
+  }
+
+  private scanForNode(nodes: DocumentNode[], id: string): DocumentNode | undefined {
     for (const node of nodes) {
       if (node.id === id) return node;
-      const found = this.find(node.children, id);
+      const found = this.scanForNode(node.children, id);
       if (found) return found;
     }
+    return undefined;
   }
 
   private assertContainer(id?: string | null) {

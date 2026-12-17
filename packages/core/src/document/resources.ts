@@ -56,35 +56,64 @@ export function validateResource(asset: DocumentAsset): number {
   return asset.size;
 }
 
-export function collectResourceReferences(document: EditorDocument): Set<string> {
-  const references = new Set<string>();
-  const visit = (value: JsonValue) => {
-    if (!value || typeof value !== "object") return;
-    if (!Array.isArray(value)) {
-      if (value.assetId !== undefined) {
-        if (typeof value.assetId !== "string" || !value.assetId.trim())
-          throw new Error("Invalid resource reference");
-        references.add(value.assetId);
-      }
-      if (value.assetIds !== undefined) {
-        if (!Array.isArray(value.assetIds)) throw new Error("Resource references must be an array");
-        for (const id of value.assetIds) {
-          if (typeof id !== "string" || !id.trim()) throw new Error("Invalid resource reference");
-          references.add(id);
-        }
+/**
+ * Document subtrees are immutable and shared, so the resource references found
+ * in a JSON object never change. Cache them by identity to avoid re-walking
+ * every unchanged node on each validation.
+ */
+const referenceCache = new WeakMap<object, string[]>();
+
+function referencesIn(value: JsonValue, cache?: WeakMap<object, string[]>): string[] {
+  if (!value || typeof value !== "object") return [];
+  const cached = cache?.get(value);
+  if (cached) return cached;
+  const found: string[] = [];
+  if (!Array.isArray(value)) {
+    if (value.assetId !== undefined) {
+      if (typeof value.assetId !== "string" || !value.assetId.trim())
+        throw new Error("Invalid resource reference");
+      found.push(value.assetId);
+    }
+    if (value.assetIds !== undefined) {
+      if (!Array.isArray(value.assetIds)) throw new Error("Resource references must be an array");
+      for (const id of value.assetIds) {
+        if (typeof id !== "string" || !id.trim()) throw new Error("Invalid resource reference");
+        found.push(id);
       }
     }
-    for (const child of Object.values(value)) visit(child);
+  }
+  for (const child of Object.values(value)) {
+    for (const id of referencesIn(child, cache)) {
+      if (!found.includes(id)) found.push(id);
+    }
+  }
+  cache?.set(value, found);
+  return found;
+}
+
+export function collectResourceReferences(document: EditorDocument): Set<string> {
+  return collectReferences(document, undefined);
+}
+
+/** For immutable/shared roots only: memoize per-subtree reference sets. */
+export function collectResourceReferencesShared(document: EditorDocument): Set<string> {
+  return collectReferences(document, referenceCache);
+}
+
+function collectReferences(document: EditorDocument, cache?: WeakMap<object, string[]>): Set<string> {
+  const references = new Set<string>();
+  const refs = (value: JsonValue) => {
+    for (const id of referencesIn(value, cache)) references.add(id);
   };
   const nodes = (items: EditorDocument["nodes"]) => {
     for (const node of items) {
-      visit(node.data);
+      refs(node.data);
       nodes(node.children);
     }
   };
   nodes(document.nodes);
-  for (const edge of document.edges) visit(edge.data);
-  visit(document.settings);
+  for (const edge of document.edges) refs(edge.data);
+  refs(document.settings);
   return references;
 }
 

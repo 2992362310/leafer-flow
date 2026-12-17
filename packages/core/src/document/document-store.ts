@@ -20,6 +20,7 @@ export class DocumentStore {
     private revisionValue = 0;
     private projection?: DocumentProjection;
     private beforeTransaction?: () => void;
+    private nodePaths = new WeakMap<EditorDocument, Map<string, number[]>>();
 
     constructor(initial: EditorDocument = createDocument()) {
         validateDocument(initial);
@@ -48,6 +49,30 @@ export class DocumentStore {
     /** Read a single edge by id without snapshotting the whole document. */
     getEdge(id: string): DocumentEdge | undefined {
         return this.state.edges.find((item) => item.id === id);
+    }
+
+    /**
+     * Child-index path to a node in the shared snapshot. Cached per root, so a
+     * mostly-shared document pays for the scan only once. Commands use it to
+     * reach a node inside a draft by a handful of indexed hops instead of
+     * scanning (and proxying) every node on each edit.
+     */
+    getNodePath(id: string): number[] | undefined {
+        let index = this.nodePaths.get(this.state);
+        if (!index) {
+            index = new Map<string, number[]>();
+            const visit = (nodes: DocumentNode[], path: number[]) => {
+                for (let i = 0; i < nodes.length; i++) {
+                    const node = nodes[i];
+                    const next = [...path, i];
+                    index!.set(node.id, next);
+                    visit(node.children, next);
+                }
+            };
+            visit(this.state.nodes, []);
+            this.nodePaths.set(this.state, index);
+        }
+        return index.get(id);
     }
 
     connect(projection: DocumentProjection) {
@@ -89,8 +114,9 @@ export class DocumentStore {
     }
 
     private commit(next: EditorDocument, origin: DocumentChangeOrigin, label: string, trusted: boolean): boolean {
-        if (!trusted) validateDocument(next);
+        // 持久化内核保证未变更的 state 复用同一引用；同一棵树无需校验或投影。
         if (next === this.state) return false;
+        if (!trusted) validateDocument(next);
         const previous = this.state;
         try {
             this.projection?.apply(next, origin);

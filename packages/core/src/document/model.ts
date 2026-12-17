@@ -1,4 +1,4 @@
-import { collectResourceReferences, validateResource } from "./resources";
+import { collectResourceReferencesShared, validateResource } from "./resources";
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;
 export interface JsonObject { [key: string]: JsonValue }
@@ -111,6 +111,7 @@ export function validateDocument(value: unknown): asserts value is EditorDocumen
   assertJson(value.settings);
   const ids = new Set<string>();
   const nodeIds = new Set<string>();
+  const labeledNodes: DocumentNode[] = [];
   function register(id: unknown) {
     assertId(id);
     if (ids.has(id)) throw new Error(`Duplicate document id: ${id}`);
@@ -128,6 +129,7 @@ export function validateDocument(value: unknown): asserts value is EditorDocumen
       assertObject(node.data);
       assertJson(node.data);
       if (!Array.isArray(node.children)) throw new Error("Node children must be an array");
+      if (node.label) labeledNodes.push(node as unknown as DocumentNode);
       visit(node.children);
     }
   }
@@ -157,22 +159,18 @@ export function validateDocument(value: unknown): asserts value is EditorDocumen
   }
   const edgeIds = new Set((value.edges as DocumentEdge[]).map((edge) => edge.id));
   const assets = value.assets as Record<string, DocumentAsset>;
-  function labels(nodes: DocumentNode[]) {
-    for (const node of nodes) {
-      if (node.label && (!edgeIds.has(node.label.edgeId)
-        || !Number.isFinite(node.label.offsetX) || !Number.isFinite(node.label.offsetY))) {
-        throw new Error("Invalid connector label");
-      }
-      labels(node.children);
+  for (const node of labeledNodes) {
+    if (!edgeIds.has(node.label!.edgeId)
+      || !Number.isFinite(node.label!.offsetX) || !Number.isFinite(node.label!.offsetY)) {
+      throw new Error("Invalid connector label");
     }
   }
-  labels(value.nodes as DocumentNode[]);
   for (const [id, asset] of Object.entries(value.assets)) {
     assertObject(asset);
     validateResource(asset as unknown as DocumentAsset);
     if (id !== asset.id) throw new Error(`Asset key does not match id: ${id}`);
   }
-  for (const id of collectResourceReferences(value as unknown as EditorDocument)) {
+  for (const id of collectResourceReferencesShared(value as unknown as EditorDocument)) {
     if (!Object.hasOwn(assets, id)) throw new Error(`Missing document asset: ${id}`);
   }
 }
@@ -189,13 +187,22 @@ function assertObject(value: unknown): asserts value is Record<string, unknown> 
   if (prototype !== null && Object.getPrototypeOf(prototype) !== null) throw new Error("Expected a plain object");
 }
 
+/**
+ * Persistent snapshots never mutate in place, so a subtree that passed JSON
+ * validation once stays valid. Memoizing by identity turns repeated validation
+ * of a mostly-shared document from O(total data) into O(changed data).
+ */
+const validatedJson = new WeakSet<object>();
+
 function assertJson(value: unknown, ancestors = new Set<object>()): void {
   if (value === null || typeof value === "string" || typeof value === "boolean") return;
   if (typeof value === "number" && Number.isFinite(value)) return;
   if (typeof value !== "object" || !value) throw new Error("Document data must be JSON serializable");
   if (ancestors.has(value)) throw new Error("Document data must not contain cycles");
+  if (validatedJson.has(value)) return;
   ancestors.add(value);
   if (!Array.isArray(value)) assertObject(value);
   for (const child of Object.values(value)) assertJson(child, ancestors);
   ancestors.delete(value);
+  validatedJson.add(value);
 }

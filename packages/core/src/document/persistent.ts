@@ -87,8 +87,15 @@ function childState(parent: NodeState, key: PropertyKey, value: unknown): NodeSt
   state.proxy = new Proxy(state.proxy, {
     get(_target, property, receiver) {
       if (property === Symbol.iterator && Array.isArray(sourceOf(state))) {
-        const values = (sourceOf(state) as unknown[]).map((item, index) => readChild(state, index, item));
-        return values[Symbol.iterator].bind(values);
+        // Materialize child proxies lazily: a find/scan that stops early should
+        // not allocate a proxy for every element. Source and length are fixed
+        // at iterator creation to match Array iterator snapshot semantics.
+        const source = sourceOf(state) as unknown[];
+        const length = source.length;
+        function* iterate() {
+          for (let index = 0; index < length; index++) yield readChild(state, index, source[index]);
+        }
+        return iterate;
       }
       const source = sourceOf(state) as Record<PropertyKey, unknown>;
       const resolved = Reflect.get(source, property, receiver);
