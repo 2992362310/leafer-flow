@@ -32,10 +32,20 @@ function isInternalEditorElement(node: IUI): boolean {
         || (node as IUI & { skipJSON?: boolean }).skipJSON === true;
 }
 
+function findDocumentNode(nodes: DocumentNode[], id: string): DocumentNode | undefined {
+    for (const node of nodes) {
+        if (node.id === id) return node;
+        const child = findDocumentNode(node.children, id);
+        if (child) return child;
+    }
+    return undefined;
+}
+
 export class LeaferDocumentAdapter {
     private ids = new WeakMap<IUI, string>();
     private runtimeById = new Map<string, IUI>();
     private models = new WeakMap<IUI, DocumentNode>();
+    private lastRendered?: EditorDocument;
     private visualChildren = new WeakSet<IUI>();
     private transforms = new WeakMap<IUI, Record<string, unknown>>();
     private projecting = false;
@@ -67,6 +77,8 @@ export class LeaferDocumentAdapter {
             }
         };
         remember(document.nodes);
+        // 交互提交会把运行时状态写回文档；同步基准快照，避免后续命令用旧值误判 patch。
+        this.lastRendered = structuredClone(document);
     }
 
     getNode(id: string): IUI | undefined {
@@ -176,7 +188,104 @@ export class LeaferDocumentAdapter {
         return next;
     }
 
+    /**
+     * 仅当文档拓扑（节点/边集合、父子关系、类型/版本、标签、资源设置）完全一致，
+     * 且差异只落在节点的 transform 字段上时，返回可直接就地 patch 的变换表。
+     * 任何结构或非变换字段变化都返回 undefined，交由全量 render 处理。
+     */
+    private transformPatch(previous: EditorDocument, next: EditorDocument): Map<string, Partial<Record<(typeof TRANSFORM_KEYS)[number], number>>> | undefined {
+        if (previous.id !== next.id || previous.schema !== next.schema || previous.version !== next.version) return undefined;
+        if (JSON.stringify(previous.assets) !== JSON.stringify(next.assets)) return undefined;
+        if (JSON.stringify(previous.settings) !== JSON.stringify(next.settings)) return undefined;
+        if (previous.nodes.length !== next.nodes.length || previous.edges.length !== next.edges.length) return undefined;
+        const patch = new Map<string, Partial<Record<(typeof TRANSFORM_KEYS)[number], number>>>();
+        const transformSet = new Set<string>(TRANSFORM_KEYS);
+        const nodePairs: Array<[DocumentNode, DocumentNode]> = [];
+        const visit = (a: DocumentNode[], b: DocumentNode[]): boolean => {
+            if (a.length !== b.length) return false;
+            for (let i = 0; i < a.length; i++) {
+                const left = a[i];
+                const right = b[i];
+                if (left.id !== right.id || left.type !== right.type || left.version !== right.version) return false;
+                if (JSON.stringify(left.label) !== JSON.stringify(right.label)) return false;
+                if (!visit(left.children, right.children)) return false;
+                nodePairs.push([left, right]);
+            }
+            return true;
+        };
+        if (!visit(previous.nodes, next.nodes)) return undefined;
+
+        // 逐节点比较 data：只允许 transform 键的数值变化。
+        for (const [left, right] of nodePairs) {
+            const keys = new Set([...Object.keys(left.data), ...Object.keys(right.data)]);
+            const delta: Partial<Record<(typeof TRANSFORM_KEYS)[number], number>> = {};
+            for (const key of keys) {
+                const before = left.data[key];
+                const after = right.data[key];
+                if (Object.is(before, after)) continue;
+                if (transformSet.has(key) && typeof after === "number" && Number.isFinite(after)) {
+                    delta[key as (typeof TRANSFORM_KEYS)[number]] = after;
+                    continue;
+                }
+                return undefined;
+            }
+            if (Object.keys(delta).length) patch.set(right.id, delta);
+        }
+
+        // 边必须完全一致（端点/层级/data 任一变化都走全量重建）。
+        for (let i = 0; i < previous.edges.length; i++) {
+            const left = previous.edges[i];
+            const right = next.edges[i];
+            if (left.id !== right.id || left.parentId !== right.parentId
+                || JSON.stringify(left.from) !== JSON.stringify(right.from)
+                || JSON.stringify(left.to) !== JSON.stringify(right.to)
+                || JSON.stringify(left.data) !== JSON.stringify(right.data)) return undefined;
+        }
+        return patch;
+    }
+
     render(document: EditorDocument) {
+        const previous = this.lastRendered;
+        if (previous) {
+            const patch = this.transformPatch(previous, document);
+            if (patch) {
+                this.applyTransformPatch(patch, document);
+                return;
+            }
+        }
+        this.renderFull(document);
+    }
+
+    private applyTransformPatch(
+        patch: Map<string, Partial<Record<(typeof TRANSFORM_KEYS)[number], number>>>,
+        document: EditorDocument,
+    ) {
+        this.projecting = true;
+        try {
+            for (const [id, delta] of patch) {
+                const runtime = this.runtimeById.get(id);
+                if (!runtime || runtime.destroyed) continue;
+                runtime.set(delta);
+                // 保持 models/transforms 弱表与新文档一致，后续 readInteraction 才不会读回旧变换。
+                const model = findDocumentNode(document.nodes, id);
+                if (model) {
+                    this.models.set(runtime, structuredClone(model));
+                    this.transforms.set(runtime, Object.fromEntries(
+                        TRANSFORM_KEYS.map((key) => [key, runtime[key]]),
+                    ));
+                }
+            }
+            for (const edge of document.edges) {
+                const connector = this.runtimeById.get(edge.id);
+                if (connector && connector instanceof Connector) connector.invalidate();
+            }
+            this.lastRendered = structuredClone(document);
+        } finally {
+            this.projecting = false;
+        }
+    }
+
+    private renderFull(document: EditorDocument) {
         this.projecting = true;
         const selection = (this.app.editor?.list as IUI[] ?? []).map((node) => this.ids.get(node));
         try {
@@ -296,6 +405,7 @@ export class LeaferDocumentAdapter {
                 return node ? [node] : [];
             });
             if (selected.length) this.app.editor?.select(selected);
+            this.lastRendered = structuredClone(document);
         } finally {
             this.projecting = false;
         }

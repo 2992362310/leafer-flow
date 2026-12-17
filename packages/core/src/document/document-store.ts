@@ -1,4 +1,4 @@
-import { createDocument, validateDocument, type DocumentEdge, type DocumentNode, type EditorDocument } from "./model";
+import { createDocument, documentsEqual, validateDocument, type DocumentEdge, type DocumentNode, type EditorDocument } from "./model";
 
 export type DocumentChangeOrigin = "command" | "interaction" | "load" | "history";
 export interface DocumentChange {
@@ -8,7 +8,8 @@ export interface DocumentChange {
 }
 
 export interface DocumentProjection {
-    apply(document: EditorDocument, origin: DocumentChangeOrigin): void;
+  /** 投影方必须把 document 当作只读：commit 直接传入即将成为新 state 的对象，不再额外克隆。 */
+  apply(document: EditorDocument, origin: DocumentChangeOrigin): void;
 }
 
 export class DocumentStore {
@@ -86,10 +87,10 @@ export class DocumentStore {
 
     private commit(document: unknown, origin: DocumentChangeOrigin, label: string): boolean {
         validateDocument(document);
-        if (JSON.stringify(this.state) === JSON.stringify(document)) return false;
+        if (documentsEqual(this.state, document)) return false;
         const next = structuredClone(document);
         try {
-            this.projection?.apply(structuredClone(next), origin);
+            this.projection?.apply(next, origin);
         } catch (error) {
             try {
                 this.projection?.apply(this.snapshot(), "history");

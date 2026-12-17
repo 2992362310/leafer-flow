@@ -398,6 +398,28 @@ test('editor-internal simulate elements are neither rendered nor persisted as do
   );
 });
 
+test('projection patches transform-only edits in place and rebuilds on structural changes', () => {
+  const { adapter } = createNodeProjection();
+  const makeDoc = (x, extra = {}) => ({
+    schema: 'leafer-flow.document', version: 6, id: 'doc',
+    nodes: [{ id: 'rect', type: 'Rect', version: 1, data: { x, y: 0, width: 40, height: 30, ...extra }, children: [] }],
+    edges: [], assets: {}, settings: {},
+  });
+  adapter.render(makeDoc(0));
+  const original = adapter.getNode('rect');
+  assert.ok(original);
+
+  // 仅 transform 变化：就地 patch，runtime 对象身份保持不变。
+  adapter.render(makeDoc(12));
+  assert.equal(adapter.getNode('rect'), original, 'unchanged node runtime is reused');
+  assert.equal(original.x, 12, 'transform applied in place');
+
+  // 非 transform 字段变化：回退全量重建。
+  const rebuiltBefore = adapter.getNode('rect');
+  adapter.render(makeDoc(12, { fill: 'red' }));
+  assert.notEqual(adapter.getNode('rect'), rebuiltBefore, 'structural/data change forces full rebuild');
+});
+
 test('document transactions validate references and discard failed edits', () => {
   const { document, commands } = createDocumentRuntime();
   commands.insertNode({ id: 'node', type: 'Rect', version: 1, data: { fill: 'red' }, children: [] });

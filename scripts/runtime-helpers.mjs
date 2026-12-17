@@ -267,6 +267,7 @@ function createNodeProjection() {
       this.children = [];
       children.forEach(child => this.add(child));
     }
+    set(data) { Object.assign(this, structuredClone(data)); }
     add(data) {
       const child = data instanceof View ? data : new View(data);
       child.parent = this;
@@ -287,6 +288,8 @@ function createNodeProjection() {
   class Connector extends View {
     setState(state) { this.state = structuredClone(state); }
     getState() { return this.state; }
+    invalidate() { this.invalidated = (this.invalidated ?? 0) + 1; }
+    destroy() { this.destroyed = true; }
   }
   const app = {
     tree: new View({ tag: 'Group' }),

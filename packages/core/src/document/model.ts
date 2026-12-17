@@ -51,6 +51,39 @@ export interface EditorDocument {
   settings: JsonObject;
 }
 
+/**
+ * 结构等价判断，语义与 `JSON.stringify(a) === JSON.stringify(b)` 一致，
+ * 但会在首个差异处提前返回，且不分配整份文档的字符串。文档经过
+ * validateDocument 校验后只含有限数字与纯 JSON 值，因此可逐值比较。
+ */
+function jsonValueEqual(a: JsonValue, b: JsonValue): boolean {
+  if (a === b) return true;
+  if (typeof a !== typeof b || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!jsonValueEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (typeof a === "object" && typeof b === "object") {
+    const aKeys = Object.keys(a);
+    const bKeys = Object.keys(b);
+    if (aKeys.length !== bKeys.length) return false;
+    for (let i = 0; i < aKeys.length; i++) {
+      // JSON.stringify 按插入顺序序列化，键顺序不同也视为不同。
+      if (aKeys[i] !== bKeys[i]) return false;
+      if (!jsonValueEqual(a[aKeys[i]], b[bKeys[i]])) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+export function documentsEqual(a: EditorDocument, b: EditorDocument): boolean {
+  return jsonValueEqual(a as unknown as JsonValue, b as unknown as JsonValue);
+}
+
 export function createDocument(): EditorDocument {
   return {
     schema: "leafer-flow.document",
