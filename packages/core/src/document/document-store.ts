@@ -1,4 +1,5 @@
-import { createDocument, documentsEqual, validateDocument, type DocumentEdge, type DocumentNode, type EditorDocument } from "./model";
+import { createDocument, validateDocument, type DocumentEdge, type DocumentNode, type EditorDocument } from "./model";
+import { clone, produce } from "./persistent";
 
 export type DocumentChangeOrigin = "command" | "interaction" | "load" | "history";
 export interface DocumentChange {
@@ -22,13 +23,14 @@ export class DocumentStore {
 
     constructor(initial: EditorDocument = createDocument()) {
         validateDocument(initial);
-        this.state = structuredClone(initial);
+        this.state = clone(initial);
     }
 
     get revision() { return this.revisionValue; }
 
+    /** Shared immutable root. Callers must never mutate it. */
     snapshot(): EditorDocument {
-        return structuredClone(this.state);
+        return this.state;
     }
 
     getNode(id: string): DocumentNode | undefined {
@@ -40,13 +42,12 @@ export class DocumentStore {
             }
         };
         const node = find(this.state.nodes);
-        return node ? structuredClone(node) : undefined;
+        return node;
     }
 
     /** Read a single edge by id without snapshotting the whole document. */
     getEdge(id: string): DocumentEdge | undefined {
-        const edge = this.state.edges.find((item) => item.id === id);
-        return edge ? structuredClone(edge) : undefined;
+        return this.state.edges.find((item) => item.id === id);
     }
 
     connect(projection: DocumentProjection) {
@@ -69,12 +70,7 @@ export class DocumentStore {
         this.beforeTransaction?.();
         this.editing = true;
         try {
-            const draft = this.snapshot();
-            const result: unknown = edit(draft);
-            if (result && typeof (result as PromiseLike<unknown>).then === "function") {
-                throw new Error("Document transactions must be synchronous");
-            }
-            return this.commit(draft, "command", label);
+            return this.commit(produce(this.state, edit), "command", label, false);
         } finally {
             this.editing = false;
         }
@@ -82,18 +78,25 @@ export class DocumentStore {
 
     replace(document: unknown, origin: DocumentChangeOrigin, label: string): boolean {
         if (this.editing) throw new Error("Cannot replace a document inside a transaction");
-        return this.commit(document, origin, label);
+        validateDocument(document);
+        return this.commit(clone(document), origin, label, true);
     }
 
-    private commit(document: unknown, origin: DocumentChangeOrigin, label: string): boolean {
-        validateDocument(document);
-        if (documentsEqual(this.state, document)) return false;
-        const next = structuredClone(document);
+    /** Adopt a trusted shared root without cloning it. */
+    adopt(document: EditorDocument, origin: DocumentChangeOrigin, label: string): boolean {
+        if (this.editing) throw new Error("Cannot replace a document inside a transaction");
+        return this.commit(document, origin, label, true);
+    }
+
+    private commit(next: EditorDocument, origin: DocumentChangeOrigin, label: string, trusted: boolean): boolean {
+        if (!trusted) validateDocument(next);
+        if (next === this.state) return false;
+        const previous = this.state;
         try {
             this.projection?.apply(next, origin);
         } catch (error) {
             try {
-                this.projection?.apply(this.snapshot(), "history");
+                this.projection?.apply(previous, "history");
             } catch (rollbackError) {
                 throw new AggregateError([error, rollbackError], "Document projection and rollback failed");
             }

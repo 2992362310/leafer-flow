@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadModule, builtinRequire, createHistory, createDocumentRuntime, createNodeProjection } from './runtime-helpers.mjs';
 
+const { clone } = loadModule('packages/core/src/document/persistent.ts');
+
 test('element commands move selected roots once and respect locked ancestors', () => {
   const { document, commands } = createDocumentRuntime();
   commands.insertNode({
@@ -89,7 +91,7 @@ test('template flow graphs become one document transaction with mapped endpoints
   };
   const revision = document.revision;
   const inserted = commands.insertFlowGraph(graph, _kind => ({ fill: '#fff', stroke: '#000', strokeWidth: 2 }), { connectorRouteType: 'bezier' });
-  const snapshot = document.snapshot();
+  const snapshot = clone(document.snapshot());
   assert.equal(document.revision, revision + 1);
   assert.equal(inserted.nodeIds.length, 2);
   assert.equal(inserted.edgeCount, 1);
@@ -223,7 +225,7 @@ test('batch node insertion and node connectors use atomic document commands', ()
 
 test('element state projects to custom nodes and survives connector interaction readback', () => {
   const { document, adapter } = createNodeProjection();
-  const snapshot = document.snapshot();
+  const snapshot = clone(document.snapshot());
   snapshot.nodes = [{ id: 'custom', type: 'example.unknown', version: 2, data: { visible: false, locked: true, zIndex: 5 }, children: [] }];
   snapshot.edges = [{ id: 'edge', parentId: null, from: { x: 1, y: 2 }, to: { x: 10, y: 20 }, data: { visible: false, locked: true, zIndex: 6 } }];
   adapter.render(snapshot);
@@ -352,7 +354,7 @@ test('connector labels and waypoints are document data and undo as operations', 
 
 test('node projection preserves unknown node data and logical children through placeholder interactions', () => {
   const { document, adapter } = createNodeProjection();
-  const snapshot = document.snapshot();
+  const snapshot = clone(document.snapshot());
   snapshot.nodes = [{
     id: 'custom', type: 'example.unknown', version: 4,
     data: { x: 12, y: 18, metadata: { retained: true }, title: 'Original' },
@@ -378,7 +380,7 @@ test('node projection preserves unknown node data and logical children through p
 
 test('editor-internal simulate elements are neither rendered nor persisted as document nodes', () => {
   const { document, adapter, app } = createNodeProjection();
-  const snapshot = document.snapshot();
+  const snapshot = clone(document.snapshot());
   snapshot.nodes = [
     { id: 'rect', type: 'Rect', version: 1, data: { x: 0, y: 0, width: 40, height: 30 }, children: [] },
   ];
@@ -488,7 +490,7 @@ test('document transactions validate references and discard failed edits', () =>
   const { document, commands } = createDocumentRuntime();
   commands.insertNode({ id: 'node', type: 'Rect', version: 1, data: { fill: 'red' }, children: [] });
   const revision = document.revision;
-  const copy = document.snapshot();
+  const copy = clone(document.snapshot());
   copy.nodes[0].data.fill = 'blue';
   assert.equal(document.snapshot().nodes[0].data.fill, 'red');
   assert.throws(() => document.transact('invalid', draft => {
@@ -526,7 +528,7 @@ test('document history observes commits, restores settings and resets on load', 
   assert.equal(document.snapshot().settings.route, undefined);
   history.redo();
   assert.equal(document.snapshot().settings.route, 'bezier');
-  const loaded = document.snapshot();
+  const loaded = clone(document.snapshot());
   loaded.id = 'another-document';
   document.replace(loaded, 'load', 'Open document');
   assert.equal(history.undoCount, 1);
@@ -535,11 +537,11 @@ test('document history observes commits, restores settings and resets on load', 
 
 test('history records style, text, nested data and subpixel changes', () => {
   const state = createHistory([{ tag: 'Group', x: 0, children: [{ text: 'before', fill: 'red' }] }]);
-  state.children[0].children[0].fill = 'blue';
+  state.update(draft => { draft[0].children[0].fill = 'blue'; });
   state.history.save();
-  state.children[0].children[0].text = 'after';
+  state.update(draft => { draft[0].children[0].text = 'after'; });
   state.history.save();
-  state.children[0].x = 0.1;
+  state.update(draft => { draft[0].x = 0.1; });
   state.history.save();
   assert.equal(state.history.undoCount, 4);
   state.history.save();
@@ -554,42 +556,31 @@ test('history records style, text, nested data and subpixel changes', () => {
   assert.equal(state.children[0].children[0].fill, 'blue');
 });
 
-test('history skips redundant snapshots when revision is unchanged', () => {
-  let revision = 0;
-  let data = { id: 'doc', nodes: [{ id: 'node', data: { x: 0 } }], assets: {} };
-  let snapshots = 0;
-  const { HistoryManager } = loadModule('packages/core/src/core/history.ts');
-  const document = {
-    get revision() { return revision; },
-    snapshot() { snapshots++; return structuredClone(data); },
-    subscribe() { return () => { }; },
-    replace(next) { data = structuredClone(next); revision++; },
-  };
-  const history = new HistoryManager(document);
-  assert.equal(snapshots, 1);
+test('history stores shared roots and skips unchanged ones', () => {
+  const state = createHistory([{ x: 0 }]);
+  const first = state.children;
+  state.history.save();
+  assert.equal(state.history.undoCount, 1);
 
-  history.save();
-  history.save();
-  assert.equal(snapshots, 1, 'explicit saves at the same revision reuse the cached state');
-  assert.equal(history.undoCount, 1);
+  state.update(draft => { draft[0].x = 1; });
+  const second = state.children;
+  assert.notEqual(second, first, 'changed root is a new shared reference');
+  state.history.save();
+  assert.equal(state.history.undoCount, 2);
 
-  data.nodes[0].data.x = 1;
-  revision++;
-  history.save();
-  assert.equal(snapshots, 2);
-  assert.equal(history.undoCount, 2);
-
-  assert.equal(history.undo(), true);
-  assert.equal(data.nodes[0].data.x, 0);
-  history.save();
-  assert.equal(snapshots, 2, 'undo records the restored revision without resnapshotting');
+  state.history.save();
+  assert.equal(state.history.undoCount, 2, 'same root is not stored twice');
+  assert.equal(state.history.undo(), true);
+  assert.equal(state.children, first, 'undo adopts the previous root by reference');
+  state.history.save();
+  assert.equal(state.history.undoCount, 1, 'restored root does not add an entry');
 });
 
 test('nested history batches commit once', () => {
   const state = createHistory([{ x: 0 }]);
   state.history.beginTransaction();
   state.history.beginTransaction();
-  state.children[0].x = 1;
+  state.update(draft => { draft[0].x = 1; });
   state.history.save();
   state.history.endTransaction();
   assert.equal(state.history.undoCount, 1);
@@ -601,7 +592,7 @@ test('cancelled history batch rolls back to the pre-transaction snapshot', () =>
   const state = createHistory([{ x: 0 }]);
   state.history.beginTransaction();
   state.history.beginTransaction();
-  state.children[0].x = 5;
+  state.update(draft => { draft[0].x = 5; });
   state.history.save();
   assert.equal(state.children[0].x, 5);
   assert.equal(state.history.rollbackTransaction(), true);
@@ -632,7 +623,7 @@ test('flow container validates layout settings and nests children', () => {
   commands.insertNode({
     id: 'child-1', type: 'Rect', version: 1, data: { width: 40, height: 40 }, children: [],
   }, containerId);
-  const snapshot = document.snapshot();
+  const snapshot = clone(document.snapshot());
   const container = snapshot.nodes.find(node => node.id === 'container-1');
   assert.equal(container.children.length, 1);
   assert.equal(container.children[0].id, 'child-1');

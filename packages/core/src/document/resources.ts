@@ -2,6 +2,7 @@ import type { DocumentStore } from "./document-store";
 import type { DocumentAsset, DocumentNode, EditorDocument, JsonValue } from "./model";
 import { BinaryAssetStore } from "./binary-asset-store";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { clone } from "./persistent";
 
 export interface ResourceLimits {
   maxAssetBytes: number;
@@ -187,7 +188,7 @@ export class ResourceService {
       if ((await hashBlob(file, asset.mimeType)) !== asset.id)
         throw new Error("Imported resource hash mismatch");
       this.cacheAsset(asset, file);
-      return structuredClone(asset);
+      return clone(asset);
     } catch (error) {
       if (previous) await this.storage.put(asset.id, previous);
       else await this.storage.delete(asset.id);
@@ -206,7 +207,7 @@ export class ResourceService {
         throw new Error(`Resource id collision: ${asset.id}`);
       }
       aliases.set(asset.id, asset.id);
-      if (!existing) draft.assets[asset.id] = structuredClone(asset);
+      if (!existing) draft.assets[asset.id] = clone(asset);
     }
     this.validate(draft);
     return aliases;
@@ -281,7 +282,7 @@ export class ResourceService {
       ) {
         throw new Error(`Retained resource id collision: ${id}`);
       }
-      assets.set(id, structuredClone(asset));
+      assets.set(id, clone(asset));
     }
     for (const [id, asset] of assets)
       this.retained.set(id, { count: (this.retained.get(id)?.count ?? 0) + 1, asset });
@@ -352,7 +353,7 @@ export class ResourceService {
   private cacheAsset(asset: DocumentAsset, file: Blob) {
     this.assertActive();
     if (!this.cache.has(asset.id))
-      this.cache.set(asset.id, { asset: structuredClone(asset), url: URL.createObjectURL(file) });
+      this.cache.set(asset.id, { asset: clone(asset), url: URL.createObjectURL(file) });
   }
 
   private assertActive() {

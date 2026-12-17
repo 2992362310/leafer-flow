@@ -29,6 +29,13 @@ Object.defineProperty(SHARED_DEPS, './core/ui-transitions', {
     return uiTransitionsModule;
   },
 });
+let persistentModule = null;
+Object.defineProperty(SHARED_DEPS, './persistent', {
+  get() {
+    if (!persistentModule) persistentModule = loadModule('packages/core/src/document/persistent.ts');
+    return persistentModule;
+  },
+});
 
 /**
  * Transpiled output + V8 code cache are persisted per source file so that each
@@ -167,19 +174,31 @@ function loadModule(filename, dependencies = {}, globals = {}) {
 
 
 function createHistory(initial) {
+  const { produce } = loadModule('packages/core/src/document/persistent.ts');
   let children = structuredClone(initial);
+  let revision = 0;
   let failRestore = false;
   const { HistoryManager } = loadModule('packages/core/src/core/history.ts');
   const document = {
-    snapshot: () => structuredClone(children),
+    get revision() { return revision; },
+    snapshot: () => children,
     subscribe: () => () => { },
+    adopt(data) {
+      if (failRestore) throw new Error('restore failed');
+      children = data;
+      revision++;
+      return true;
+    },
     replace(data) {
       if (failRestore) throw new Error('restore failed');
       children = structuredClone(data);
+      revision++;
+      return true;
     },
   };
   return {
     history: new HistoryManager(document),
+    update(recipe) { children = produce(children, recipe); revision++; return children; },
     get children() { return children; },
     set failRestore(value) { failRestore = value; },
   };

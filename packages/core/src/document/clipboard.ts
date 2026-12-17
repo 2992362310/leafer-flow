@@ -1,6 +1,7 @@
 import type { DocumentEdge, DocumentNode, EditorDocument } from "./model";
 import { collectResourceReferences, type ResourceService } from "./resources";
 import { DocumentStore } from "./document-store";
+import { clone } from "./persistent";
 
 interface ClipboardPayload {
   nodes: DocumentNode[];
@@ -43,7 +44,7 @@ export class DocumentClipboard {
       const cloneNode = (node: DocumentNode): DocumentNode => {
         const id = crypto.randomUUID();
         nodeIds.set(node.id, id);
-        const copy = structuredClone(node);
+        const copy = clone(node);
         copy.id = id;
         this.resources.remapNode(copy, aliases);
         copy.children = node.children.map(cloneNode);
@@ -58,7 +59,7 @@ export class DocumentClipboard {
       }
       for (const edge of this.payload!.edges) edgeIds.set(edge.id, crypto.randomUUID());
       const edges = this.payload!.edges.map((edge) => {
-        const copy = structuredClone(edge);
+        const copy = clone(edge);
         copy.id = edgeIds.get(edge.id)!;
         copy.parentId = edge.parentId ? nodeIds.get(edge.parentId) ?? null : null;
         for (const endpoint of [copy.from, copy.to]) {
@@ -114,9 +115,9 @@ export class DocumentClipboard {
     const allNodeIds = new Set<string>();
     const collect = (items: DocumentNode[]): DocumentNode[] => items.flatMap((node) => {
       const explicitlySelected = selected.has(node.id);
-      const children = explicitlySelected ? structuredClone(node.children) : collect(node.children);
+      const children = explicitlySelected ? clone(node.children) : collect(node.children);
       if (!explicitlySelected && !children.length) return [];
-      const copy = structuredClone(node);
+      const copy = clone(node);
       copy.children = children;
       allNodeIds.add(node.id);
       const addDescendantIds = (descendants: DocumentNode[]) => {
@@ -138,7 +139,7 @@ export class DocumentClipboard {
       if (selected.has(edge.id)) return true;
       return "nodeId" in edge.from && "nodeId" in edge.to
         && allNodeIds.has(edge.from.nodeId) && allNodeIds.has(edge.to.nodeId);
-    }).map((edge) => structuredClone(edge));
+    }).map((edge) => clone(edge));
     if (directlySelectedEdges.some((edge) => !edges.some((copy) => copy.id === edge.id))) {
       throw new Error("Copy the nodes connected to a selected edge");
     }
@@ -152,7 +153,7 @@ export class DocumentClipboard {
     labels(nodes);
     const references = collectResourceReferences({ ...document, nodes, edges, settings: {} });
     const assets: EditorDocument["assets"] = {};
-    for (const id of references) assets[id] = structuredClone(document.assets[id]!);
+    for (const id of references) assets[id] = clone(document.assets[id]!);
     const releaseResources = this.resources.retain(Object.keys(assets));
     this.releaseResources?.();
     this.releaseResources = releaseResources;

@@ -8,6 +8,30 @@ const IDB_STORE_NAME = "autosave";
 const IDB_KEY = "current";
 const DEBOUNCE_MS = 1000;
 const LOCALSTORAGE_SIZE_LIMIT = 3 * 1024 * 1024; // 3MB — localStorage 安全线
+const jsonCache = new WeakMap<object, string>();
+
+/** Serialize JSON-shaped state, reusing fragments of objects that kept their identity. */
+function serializeDocument(value: unknown): string {
+  const encode = (input: unknown): string | undefined => {
+    if (input === null || typeof input !== "object") return JSON.stringify(input);
+    const cached = jsonCache.get(input);
+    if (cached !== undefined) return cached;
+    let output: string;
+    if (Array.isArray(input)) {
+      output = `[${input.map((item) => encode(item) ?? "null").join(",")}]`;
+    } else {
+      const parts: string[] = [];
+      for (const [key, item] of Object.entries(input)) {
+        const encoded = encode(item);
+        if (encoded !== undefined) parts.push(`${JSON.stringify(key)}:${encoded}`);
+      }
+      output = `{${parts.join(",")}}`;
+    }
+    jsonCache.set(input, output);
+    return output;
+  };
+  return encode(value) ?? "null";
+}
 
 export class AutoSave {
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -54,7 +78,7 @@ export class AutoSave {
       if (revision === this.pendingRevision && this.pendingSave) return this.pendingSave;
     }
 
-    const json = JSON.stringify(this.document.snapshot());
+    const json = serializeDocument(this.document.snapshot());
     const task = this.writeQueue.then(() => this.persist(json));
     this.writeQueue = task;
     this.saves.add(task);

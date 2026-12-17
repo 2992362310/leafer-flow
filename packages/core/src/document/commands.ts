@@ -8,6 +8,7 @@ import { edgeToConnectorState } from "../core/flow-graph";
 import { chooseAutoPort } from "../core/connector-ports";
 import type { FlowNodeKind } from "../core/flow-node-shape";
 import { FLOW_NODE_DOCUMENT_TYPE } from "../core/builtin-node-types";
+import { clone } from "./persistent";
 
 export interface PresentationPatch {
   x?: number; y?: number; width?: number; height?: number; rotation?: number; scale_x?: number; scale_y?: number;
@@ -106,7 +107,7 @@ export class DocumentCommands {
 
   updateSettings(patch: JsonObject) {
     return this.document.transact("Update document settings", (draft) => {
-      Object.assign(draft.settings, structuredClone(patch));
+      Object.assign(draft.settings, clone(patch));
     });
   }
 
@@ -117,7 +118,7 @@ export class DocumentCommands {
       id: crypto.randomUUID(),
       type,
       version: definition.version,
-      data: { ...structuredClone(definition.defaults ?? {}), ...structuredClone(data) },
+      data: { ...clone(definition.defaults ?? {}), ...clone(data) },
       children: [],
     };
     return this.insertNode(node, parentId);
@@ -135,7 +136,7 @@ export class DocumentCommands {
     if (!nodes.length && !edges.length) return { nodes: [], edges: [] };
     this.assertContainer(parentId);
     const validate = (item: DocumentNode) => {
-      this.nodeTypes.get(item.type, item.version)?.validate?.(structuredClone(item.data));
+      this.nodeTypes.get(item.type, item.version)?.validate?.(clone(item.data));
       item.children.forEach(validate);
     };
     nodes.forEach(validate);
@@ -144,15 +145,15 @@ export class DocumentCommands {
       if (parentId && !parent) throw new Error(`Unknown parent: ${parentId}`);
       const aliases = this.resources.attach(draft, assets);
       for (const node of nodes) {
-        const inserted = structuredClone(node);
+        const inserted = clone(node);
         this.resources.remapNode(inserted, aliases);
         (parent?.children ?? draft.nodes).push(inserted);
       }
-      for (const edge of edges) draft.edges.push(structuredClone(edge));
+      for (const edge of edges) draft.edges.push(clone(edge));
     });
     return {
-      nodes: nodes.map((node) => ({ id: node.id, node: structuredClone(node) })),
-      edges: edges.map((edge) => ({ id: edge.id, edge: structuredClone(edge) })),
+      nodes: nodes.map((node) => ({ id: node.id, node: clone(node) })),
+      edges: edges.map((edge) => ({ id: edge.id, edge: clone(edge) })),
     };
   }
 
@@ -160,8 +161,8 @@ export class DocumentCommands {
     return this.document.transact("Update node", (draft) => {
       const node = this.find(draft.nodes, id);
       if (!node) throw new Error(`Unknown node: ${id}`);
-      Object.assign(node.data, structuredClone(patch));
-      this.nodeTypes.get(node.type, node.version)?.validate?.(structuredClone(node.data));
+      Object.assign(node.data, clone(patch));
+      this.nodeTypes.get(node.type, node.version)?.validate?.(clone(node.data));
     });
   }
 
@@ -170,7 +171,7 @@ export class DocumentCommands {
       const node = this.find(draft.nodes, id);
       if (!node) throw new Error(`Unknown node: ${id}`);
       if (value === undefined) delete node.data.customData;
-      else node.data.customData = structuredClone(value);
+      else node.data.customData = clone(value);
     });
   }
 
@@ -181,8 +182,8 @@ export class DocumentCommands {
       for (const [id, patch] of entries) {
         const node = this.find(draft.nodes, id);
         if (!node) throw new Error(`Unknown node: ${id}`);
-        Object.assign(node.data, structuredClone(patch));
-        this.nodeTypes.get(node.type, node.version)?.validate?.(structuredClone(node.data));
+        Object.assign(node.data, clone(patch));
+        this.nodeTypes.get(node.type, node.version)?.validate?.(clone(node.data));
       }
     });
     return entries.length;
@@ -244,7 +245,7 @@ export class DocumentCommands {
             }
           }
           if (changed) count++;
-          this.nodeTypes.get(node.type, node.version)?.validate?.(structuredClone(node.data));
+          this.nodeTypes.get(node.type, node.version)?.validate?.(clone(node.data));
           continue;
         }
         const edge = draft.edges.find((item) => item.id === id);
@@ -422,7 +423,7 @@ export class DocumentCommands {
           y: item.y,
           width: item.width,
           height: item.height,
-          style: structuredClone(item.style ?? styleOf(item.kind)),
+          style: clone(item.style ?? styleOf(item.kind)),
         } as JsonObject,
         children: [],
       } satisfies DocumentNode;
@@ -459,18 +460,18 @@ export class DocumentCommands {
       return [{
         id,
         parentId: null,
-        from: { nodeId: fromId, port: structuredClone((opt1 ?? {}) as JsonObject) },
-        to: { nodeId: toId, port: structuredClone((opt2 ?? {}) as JsonObject) },
-        data: structuredClone(data as JsonObject),
+        from: { nodeId: fromId, port: clone((opt1 ?? {}) as JsonObject) },
+        to: { nodeId: toId, port: clone((opt2 ?? {}) as JsonObject) },
+        data: clone(data as JsonObject),
       }];
     });
     const labels = nodes.filter((node) => node.label).length;
     const nodeIds = nodes.filter((node) => node.type === FLOW_NODE_DOCUMENT_TYPE).map((node) => node.id);
     this.document.transact("Insert template graph", (draft) => {
-      for (const node of nodes) this.nodeTypes.get(node.type, node.version)?.validate?.(structuredClone(node.data));
-      draft.nodes.push(...structuredClone(nodes));
-      draft.edges.push(...structuredClone(edges));
-      if (settings) Object.assign(draft.settings, structuredClone(settings));
+      for (const node of nodes) this.nodeTypes.get(node.type, node.version)?.validate?.(clone(node.data));
+      draft.nodes.push(...clone(nodes));
+      draft.edges.push(...clone(edges));
+      if (settings) Object.assign(draft.settings, clone(settings));
     });
     return { nodeIds, edgeCount: edges.length, labelCount: labels };
   }

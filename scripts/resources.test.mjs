@@ -86,7 +86,7 @@ test('document packages stream binary assets and restore metadata-only documents
   );
   const imported = await archive.importDocumentPackage(file, restored.resources);
   restored.document.replace(imported, 'load', 'Package');
-  assert.deepEqual(structuredClone(imported), snapshot);
+  assert.deepEqual(structuredClone(imported), structuredClone(snapshot));
   assert.equal(await (await restored.resources.getBlob(asset.id)).text(), 'media bytes');
   assert.equal(JSON.stringify(imported).includes('base64'), false);
   await assert.rejects(archive.importDocumentPackage(new Blob(['invalid']), restored.resources));
