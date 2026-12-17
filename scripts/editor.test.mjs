@@ -216,3 +216,42 @@ test('collapsible toolbar keeps toggling after drags and small click jitter', ()
   clickCollapsed();
   assert.equal(isCollapsed.value, false, '拖拽后的下一次点击仍应展开');
 });
+
+test('connector tool starts drawing instead of opening the connector panel', () => {
+  const { useEditorCommands } = loadModule('packages/ui/src/composables/useEditorCommands.ts', {
+    '../shortcuts': { useEditorShortcuts: () => ({ syncCurrentTool() { } }) },
+    '@leafer-flow/core/constants': { TOOL_NAME: { DRAW_ARROW: 'draw_arrow', SELECT: 'select' } },
+  });
+  const panelRequests = [];
+  const executions = [];
+  const logs = [];
+  const editor = {
+    panels: {
+      request(id, action) { panelRequests.push([id, action]); },
+    },
+    execute(evt) { executions.push(evt); },
+    commands: {
+      get() { return undefined; },
+      async execute() { return { success: true }; },
+    },
+  };
+  const activeTool = { value: 'select' };
+  const commands = useEditorCommands({
+    editor: { value: editor },
+    logRef: { value: { addLog(entry) { logs.push(entry); } } },
+    activeTool,
+    toolShortcuts: { value: {} },
+    refreshEditorStats() { },
+  });
+
+  commands.activateTool('draw_arrow', 'select');
+  assert.deepEqual(panelRequests, [], '点击连接线不应打开连线中心');
+  assert.equal(executions.length, 1);
+  assert.equal(executions[0].command, 'draw_arrow');
+  assert.equal(activeTool.value, 'draw_arrow', '连接线进入绘制态');
+  assert.equal(logs.at(-1).message, '开始执行工具: draw_arrow');
+
+  commands.activateTool('draw_arrow', 'draw_arrow');
+  assert.equal(executions.length, 1, '绘制中重复点击不应重启工具');
+  assert.deepEqual(panelRequests, [], '重复点击也不应打开面板');
+});

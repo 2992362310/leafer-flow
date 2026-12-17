@@ -482,14 +482,56 @@ test('keyed render adds, updates and removes connectors in place', () => {
   const connector = adapter.getNode('edge');
   assert.ok(connector, 'new connector is rendered');
   assert.equal(adapter.getNode('from'), from, 'node survives connector insert');
+  const state = connector.getState();
+  assert.equal(state.mode, 'node', 'document endpoints stay bound to nodes');
+  assert.equal(state.fromId, from.innerId, 'from endpoint resolves to the runtime node');
+  assert.equal(state.toId, adapter.getNode('to').innerId, 'to endpoint resolves to the runtime node');
+  const roundTrip = adapter.readInteraction(makeDoc([edge()]));
+  assert.equal(roundTrip.edges[0].from.nodeId, 'from', 'node endpoint survives interaction readback');
+  assert.equal(roundTrip.edges[0].from.port.side, 'right');
+  assert.equal(roundTrip.edges[0].from.port.percent, 0.5);
+  assert.equal(roundTrip.edges[0].to.nodeId, 'to', 'node endpoint survives interaction readback');
+  assert.equal(roundTrip.edges[0].to.port.side, 'left');
+  assert.equal(roundTrip.edges[0].to.port.percent, 0.5);
 
   adapter.render(makeDoc([edge({ locked: true, waypoints: [{ x: 40, y: 5 }] })]));
   assert.equal(adapter.getNode('edge'), connector, 'connector state update preserves identity');
   assert.equal(connector.locked, true);
   assert.ok(connector.invalidated > 0, 'connector route is invalidated');
+  assert.equal(connector.getState().mode, 'node', 'node bindings survive state updates');
 
   adapter.render(makeDoc([]));
   assert.equal(adapter.getNode('edge'), undefined, 'deleted connector is detached');
+});
+
+test('mixed connector endpoints keep the bound node and free point through readback', () => {
+  const { adapter } = createNodeProjection();
+  const document = {
+    schema: 'leafer-flow.document', version: 6, id: 'doc',
+    nodes: [
+      { id: 'from', type: 'Rect', version: 1, data: { x: 0, y: 0, width: 20, height: 10 }, children: [] },
+    ],
+    edges: [{
+      id: 'edge', parentId: null,
+      from: { nodeId: 'from', port: { side: 'right', percent: 0.5 } },
+      to: { x: 200, y: 30 },
+      data: {},
+    }],
+    assets: {},
+    settings: {},
+  };
+  adapter.render(document);
+  const connector = adapter.getNode('edge');
+  const state = connector.getState();
+  assert.equal(state.mode, 'mixed', 'one node and one point stay mixed');
+  assert.equal(state.fromId, adapter.getNode('from').innerId, 'bound endpoint resolves to the runtime node');
+  assert.deepEqual(state.toPoint, document.edges[0].to, 'free endpoint keeps its coordinates');
+  const roundTrip = adapter.readInteraction(document);
+  assert.equal(roundTrip.edges[0].from.nodeId, 'from', 'bound endpoint survives readback');
+  assert.equal(roundTrip.edges[0].from.port.side, 'right');
+  assert.equal(roundTrip.edges[0].from.port.percent, 0.5);
+  assert.equal(roundTrip.edges[0].to.x, 200, 'free endpoint survives readback');
+  assert.equal(roundTrip.edges[0].to.y, 30);
 });
 
 test('document transactions validate references and discard failed edits', () => {

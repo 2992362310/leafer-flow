@@ -61,15 +61,8 @@ export function useEditorCommands({
 
   function handleTool(evt: IExecuteCommand) {
     if (!editor.value) return;
-    if (evt.command === TOOL_NAME.DRAW_ARROW) {
-      // Always surface the connector hub; docked panels open as flyout.
-      editor.value.panels.request("connector-panel", "open");
-      // Already drawing: only surface the panel, don't restart the tool mid-stroke.
-      if (activeTool.value === TOOL_NAME.DRAW_ARROW) {
-        logRef.value?.addLog({ message: "连线中心已打开", level: "info" });
-        return;
-      }
-    }
+    // 已在绘制连接线时重复点击/按键不应中断当前笔画。
+    if (evt.command === TOOL_NAME.DRAW_ARROW && activeTool.value === TOOL_NAME.DRAW_ARROW) return;
     setCurrentTool(evt.command);
     editor.value.execute(evt, executeCallback);
     logRef.value?.addLog({ message: `开始执行工具: ${evt.command}`, level: "info" });

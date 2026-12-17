@@ -60,7 +60,7 @@ const viewTools = computed(() => {
   return toToolItems(items);
 });
 
-/** Keep connector as a first-class primary tool, not buried in shape groups. */
+/** Keep connector as a first-class primary drawing tool, not buried in shape groups. */
 const connectorTool = computed(() => {
   for (const group of props.groups ?? []) {
     const item = group.items.find((entry) => entry.tool === TOOL_NAME.DRAW_ARROW);
@@ -104,18 +104,6 @@ function handleClick(tool: string) {
     pre: currentTool.value,
   });
   changeTool(tool);
-}
-
-/** Connector: click again while active re-opens/focuses the connector panel without tool churn. */
-function handleConnectorClick() {
-  if (!connectorTool.value) return;
-  emit("tool", {
-    command: TOOL_NAME.DRAW_ARROW,
-    pre: currentTool.value,
-  });
-  if (currentTool.value !== TOOL_NAME.DRAW_ARROW) {
-    changeTool(TOOL_NAME.DRAW_ARROW);
-  }
 }
 
 function changeTool(tool: string) {
@@ -190,9 +178,9 @@ defineExpose({
       <span class="divider divider-horizontal mx-0 my-1"></span>
       <div class="tooltip tooltip-bottom" :data-tip="connectorTool.tip">
         <button
-          @click.prevent="handleConnectorClick"
+          @click.prevent="handleClick(connectorTool.tool)"
           :class="getButtonClass(connectorTool.tool)"
-          aria-label="连接线工具，打开连线中心"
+          :aria-label="connectorTool.tip"
         >
           <Icon :name="connectorTool.icon" class="h-5 w-5" />
           <span v-if="connectorTool.shortcut" class="absolute bottom-0.5 right-1 text-[9px] opacity-60 font-mono">{{

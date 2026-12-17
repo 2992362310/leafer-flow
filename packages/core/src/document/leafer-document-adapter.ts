@@ -498,8 +498,12 @@ export class LeaferDocumentAdapter {
     }
 
     private runtimeResolver(nodes: Map<string, IUI>) {
-        const byInnerId = new Map([...nodes.values()].map((node) => [String(node.innerId), node]));
-        return (id: unknown) => byInnerId.get(String(id));
+        const byId = new Map<string, IUI>();
+        for (const [documentId, node] of nodes) {
+            byId.set(documentId, node);
+            byId.set(String(node.innerId), node);
+        }
+        return (id: unknown) => byId.get(String(id));
     }
 
     private setConnectorState(connector: Connector, edge: DocumentEdge, resolve: (id: unknown) => IUI | undefined) {
