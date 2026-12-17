@@ -41,6 +41,46 @@ function findDocumentNode(nodes: DocumentNode[], id: string): DocumentNode | und
     return undefined;
 }
 
+function indexNodes(nodes: DocumentNode[]): Map<string, DocumentNode> {
+    const result = new Map<string, DocumentNode>();
+    const visit = (items: DocumentNode[]) => {
+        for (const node of items) {
+            result.set(node.id, node);
+            visit(node.children);
+        }
+    };
+    visit(nodes);
+    return result;
+}
+
+function nodeParents(nodes: DocumentNode[]): Map<string, string | null> {
+    const result = new Map<string, string | null>();
+    const visit = (items: DocumentNode[], parentId: string | null) => {
+        for (const node of items) {
+            result.set(node.id, parentId);
+            visit(node.children, node.id);
+        }
+    };
+    visit(nodes, null);
+    return result;
+}
+
+function nodeDepths(nodes: DocumentNode[]): Map<string, number> {
+    const result = new Map<string, number>();
+    const visit = (items: DocumentNode[], depth: number) => {
+        for (const node of items) {
+            result.set(node.id, depth);
+            visit(node.children, depth + 1);
+        }
+    };
+    visit(nodes, 0);
+    return result;
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+    return JSON.stringify(a) === JSON.stringify(b);
+}
+
 export class LeaferDocumentAdapter {
     private ids = new WeakMap<IUI, string>();
     private runtimeById = new Map<string, IUI>();
@@ -48,6 +88,8 @@ export class LeaferDocumentAdapter {
     private lastRendered?: EditorDocument;
     private visualChildren = new WeakSet<IUI>();
     private transforms = new WeakMap<IUI, Record<string, unknown>>();
+    private childOffsets = new Map<string, number>();
+    private connectorById = new Map<string, Connector>();
     private projecting = false;
 
     constructor(
@@ -252,8 +294,304 @@ export class LeaferDocumentAdapter {
                 this.applyTransformPatch(patch, document);
                 return;
             }
+            try {
+                if (this.keyedPatch(previous, document)) return;
+            } catch (error) {
+                // A partial patch must never leave the canvas inconsistent with the document.
+                console.error("Incremental document patch failed; rebuilding", error);
+            }
         }
         this.renderFull(document);
+    }
+
+    /**
+     * Keyed incremental render. Supports node/edge insert, delete, reparent, reorder,
+     * runtime-settable data changes and edge state changes. Visual structures that
+     * can only be produced by a full definition.render (e.g. composite flow nodes)
+     * deliberately fall back to renderFull.
+     */
+    private keyedPatch(previous: EditorDocument, next: EditorDocument): boolean {
+        if (previous.id !== next.id || previous.schema !== next.schema || previous.version !== next.version) return false;
+        if (!sameJson(previous.assets, next.assets) || !sameJson(previous.settings, next.settings)) return false;
+
+        const prevNodes = indexNodes(previous.nodes);
+        const nextNodes = indexNodes(next.nodes);
+        const parents = nodeParents(next.nodes);
+        const depths = nodeDepths(next.nodes);
+        const prevDepths = nodeDepths(previous.nodes);
+        const prevEdges = new Map(previous.edges.map((edge) => [edge.id, edge]));
+        const nextEdges = new Map(next.edges.map((edge) => [edge.id, edge]));
+
+        const dataNodes = new Set<string>();
+        const nodePatches = new Map<string, Record<string, unknown>>();
+        for (const [id, before] of prevNodes) {
+            const after = nextNodes.get(id);
+            if (!after) continue;
+            if (before.type !== after.type || before.version !== after.version) return false;
+            if (!sameJson(before.label, after.label)) return false;
+            if (!sameJson(before.data, after.data)) dataNodes.add(id);
+            const patch = this.dataPatch(before, after, next);
+            if (patch === null) return false;
+            if (patch && Object.keys(patch).length) nodePatches.set(id, patch);
+        }
+        for (const id of nextEdges.keys()) {
+            if (prevEdges.has(id) && !(this.runtimeById.get(id) instanceof Connector)) return false;
+        }
+
+        const addedNodes = [...nextNodes.values()]
+            .filter((node) => !prevNodes.has(node.id))
+            .sort((a, b) => (depths.get(a.id) ?? 0) - (depths.get(b.id) ?? 0));
+        const addedIds = new Set(addedNodes.map((node) => node.id));
+        const removedNodes = [...prevNodes.values()]
+            .filter((node) => !nextNodes.has(node.id))
+            .sort((a, b) => (prevDepths.get(b.id) ?? 0) - (prevDepths.get(a.id) ?? 0));
+        // Attaching/detaching connector labels has lifecycle side effects; rebuild for those cases.
+        if ([...addedNodes, ...removedNodes].some((node) => node.label)) return false;
+        const addedEdges = [...nextEdges.values()].filter((edge) => !prevEdges.has(edge.id));
+        const removedEdges = [...prevEdges.values()].filter((edge) => !nextEdges.has(edge.id));
+        const changedEdges = [...nextEdges.values()].filter((edge) => {
+            const before = prevEdges.get(edge.id);
+            return before !== undefined && !this.edgeEqual(before, edge);
+        });
+
+        const runtimes = new Map<string, IUI>();
+        for (const id of nextNodes.keys()) {
+            if (addedIds.has(id)) continue;
+            const runtime = this.runtimeById.get(id);
+            if (!runtime || runtime.destroyed) return false;
+            runtimes.set(id, runtime);
+        }
+        for (const node of addedNodes) {
+            const parentId = parents.get(node.id);
+            if (parentId && !runtimes.has(parentId) && !addedIds.has(parentId)) return false;
+        }
+
+        this.projecting = true;
+        try {
+            removedEdges.forEach((edge) => this.removeRuntime(edge.id));
+            removedNodes.forEach((node) => this.removeRuntime(node.id));
+
+            for (const node of addedNodes) {
+                const parentId = parents.get(node.id);
+                const parent = parentId ? runtimes.get(parentId) : this.app.tree;
+                if (!parent) return false;
+                const runtime = this.addNodeRuntime(next, node, parent, runtimes);
+                if (!runtime) return false;
+            }
+
+            for (const id of dataNodes) {
+                const runtime = runtimes.get(id);
+                const model = nextNodes.get(id);
+                if (!runtime || !model) continue;
+                const patch = nodePatches.get(id);
+                if (patch) runtime.set(patch);
+                this.rememberNode(model, runtime);
+                if (model.data.customData !== undefined) {
+                    (runtime as IUI & Record<string, unknown>)[CUSTOM_DATA_PROP] = structuredClone(model.data.customData);
+                } else {
+                    delete (runtime as IUI & Record<string, unknown>)[CUSTOM_DATA_PROP];
+                }
+            }
+
+            const resolver = this.runtimeResolver(runtimes);
+            for (const edge of addedEdges) {
+                if (!this.addConnector(next, edge, runtimes, resolver)) return false;
+            }
+            for (const edge of changedEdges) {
+                const connector = this.connectorById.get(edge.id);
+                if (!connector) return false;
+                connector.locked = edge.data.locked === true;
+                connector.visible = edge.data.visible !== false;
+                connector.zIndex = Number(edge.data.zIndex ?? 0);
+                this.setConnectorState(connector, edge, resolver);
+                connector.invalidate();
+            }
+
+            normalizeAtomicGroups(this.app.tree.children as IUI[]);
+            this.applyOrder(next, runtimes);
+            this.syncLabels(next, runtimes);
+            syncConnectorLabels(this.app);
+            this.lastRendered = structuredClone(next);
+            return true;
+        } finally {
+            this.projecting = false;
+        }
+    }
+
+    private dataPatch(before: DocumentNode, after: DocumentNode, document: EditorDocument): Record<string, unknown> | null | undefined {
+        if (sameJson(before.data, after.data)) return undefined;
+        const definition = this.nodeTypes.get(after.type, after.version);
+        if (!definition) {
+            const patch: Record<string, unknown> = {};
+            for (const key of TRANSFORM_KEYS) {
+                if (!sameJson(before.data[key], after.data[key])) patch[key] = after.data[key];
+            }
+            return patch;
+        }
+        const context = { resolveAsset: (id: string) => this.resources.resolve(id, document) };
+        const beforeView = definition.render(structuredClone(before), context);
+        const afterView = definition.render(structuredClone(after), context);
+        if (!sameJson(beforeView.children ?? [], afterView.children ?? [])) return null;
+        const patch: Record<string, unknown> = {};
+        const keys = new Set([...Object.keys(beforeView), ...Object.keys(afterView)]);
+        for (const key of keys) {
+            if (key === "children") continue;
+            if (!sameJson(beforeView[key], afterView[key])) patch[key] = afterView[key];
+        }
+        return patch;
+    }
+
+    private edgeEqual(before: DocumentEdge, after: DocumentEdge): boolean {
+        return before.parentId === after.parentId
+            && sameJson(before.from, after.from)
+            && sameJson(before.to, after.to)
+            && sameJson(before.data, after.data);
+    }
+
+    private encodeNode(document: EditorDocument, node: DocumentNode): JsonObject {
+        const definition = this.nodeTypes.get(node.type, node.version);
+        definition?.validate?.(structuredClone(node.data));
+        const view = definition ? definition.render(structuredClone(node), {
+            resolveAsset: (id) => this.resources.resolve(id, document),
+        }) : this.placeholder(node);
+        const visual = Array.isArray(view.children) ? view.children : [];
+        const children = [...visual, ...node.children.map((child) => this.encodeNode(document, child))];
+        this.childOffsets.set(node.id, visual.length);
+        return {
+            ...view,
+            ...(typeof node.data.locked === "boolean" ? { locked: node.data.locked } : {}),
+            ...(typeof node.data.visible === "boolean" ? { visible: node.data.visible } : {}),
+            ...(typeof node.data.zIndex === "number" ? { zIndex: node.data.zIndex } : {}),
+            ...(children.length ? { children } : {}),
+        };
+    }
+
+    private markVisual(runtime: IUI) {
+        this.visualChildren.add(runtime);
+        this.children(runtime).forEach((child) => this.markVisual(child));
+    }
+
+    private bindNode(node: DocumentNode, runtime: IUI, nodes: Map<string, IUI>) {
+        this.ids.set(runtime, node.id);
+        this.runtimeById.set(node.id, runtime);
+        this.rememberNode(node, runtime);
+        nodes.set(node.id, runtime);
+        if (node.data.customData !== undefined) {
+            (runtime as IUI & Record<string, unknown>)[CUSTOM_DATA_PROP] = structuredClone(node.data.customData);
+        }
+        const children = this.children(runtime);
+        const offset = this.childOffsets.get(node.id) ?? 0;
+        children.slice(0, offset).forEach((child) => this.markVisual(child));
+        node.children.forEach((child, index) => this.bindNode(child, children[offset + index], nodes));
+        this.nodeTypes.get(node.type, node.version)?.hydrate?.(runtime, node);
+    }
+
+    private addNodeRuntime(document: EditorDocument, node: DocumentNode, parent: App["tree"] | IUI, nodes: Map<string, IUI>): IUI | undefined {
+        if (node.type === INTERNAL_SIMULATE_TAG) return undefined;
+        const before = this.children(parent).length;
+        (parent as App["tree"]).add(this.encodeNode(document, node));
+        const runtime = this.children(parent)[before];
+        if (!runtime) return undefined;
+        this.bindNode(node, runtime, nodes);
+        return runtime;
+    }
+
+    private removeRuntime(id: string) {
+        const runtime = this.runtimeById.get(id);
+        if (!runtime) return;
+        if (!runtime.destroyed) {
+            (runtime as IUI & { remove?(): void }).remove?.();
+            runtime.destroy();
+        }
+        this.runtimeById.delete(id);
+        this.connectorById.delete(id);
+    }
+
+    private runtimeResolver(nodes: Map<string, IUI>) {
+        const byInnerId = new Map([...nodes.values()].map((node) => [String(node.innerId), node]));
+        return (id: unknown) => byInnerId.get(String(id));
+    }
+
+    private setConnectorState(connector: Connector, edge: DocumentEdge, resolve: (id: unknown) => IUI | undefined) {
+        const fromNode = "nodeId" in edge.from ? resolve(edge.from.nodeId) : undefined;
+        const toNode = "nodeId" in edge.to ? resolve(edge.to.nodeId) : undefined;
+        const state = {
+            ...edge.data,
+            mode: fromNode && toNode ? "node" : fromNode || toNode ? "mixed" : "point",
+            ...(fromNode && "port" in edge.from ? { fromId: fromNode.innerId, opt1: edge.from.port } : { fromPoint: edge.from }),
+            ...(toNode && "port" in edge.to ? { toId: toNode.innerId, opt2: edge.to.port } : { toPoint: edge.to }),
+        };
+        connector.setState(state as never, resolve as never);
+    }
+
+    private addConnector(document: EditorDocument, edge: DocumentEdge, nodes: Map<string, IUI>, resolve: (id: unknown) => IUI | undefined): Connector | undefined {
+        void document;
+        const connector = createConnector(this.app, this.onConnectorEndpointEditEnd);
+        const parent = edge.parentId ? nodes.get(edge.parentId) : this.app.tree;
+        if (!parent || !("add" in parent)) return undefined;
+        (parent as App["tree"]).add(connector);
+        connector.locked = edge.data.locked === true;
+        connector.visible = edge.data.visible !== false;
+        connector.zIndex = Number(edge.data.zIndex ?? 0);
+        this.ids.set(connector, edge.id);
+        this.runtimeById.set(edge.id, connector);
+        this.connectorById.set(edge.id, connector);
+        this.setConnectorState(connector, edge, resolve);
+        return connector;
+    }
+
+    private applyOrder(document: EditorDocument, nodes: Map<string, IUI>) {
+        const reorder = (parent: App["tree"] | IUI, offset: number, elements: Array<{ id: string; order: number; zIndex?: number }>) => {
+            const container = parent as unknown as { addAt(node: IUI, index: number): void };
+            elements.sort((left, right) => (left.zIndex ?? left.order) - (right.zIndex ?? right.order) || left.order - right.order)
+                .forEach((element, index) => {
+                    const runtime = nodes.get(element.id) ?? this.connectorById.get(element.id);
+                    if (runtime) container.addAt(runtime, offset + index);
+                });
+        };
+        const reorderTree = (items: DocumentNode[]) => {
+            for (const node of items) {
+                const children = [...node.children, ...document.edges.filter((edge) => edge.parentId === node.id)];
+                const parent = nodes.get(node.id);
+                if (parent) reorder(parent, this.childOffsets.get(node.id) ?? 0, children.map((item, index) => ({
+                    id: item.id,
+                    order: index,
+                    zIndex: item.data.zIndex as number | undefined,
+                })));
+                reorderTree(node.children);
+            }
+        };
+        const root = [
+            ...document.nodes.map((node, index) => ({ id: node.id, order: index, zIndex: node.data.zIndex as number | undefined })),
+            ...document.edges.filter((edge) => edge.parentId === null).map((edge, index) => ({
+                id: edge.id,
+                order: document.nodes.length + index,
+                zIndex: edge.data.zIndex as number | undefined,
+            })),
+        ];
+        reorder(this.app.tree, 0, root);
+        reorderTree(document.nodes);
+    }
+
+    private syncLabels(document: EditorDocument, nodes: Map<string, IUI>) {
+        const labels = (items: DocumentNode[]) => {
+            for (const node of items) {
+                if (node.label) {
+                    const runtime = nodes.get(node.id);
+                    const connector = this.connectorById.get(node.label.edgeId);
+                    if (runtime && connector) {
+                        restoreConnectorLabelRuntimeProps(runtime, {
+                            [CONNECTOR_LABEL_PROP]: connector.innerId,
+                            [CONNECTOR_LABEL_OFFSET_X_PROP]: node.label.offsetX,
+                            [CONNECTOR_LABEL_OFFSET_Y_PROP]: node.label.offsetY,
+                        });
+                        bindConnectorLabel(connector, runtime);
+                    }
+                }
+                labels(node.children);
+            }
+        };
+        labels(document.nodes);
     }
 
     private applyTransformPatch(
@@ -292,116 +630,27 @@ export class LeaferDocumentAdapter {
             this.app.editor?.cancel();
             this.app.tree.clear();
             this.runtimeById.clear();
+            this.connectorById.clear();
+            this.childOffsets.clear();
             const nodes = new Map<string, IUI>();
-            const childOffsets = new Map<string, number>();
-            const encode = (node: DocumentNode): JsonObject => {
-                const definition = this.nodeTypes.get(node.type, node.version);
-                definition?.validate?.(structuredClone(node.data));
-                const view = definition ? definition.render(structuredClone(node), {
-                    resolveAsset: (id) => this.resources.resolve(id, document),
-                }) : this.placeholder(node);
-                const visual = Array.isArray(view.children) ? view.children : [];
-                const children = [...visual, ...node.children.map(encode)];
-                childOffsets.set(node.id, visual.length);
-                return {
-                    ...view,
-                    ...(typeof node.data.locked === "boolean" ? { locked: node.data.locked } : {}),
-                    ...(typeof node.data.visible === "boolean" ? { visible: node.data.visible } : {}),
-                    ...(typeof node.data.zIndex === "number" ? { zIndex: node.data.zIndex } : {}),
-                    ...(children.length ? { children } : {}),
-                };
-            };
-            const markVisual = (runtime: IUI) => {
-                this.visualChildren.add(runtime);
-                this.children(runtime).forEach(markVisual);
-            };
-    const bind = (model: DocumentNode, runtime: IUI) => {
-        this.ids.set(runtime, model.id);
-        this.runtimeById.set(model.id, runtime);
-        this.rememberNode(model, runtime);
-        nodes.set(model.id, runtime);
-                if (model.data.customData !== undefined) {
-                    (runtime as IUI & Record<string, unknown>)[CUSTOM_DATA_PROP] = structuredClone(model.data.customData);
-                }
-                const children = this.children(runtime);
-                const offset = childOffsets.get(model.id) ?? 0;
-                children.slice(0, offset).forEach(markVisual);
-                model.children.forEach((child, index) => bind(child, children[offset + index]));
-                this.nodeTypes.get(model.type, model.version)?.hydrate?.(runtime, model);
-            };
             for (const node of document.nodes) {
                 // The editor helper is runtime-only and must never enter document state.
                 if (node.type === INTERNAL_SIMULATE_TAG) continue;
-                this.app.tree.add(encode(node));
-                bind(node, this.app.tree.children[this.app.tree.children.length - 1] as IUI);
+                this.app.tree.add(this.encodeNode(document, node));
+                const runtime = this.app.tree.children[this.app.tree.children.length - 1] as IUI;
+                this.bindNode(node, runtime, nodes);
             }
             normalizeAtomicGroups(this.app.tree.children as IUI[]);
-            const connectors = new Map<string, Connector>();
+            const resolve = this.runtimeResolver(nodes);
             for (const edge of document.edges) {
-                const connector = createConnector(this.app, this.onConnectorEndpointEditEnd);
-                const parent = edge.parentId ? nodes.get(edge.parentId) : this.app.tree;
-                if (!parent || !("add" in parent)) throw new Error(`Invalid connector parent: ${edge.parentId}`);
-                (parent as App["tree"]).add(connector);
-                connector.locked = edge.data.locked === true;
-                connector.visible = edge.data.visible !== false;
-                connector.zIndex = Number(edge.data.zIndex ?? 0);
-                this.ids.set(connector, edge.id);
-                this.runtimeById.set(edge.id, connector);
-                connectors.set(edge.id, connector);
-                const fromNode = "nodeId" in edge.from ? nodes.get(edge.from.nodeId) : undefined;
-                const toNode = "nodeId" in edge.to ? nodes.get(edge.to.nodeId) : undefined;
-                const state = {
-                    ...edge.data,
-                    mode: fromNode && toNode ? "node" : fromNode || toNode ? "mixed" : "point",
-                    ...(fromNode && "port" in edge.from ? { fromId: fromNode.innerId, opt1: edge.from.port } : { fromPoint: edge.from }),
-                    ...(toNode && "port" in edge.to ? { toId: toNode.innerId, opt2: edge.to.port } : { toPoint: edge.to }),
-                };
-                connector.setState(state as never, (id) => [...nodes.values()].find((node) => String(node.innerId) === String(id)));
+                const connector = this.addConnector(document, edge, nodes, resolve);
+                if (!connector) throw new Error(`Invalid connector parent: ${edge.parentId}`);
             }
-            const labels = (items: DocumentNode[]) => {
-                for (const node of items) {
-                    if (node.label) {
-                        const runtime = nodes.get(node.id)!;
-                        const connector = connectors.get(node.label.edgeId)!;
-                        restoreConnectorLabelRuntimeProps(runtime, {
-                            [CONNECTOR_LABEL_PROP]: connector.innerId,
-                            [CONNECTOR_LABEL_OFFSET_X_PROP]: node.label.offsetX,
-                            [CONNECTOR_LABEL_OFFSET_Y_PROP]: node.label.offsetY,
-                        });
-                        bindConnectorLabel(connector, runtime);
-                    }
-                    labels(node.children);
-                }
-            };
-            labels(document.nodes);
-            const reorder = (parent: App["tree"] | IUI, offset: number, elements: Array<{ id: string; order: number; zIndex?: number }>) => {
-                const container = parent as unknown as { addAt(node: IUI, index: number): void };
-                elements.sort((left, right) => (left.zIndex ?? left.order) - (right.zIndex ?? right.order) || left.order - right.order)
-                    .forEach((element, index) => {
-                        const runtime = nodes.get(element.id) ?? connectors.get(element.id);
-                        if (runtime) container.addAt(runtime, offset + index);
-                    });
-            };
-            const reorderTree = (items: DocumentNode[]) => {
-                for (const node of items) {
-                    const children = [...node.children, ...document.edges.filter((edge) => edge.parentId === node.id)];
-                    reorder(nodes.get(node.id)!, childOffsets.get(node.id) ?? 0, children.map((item, index) => ({
-                        id: item.id,
-                        order: index,
-                        zIndex: item.data.zIndex as number | undefined,
-                    })));
-                    reorderTree(node.children);
-                }
-            };
-            const root = [
-                ...document.nodes.map((node, index) => ({ id: node.id, order: index, zIndex: node.data.zIndex as number | undefined })),
-                ...document.edges.filter((edge) => edge.parentId === null).map((edge, index) => ({ id: edge.id, order: document.nodes.length + index, zIndex: edge.data.zIndex as number | undefined })),
-            ];
-            reorder(this.app.tree, 0, root);
-            reorderTree(document.nodes);
+            this.syncLabels(document, nodes);
+            this.applyOrder(document, nodes);
             syncConnectorLabels(this.app);
             const selected = selection.flatMap((id) => {
-                const node = id ? nodes.get(id) ?? connectors.get(id) : undefined;
+                const node = id ? nodes.get(id) ?? this.connectorById.get(id) : undefined;
                 return node ? [node] : [];
             });
             if (selected.length) this.app.editor?.select(selected);

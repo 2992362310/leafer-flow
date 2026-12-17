@@ -398,11 +398,11 @@ test('editor-internal simulate elements are neither rendered nor persisted as do
   );
 });
 
-test('projection patches transform-only edits in place and rebuilds on structural changes', () => {
+test('projection patches transform and style edits in place and rebuilds on type changes', () => {
   const { adapter } = createNodeProjection();
-  const makeDoc = (x, extra = {}) => ({
+  const makeDoc = (x, extra = {}, type = 'Rect') => ({
     schema: 'leafer-flow.document', version: 6, id: 'doc',
-    nodes: [{ id: 'rect', type: 'Rect', version: 1, data: { x, y: 0, width: 40, height: 30, ...extra }, children: [] }],
+    nodes: [{ id: 'rect', type, version: 1, data: { x, y: 0, width: 40, height: 30, ...extra }, children: [] }],
     edges: [], assets: {}, settings: {},
   });
   adapter.render(makeDoc(0));
@@ -414,10 +414,74 @@ test('projection patches transform-only edits in place and rebuilds on structura
   assert.equal(adapter.getNode('rect'), original, 'unchanged node runtime is reused');
   assert.equal(original.x, 12, 'transform applied in place');
 
-  // 非 transform 字段变化：回退全量重建。
-  const rebuiltBefore = adapter.getNode('rect');
+  // 普通可视数据变化：按 id patch，不重建节点。
   adapter.render(makeDoc(12, { fill: 'red' }));
-  assert.notEqual(adapter.getNode('rect'), rebuiltBefore, 'structural/data change forces full rebuild');
+  assert.equal(adapter.getNode('rect'), original, 'style change patches the same runtime');
+  assert.equal(original.fill, 'red', 'style applied in place');
+  const snapshot = makeDoc(12, { fill: 'red' });
+  assert.equal(adapter.readInteraction(snapshot).nodes[0].data.fill, 'red', 'readback keeps patched model');
+
+  // 类型变化无法就地复用视觉结构，回退全量重建。
+  const rebuiltBefore = adapter.getNode('rect');
+  adapter.render(makeDoc(12, { fill: 'red' }, 'Ellipse'));
+  assert.notEqual(adapter.getNode('rect'), rebuiltBefore, 'type change forces full rebuild');
+});
+
+test('keyed render adds, removes and reorders nodes without rebuilding survivors', () => {
+  const { adapter, app } = createNodeProjection();
+  const node = (id, x = 0) => ({ id, type: 'Rect', version: 1, data: { x, y: 0, width: 20, height: 10 }, children: [] });
+  const makeDoc = (nodes) => ({
+    schema: 'leafer-flow.document', version: 6, id: 'doc',
+    nodes, edges: [], assets: {}, settings: {},
+  });
+  adapter.render(makeDoc([node('a'), node('b', 30)]));
+  const a = adapter.getNode('a');
+  const b = adapter.getNode('b');
+
+  adapter.render(makeDoc([node('a'), node('b', 30), node('c', 60)]));
+  assert.equal(adapter.getNode('a'), a, 'existing node survives insert');
+  assert.equal(adapter.getNode('b'), b, 'existing node survives insert');
+  assert.ok(adapter.getNode('c'), 'added node is rendered');
+
+  adapter.render(makeDoc([node('c', 60), node('a'), node('b', 30)]));
+  assert.equal(adapter.getNode('a'), a, 'existing node survives reorder');
+  assert.deepEqual(app.tree.children.map(child => adapter.getId(child)), ['c', 'a', 'b']);
+
+  adapter.render(makeDoc([node('a'), node('b', 30)]));
+  assert.equal(adapter.getNode('a'), a, 'existing node survives delete');
+  assert.equal(adapter.getNode('c'), undefined, 'deleted node is detached');
+});
+
+test('keyed render adds, updates and removes connectors in place', () => {
+  const { adapter } = createNodeProjection();
+  const nodes = [
+    { id: 'from', type: 'Rect', version: 1, data: { x: 0, y: 0, width: 20, height: 10 }, children: [] },
+    { id: 'to', type: 'Rect', version: 1, data: { x: 80, y: 0, width: 20, height: 10 }, children: [] },
+  ];
+  const edge = (data = {}) => ({
+    id: 'edge', parentId: null,
+    from: { nodeId: 'from', port: { side: 'right', percent: 0.5 } },
+    to: { nodeId: 'to', port: { side: 'left', percent: 0.5 } },
+    data,
+  });
+  const makeDoc = (edges) => ({
+    schema: 'leafer-flow.document', version: 6, id: 'doc',
+    nodes, edges, assets: {}, settings: {},
+  });
+  adapter.render(makeDoc([]));
+  const from = adapter.getNode('from');
+  adapter.render(makeDoc([edge()]));
+  const connector = adapter.getNode('edge');
+  assert.ok(connector, 'new connector is rendered');
+  assert.equal(adapter.getNode('from'), from, 'node survives connector insert');
+
+  adapter.render(makeDoc([edge({ locked: true, waypoints: [{ x: 40, y: 5 }] })]));
+  assert.equal(adapter.getNode('edge'), connector, 'connector state update preserves identity');
+  assert.equal(connector.locked, true);
+  assert.ok(connector.invalidated > 0, 'connector route is invalidated');
+
+  adapter.render(makeDoc([]));
+  assert.equal(adapter.getNode('edge'), undefined, 'deleted connector is detached');
 });
 
 test('document transactions validate references and discard failed edits', () => {

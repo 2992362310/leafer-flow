@@ -279,6 +279,14 @@ function createNodeProjection() {
       child.parent = this;
       this.children.splice(index, 0, child);
     }
+    remove() {
+      if (this.parent) {
+        const index = this.parent.children.indexOf(this);
+        if (index >= 0) this.parent.children.splice(index, 1);
+        this.parent = undefined;
+      }
+    }
+    destroy() { this.remove(); this.destroyed = true; }
     clear() { this.children = []; }
     toJSON() {
       const data = Object.fromEntries(Object.entries(this).filter(([key]) => !['parent', 'children', 'innerId'].includes(key)));
@@ -289,7 +297,7 @@ function createNodeProjection() {
     setState(state) { this.state = structuredClone(state); }
     getState() { return this.state; }
     invalidate() { this.invalidated = (this.invalidated ?? 0) + 1; }
-    destroy() { this.destroyed = true; }
+    destroy() { this.remove(); this.destroyed = true; }
   }
   const app = {
     tree: new View({ tag: 'Group' }),
