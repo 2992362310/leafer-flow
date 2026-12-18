@@ -623,6 +623,31 @@ test('agent uses dynamic connector ports and rejects overlapping nodes', () => {
   }
 });
 
+test('agent connects with the document default connector route', () => {
+  const connect = loadAgentTools().getAgentTools().find(tool => tool.name === 'connect_elements');
+  const routes = [];
+  const editor = {
+    document: {
+      getNode: id => id === 'from' || id === 'to' ? { id } : undefined,
+      snapshot: () => ({ settings: { connectorRouteType: 'bezier' } }),
+    },
+    documentCommands: {
+      connectNodes: (from, to, options) => {
+        routes.push(options?.routeType);
+        return 'edge-1';
+      },
+    },
+    renderer: {
+      getNode: id => ({
+        getBounds: () => ({ x: id === 'from' ? 0 : 240, y: 0, width: 120, height: 72 }),
+      }),
+    },
+  };
+  const result = JSON.parse(connect.execute(editor, { from: 'from', to: 'to' }));
+  assert.deepEqual(routes, ['bezier']);
+  assert.equal(result.routeType, 'bezier');
+});
+
 test('agent configuration accepts only the current complete format and bounded settings', () => {
   let stored;
   let sessionKey;

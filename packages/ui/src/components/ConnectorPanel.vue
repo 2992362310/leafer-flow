@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import { onMounted, onUnmounted, ref, toRef } from "vue";
 import type { Editor } from "@leafer-flow/core";
-import { Connector } from "@leafer-flow/core/core/connector";
 import { useInjectedPageCommands } from "../context";
+import { useSelectionInspector } from "../composables/useSelectionInspector";
 import PanelShell from "./PanelShell.vue";
 import { getConnectorRouteType, CONNECTOR_ROUTE_OPTIONS, type ConnectorRouteType } from "@leafer-flow/core/core/drawing-settings";
 
@@ -22,14 +22,7 @@ const animationDirection = ref<"forward" | "reverse">("forward");
 
 const routeOptions = CONNECTOR_ROUTE_OPTIONS;
 
-const selectedConnector = shallowRef<Connector | null>(null);
-const hasSingleConnector = computed(() => selectedConnector.value !== null);
-
-function syncSelection() {
-  const list = props.editor?.app?.editor?.list ?? [];
-  const connectors = list.filter((item): item is Connector => item instanceof Connector);
-  selectedConnector.value = connectors.length === 1 ? connectors[0] : null;
-}
+const { hasSingleConnector } = useSelectionInspector({ editor: toRef(props, "editor") });
 
 function syncRouteType() {
   routeType.value = getConnectorRouteType();
@@ -115,15 +108,12 @@ async function run(command: string) {
 
 onMounted(() => {
   syncRouteType();
-  syncSelection();
-  props.editor?.app?.editor?.on("select", syncSelection);
   window.addEventListener("leafer-flow:connector-route-type-changed", onRouteTypeChanged);
   window.addEventListener("leafer-flow:connector-flow-animation-changed", onAnimationChanged);
   window.dispatchEvent(new CustomEvent("leafer-flow:connector-flow-animation-probe"));
 });
 
 onUnmounted(() => {
-  props.editor?.app?.editor?.off("select", syncSelection);
   window.removeEventListener("leafer-flow:connector-route-type-changed", onRouteTypeChanged);
   window.removeEventListener("leafer-flow:connector-flow-animation-changed", onAnimationChanged);
 });
@@ -133,9 +123,9 @@ onUnmounted(() => {
   <PanelShell panel-id="connector-panel" title="连线中心" icon="draw_arrow"
     :sizing="{ flyoutWidth: 320, floatMaxHeight: 'min(72vh, 32rem)', snapHeight: 480 }"
     :initial-position="initialPosition">
-    <div class="space-y-4 p-3">
-      <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
-        <div class="mb-2 text-[11px] font-semibold tracking-wide text-base-content/55">选择</div>
+    <div class="space-y-3 p-3">
+      <section>
+        <div class="mb-1.5 text-[11px] font-semibold tracking-wide text-base-content/55">选择</div>
         <div class="grid grid-cols-2 gap-2">
           <button class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start" @click="selectAllConnectors">
             <Icon name="select" class="h-4 w-4" />
@@ -148,9 +138,11 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
-        <div class="mb-1 text-[11px] font-semibold tracking-wide text-base-content/55">默认线型</div>
-        <div class="mb-2 text-[11px] text-base-content/55">仅影响新绘制的连线；选中连线后可在右侧属性面板单独调整。</div>
+      <section>
+        <div class="mb-1.5 text-[11px] font-semibold tracking-wide text-base-content/55">默认线型</div>
+        <div class="mb-2 text-[11px] text-base-content/55">
+          新连线使用此默认线型；有选中连线时一并应用，其他样式在属性面板调整。
+        </div>
         <div class="join w-full">
           <button
             v-for="option in routeOptions" :key="option.value" class="btn btn-xs join-item flex-1"
@@ -162,7 +154,7 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <section class="space-y-3 rounded-xl border border-base-200/80 bg-base-100 p-3">
+      <section class="space-y-3">
         <div class="text-[11px] font-semibold tracking-wide text-base-content/55">流动动画</div>
         <div class="join w-full">
           <button
@@ -243,35 +235,35 @@ onUnmounted(() => {
         </button>
       </section>
 
-      <section class="rounded-xl border border-base-200/80 bg-base-100 p-3">
-        <div class="mb-1 text-[11px] font-semibold tracking-wide text-base-content/55">连线编辑</div>
+      <section>
+        <div class="mb-1.5 text-[11px] font-semibold tracking-wide text-base-content/55">连线编辑</div>
         <div v-if="!hasSingleConnector" class="mb-2 text-[11px] text-base-content/55">
           请先选中一条连线，再编辑中间点或层级。
         </div>
         <div class="grid grid-cols-4 gap-2">
           <button
-            class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start"
+            class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start disabled:opacity-40 disabled:cursor-not-allowed"
             :disabled="!hasSingleConnector" title="请先选中一条连线"
             @click="run('addConnectorWaypoint')"
           >
             <Icon name="draw_arrow" class="h-4 w-4" /> 中间点
           </button>
           <button
-            class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start"
+            class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start disabled:opacity-40 disabled:cursor-not-allowed"
             :disabled="!hasSingleConnector" title="请先选中一条连线"
             @click="run('removeConnectorWaypoint')"
           >
             <Icon name="clear" class="h-4 w-4" /> 删末点
           </button>
           <button
-            class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start"
+            class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start disabled:opacity-40 disabled:cursor-not-allowed"
             :disabled="!hasSingleConnector" title="请先选中一条连线"
             @click="run('removeConnectorWaypoints')"
           >
             <Icon name="clear" class="h-4 w-4" /> 清中间点
           </button>
           <button
-            class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start"
+            class="btn btn-sm btn-ghost bg-base-200/45 hover:bg-base-200 justify-start disabled:opacity-40 disabled:cursor-not-allowed"
             :disabled="!hasSingleConnector" title="请先选中一条连线"
             @click="run('connectorsToFront')"
           >

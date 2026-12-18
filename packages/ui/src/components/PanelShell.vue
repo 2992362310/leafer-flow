@@ -3,6 +3,7 @@ import { computed } from "vue";
 import type { PanelId } from "@leafer-flow/core/api/panel";
 import type { IconName } from "../assets/icons";
 import { usePanelController } from "../composables/usePanelController";
+import type { DragBoundaryMode } from "../composables/useDraggable";
 
 interface PanelSizing {
   /** 栏内 flyout 宽度，默认 288。 */
@@ -15,7 +16,7 @@ interface PanelSizing {
   flyoutMaxHeight?: string;
   /** 弹出形态是否撑满可用高度。 */
   fillFlyoutHeight?: boolean;
-  /** 拖拽到视口边缘时的吸附高度；吸附宽度取 floatWidth。 */
+  /** 拖拽边界计算使用的面板高度；宽度取 floatWidth。 */
   snapHeight?: number;
 }
 
@@ -38,6 +39,8 @@ const props = withDefaults(
     collapsedWidth?: number;
     /** 浮动形态是否可拖拽。 */
     draggable?: boolean;
+    /** 拖到视口边缘时的策略，默认仅防止出界。 */
+    boundary?: DragBoundaryMode;
     /** 首次打开时的默认位置。 */
     initialPosition?: { x: number; y: number };
     /** 内容区附加样式类。 */
@@ -52,8 +55,9 @@ const props = withDefaults(
     sizing: () => ({}),
     collapsible: true,
     closable: false,
-    collapsedWidth: 0,
+    collapsedWidth: 176,
     draggable: true,
+    boundary: "clamp",
     bodyClass: "",
     scrollable: true,
   },
@@ -75,6 +79,7 @@ const panel = usePanelController(props.panelId, {
   initialPosition: props.initialPosition,
   panelWidth: resolvedSizing.value.floatWidth,
   panelHeight: resolvedSizing.value.snapHeight,
+  boundary: props.boundary,
 });
 
 const { mode, isFloat, isFlyout, isCollapsed, isDocked } = panel;
@@ -118,9 +123,19 @@ const rootStyle = computed(() => {
   } as const;
 });
 
-function handleHeaderMouseDown(event: MouseEvent) {
+function startPanelDrag(event: MouseEvent) {
   if (!props.draggable || !isFloat.value) return;
   panel.startDrag(event);
+}
+
+function toggleCollapse() {
+  panel.toggleCollapse(panel.consumeDrag());
+}
+
+function expandFromPill() {
+  if (!isNarrow.value) return;
+  if (panel.consumeDrag()) return;
+  panel.toggleCollapse(false);
 }
 
 function closePanel() {
@@ -133,9 +148,18 @@ function closePanel() {
   <section v-if="mode !== 'hidden'" :class="rootClass" :style="rootStyle" @click.stop>
     <header
       class="flex shrink-0 select-none items-center justify-between border-b border-base-200/80 bg-base-200/40 px-3 py-2"
-      :class="[draggable && isFloat ? 'cursor-move' : '', isCollapsed ? 'border-b-0' : '']"
-      @mousedown="handleHeaderMouseDown">
-      <div class="flex min-w-0 items-center gap-2">
+      :class="isCollapsed ? 'border-b-0' : ''">
+      <button v-if="draggable && isFloat" type="button" class="btn btn-ghost btn-xs btn-square cursor-move shrink-0 opacity-55 hover:opacity-100"
+        title="拖动面板" aria-label="拖动面板" @mousedown="startPanelDrag">
+        <span class="flex h-3 w-2 flex-col justify-between" aria-hidden="true">
+          <span class="h-0.5 w-full rounded bg-current"></span>
+          <span class="h-0.5 w-full rounded bg-current"></span>
+          <span class="h-0.5 w-full rounded bg-current"></span>
+        </span>
+      </button>
+
+      <div class="flex min-w-0 flex-1 items-center gap-2" :class="isNarrow ? 'cursor-pointer' : ''"
+        @click="expandFromPill">
         <Icon :name="resolvedIcon" class="h-4 w-4 shrink-0 text-base-content/70" />
         <div class="min-w-0">
           <slot name="title">
@@ -149,7 +173,7 @@ function closePanel() {
         </div>
       </div>
 
-      <div class="flex shrink-0 items-center gap-1" @mousedown.stop @click.stop>
+      <div v-if="!isNarrow" class="flex shrink-0 items-center gap-1" @mousedown.stop @click.stop>
         <slot name="actions" />
 
         <button v-if="closable" type="button" class="btn btn-ghost btn-xs btn-square" title="关闭" aria-label="关闭"
@@ -161,7 +185,7 @@ function closePanel() {
         <template v-if="isFloat">
           <button v-if="collapsible" type="button" class="btn btn-ghost btn-xs btn-square"
             :title="isCollapsed ? '展开' : '折叠'" :aria-label="isCollapsed ? '展开' : '折叠'"
-            @click.stop="panel.toggleCollapse(panel.isDragging.value)">
+            @click.stop="toggleCollapse()">
             <Icon :name="isCollapsed ? 'arrow-down' : 'arrow-up'" class="h-3.5 w-3.5" />
           </button>
           <button type="button" class="btn btn-ghost btn-xs btn-square"

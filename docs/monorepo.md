@@ -105,6 +105,7 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 | 外壳              | `PanelShell`                                                                | 同一个组件渲染浮动卡片与栏内弹出，标题栏动作随位置切换            |
 | 内容              | 面板组件的默认插槽                                                          | 只写一份 body，浮动与弹出共用；标题微调走 `#title` / `#subtitle`，业务按钮走 `#actions` |
 | 尺寸              | `PanelShell.sizing`                                                         | 统一配置 `flyoutWidth` / `floatWidth` / `floatMaxHeight` / `flyoutMaxHeight` / `fillFlyoutHeight` / `snapHeight` |
+| 拖拽              | `PanelShell.boundary` + `useDraggable`                                      | 浮动面板通过独立把手拖动；默认 `clamp` 只防出界，不自动吸顶，`free` / `snap` 按需显式选择 |
 
 **操作工具 `action-bar` 是主面板**：默认停在 `rail` 且展开，在栏内时永远排第一位。它和其他面板一样可以折叠、收起、移出槽位（变成浮动卡片）甚至关闭——"主面板"只表达默认位置与排序偏好，不限制用户操作。
 
@@ -117,6 +118,8 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 - 关闭（`closed`）只由显式 `closePanel` 或 `closable` 标题栏按钮触发；右侧栏「未打开」区和操作工具「面板」页签都通过 `openPanel` 恢复浮动。
 
 动作语义：`open` 打开（栏内展开 flyout，`closed`/`float` 恢复浮动）、`close` 关闭、`toggle` 在可见与不可见之间切换、`dock` 收纳进右侧栏（`open: true` 展开 flyout，`open: false` 只留图标）、`undock` 移出槽位恢复浮动。
+
+浮动面板的拖动参考工具栏：有独立把手，松手后停在用户放下的位置。边界策略只有显式配置为 `snap` 时才吸附视口边缘；默认 `clamp` 仅在越界时拉回可见范围，`free` 完全不修正。折叠态默认收成 176px 窄条，点击标题区即可展开；右侧栏停靠仍然只能通过显式按钮触发，拖拽不会隐式改变 `placement`。
 
 **入口收敛在操作工具里**：`EditorActionBar` 的「面板」页签由 `usePanelDock().availablePanels` 派生，任何注册过的面板（含插件面板）都会自动出现，不需要手写按钮。右侧栏同时列出已固定面板与未打开面板；未打开面板与操作工具入口都走 `openPanel`，不会因入口不同而得到不同 placement。
 

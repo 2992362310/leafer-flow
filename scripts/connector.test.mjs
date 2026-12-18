@@ -261,6 +261,21 @@ test('connector state roundtrips and crossing dashes do not pollute document sta
   assert.equal(JSON.stringify(restored.waypoints), '[{"x":200,"y":60}]');
 });
 
+test('applying document connector settings restores the workbench route type', async () => {
+  const drawingSettings = loadModule('packages/core/src/core/drawing-settings.ts');
+  const connectorPorts = loadModule('packages/core/src/core/connector-ports.ts');
+  const workbench = loadModule('packages/core/src/core/connector-workbench-settings.ts', {
+    './drawing-settings': drawingSettings,
+    './connector-ports': connectorPorts,
+  }, { localStorage: { getItem: () => null } });
+
+  await workbench.applyConnectorWorkbenchSettings({
+    commands: { has: () => false, execute() { } },
+  }, { connectorRouteType: 'bezier' });
+
+  assert.equal(workbench.getConnectorWorkbenchSettings().connectorRouteType, 'bezier');
+});
+
 test('dragging an endpoint to a node keeps the explicit port and excludes connector handles from obstacles', () => {
   const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
   const from = makeNode('from', 0, 0);

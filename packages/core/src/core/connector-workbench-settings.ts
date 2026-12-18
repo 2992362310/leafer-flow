@@ -1,5 +1,5 @@
 import type Editor from "../editor";
-import { getConnectorRouteType } from "./drawing-settings";
+import { getConnectorRouteType, setConnectorRouteType } from "./drawing-settings";
 import { getConnectorPortGridStep, setConnectorPortGridStep } from "./connector-ports";
 import type { FlowDocumentSettings } from "../document/model";
 
@@ -60,6 +60,9 @@ export async function applyConnectorWorkbenchSettings(
 
   if (settings.connectorPortGridStep !== undefined) {
     setConnectorPortGridStep(settings.connectorPortGridStep);
+  }
+  if (settings.connectorRouteType !== undefined) {
+    setConnectorRouteType(settings.connectorRouteType);
   }
 
   const animation = settings.connectorFlowAnimation;

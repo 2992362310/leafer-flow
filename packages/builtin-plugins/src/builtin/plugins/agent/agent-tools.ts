@@ -2,6 +2,7 @@ import type Editor from "@leafer-flow/core/editor";
 import type { DocumentNode } from "@leafer-flow/core";
 import { ACTION_NAME, TOOL_NAME } from "@leafer-flow/core/constants";
 import { toolDefinitions } from "@leafer-flow/core/tool-definitions";
+import { getConnectorRouteType } from "@leafer-flow/core/core/drawing-settings";
 import { getTemplateStyle, templateMap } from "../../../templates/defs";
 import { insertTemplateFlow } from "../../../templates/insert";
 import { TemplateRegistry } from "../../templates/registry";
@@ -947,8 +948,10 @@ const AGENT_TOOLS: AgentTool[] = [
         fromBounds.y < toBounds.y + toBounds.height &&
         fromBounds.y + fromBounds.height > toBounds.y
       ) throw new Error("两个节点的边界重叠，请先使用 set_style 调整位置后再连接。");
-      const edgeId = editor.documentCommands.connectNodes(fromId, toId, { routeType: "orthogonal" });
-      return JSON.stringify({ id: edgeId, from: fromId, to: toId });
+      const documentRouteType = editor.document.snapshot?.()?.settings?.connectorRouteType;
+      const routeType = typeof documentRouteType === "string" ? documentRouteType : getConnectorRouteType();
+      const edgeId = editor.documentCommands.connectNodes(fromId, toId, { routeType });
+      return JSON.stringify({ id: edgeId, from: fromId, to: toId, routeType });
     },
   },
 

@@ -1,14 +1,23 @@
 import { ref, onUnmounted } from "vue";
 
+export type DragBoundaryMode = "free" | "clamp" | "snap";
+
 export interface DraggableOptions {
   initialX?: number;
   initialY?: number;
+  /** 拖到视口边缘时的策略：自由、仅防出界、吸附到边缘。默认仅防出界。 */
+  boundary?: DragBoundaryMode;
+  /** @deprecated 使用 `boundary: "snap"` 代替。 */
   snapToViewport?: boolean;
   snapThreshold?: number;
   panelWidth?: number;
   panelHeight?: number;
   margin?: number;
   onDragEnd?: (position: { x: number; y: number }) => void;
+}
+
+function clampValue(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), max);
 }
 
 /** 小于这个位移视为点击抖动，不进入拖拽，避免误吞折叠按钮的点击 */
@@ -18,7 +27,7 @@ const DRAG_THRESHOLD_PX = 4;
  * 可组合函数：为浮动面板提供拖拽功能
  */
 export function useDraggable(options: DraggableOptions = {}) {
-  const snapToViewport = options.snapToViewport ?? false;
+  const boundary = options.boundary ?? (options.snapToViewport ? "snap" : "clamp");
   const snapThreshold = options.snapThreshold ?? 16;
   const panelWidth = options.panelWidth ?? 260;
   const panelHeight = options.panelHeight ?? 320;
@@ -59,19 +68,20 @@ export function useDraggable(options: DraggableOptions = {}) {
     }
   };
 
-  const applyViewportSnap = () => {
-    if (!snapToViewport) return;
+  const applyBoundary = () => {
+    if (boundary === "free" || !hasMoved.value) return;
 
     const maxX = Math.max(margin, window.innerWidth - panelWidth - margin);
     const maxY = Math.max(margin, window.innerHeight - panelHeight - margin);
+    let nextX = clampValue(position.value.x, margin, maxX);
+    let nextY = clampValue(position.value.y, margin, maxY);
 
-    let nextX = Math.min(Math.max(position.value.x, margin), maxX);
-    let nextY = Math.min(Math.max(position.value.y, margin), maxY);
-
-    if (Math.abs(nextX - margin) <= snapThreshold) nextX = margin;
-    if (Math.abs(nextX - maxX) <= snapThreshold) nextX = maxX;
-    if (Math.abs(nextY - margin) <= snapThreshold) nextY = margin;
-    if (Math.abs(nextY - maxY) <= snapThreshold) nextY = maxY;
+    if (boundary === "snap") {
+      if (Math.abs(nextX - margin) <= snapThreshold) nextX = margin;
+      if (Math.abs(nextX - maxX) <= snapThreshold) nextX = maxX;
+      if (Math.abs(nextY - margin) <= snapThreshold) nextY = margin;
+      if (Math.abs(nextY - maxY) <= snapThreshold) nextY = maxY;
+    }
 
     position.value = { x: nextX, y: nextY };
   };
@@ -82,8 +92,8 @@ export function useDraggable(options: DraggableOptions = {}) {
       window.cancelAnimationFrame(rafId);
       flushPendingPosition();
     }
-    applyViewportSnap();
-    options.onDragEnd?.(position.value);
+    applyBoundary();
+    if (hasMoved.value) options.onDragEnd?.(position.value);
     document.removeEventListener("mousemove", onDrag);
     document.removeEventListener("mouseup", stopDrag);
   };

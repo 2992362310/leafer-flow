@@ -40,18 +40,18 @@ function updateSnap(value: boolean) {
   <PanelShell panel-id="drawing-settings" title="绘图设置" icon="settings"
     :sizing="{ flyoutWidth: 288, floatMaxHeight: 'min(60vh, 24rem)', snapHeight: 320 }"
     :initial-position="initialPosition">
-    <div class="space-y-4 p-3">
-      <div>
-        <div class="mb-2 flex items-center justify-between text-xs font-medium">
+    <div class="space-y-3 p-3">
+      <section>
+        <div class="mb-1.5 flex items-center justify-between text-[11px] font-semibold tracking-wide text-base-content/55">
           <span>自由绘制平滑度</span>
           <span class="tabular-nums">{{ smoothness.toFixed(1) }}</span>
         </div>
         <input type="range" min="0.5" max="4" step="0.5" :value="smoothness" class="range range-xs"
           @input="updateSmoothness(Number(($event.target as HTMLInputElement).value))" />
-      </div>
+      </section>
 
-      <div>
-        <div class="mb-2 text-xs font-medium">吸附</div>
+      <section>
+        <div class="mb-1.5 text-[11px] font-semibold tracking-wide text-base-content/55">吸附</div>
         <div class="join w-full">
           <button class="btn btn-xs join-item flex-1" :class="{ 'btn-primary': snapEnabled }" @click="updateSnap(true)">
             开启吸附
@@ -60,7 +60,7 @@ function updateSnap(value: boolean) {
             关闭吸附
           </button>
         </div>
-      </div>
+      </section>
     </div>
   </PanelShell>
 </template>

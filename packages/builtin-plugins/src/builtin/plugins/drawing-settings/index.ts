@@ -42,7 +42,7 @@ export const drawingSettingsPlugin: EditorPluginModule = {
     id: PLUGIN_ID,
     name: "绘制设置",
     version: "1.1.0",
-    description: "提供连线样式、自由绘制平滑度和吸附开关设置面板。",
+    description: "提供自由绘制平滑度和吸附开关设置面板。",
     category: "panel",
     capabilities: ["command", "action-button", "settings"],
     enabledByDefault: true,

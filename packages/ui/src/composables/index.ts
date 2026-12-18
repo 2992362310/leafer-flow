@@ -1,4 +1,4 @@
-export { useDraggable, useCollapsible, type DraggableOptions } from './useDraggable';
+export { useDraggable, useCollapsible, type DraggableOptions, type DragBoundaryMode } from './useDraggable';
 export { usePanelDock, usePanelMode, providePanelDock, ACTION_BAR_PANEL_ID, PANEL_COMMAND_PREFIX, type PanelMeta, type PanelPosition } from './usePanelDock';
 export { usePanelController, type PanelControllerOptions } from './usePanelController';
 export { useEditorCommands, type PageCommands } from './useEditorCommands';

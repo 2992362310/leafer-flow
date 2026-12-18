@@ -1,15 +1,17 @@
 import { computed } from "vue";
 import type { PanelId, PanelMode, PanelPlacement } from "@leafer-flow/core/api/panel";
-import { useDraggable } from "./useDraggable";
+import { useDraggable, type DragBoundaryMode } from "./useDraggable";
 import { usePanelDock } from "./usePanelDock";
 
 export interface PanelControllerOptions {
   /** 首次打开时的默认位置（用户已保存的位置优先）。 */
   initialPosition?: { x: number; y: number };
-  /** 拖拽吸附用的面板尺寸。 */
+  /** 拖拽边界计算用的面板尺寸。 */
   panelWidth?: number;
   panelHeight?: number;
-  /** 关闭视口边缘吸附。 */
+  /** 浮动面板拖到视口边缘时的策略，默认仅防止出界。 */
+  boundary?: DragBoundaryMode;
+  /** @deprecated 使用 `boundary: "snap"` 代替。 */
   snapToViewport?: boolean;
 }
 
@@ -26,7 +28,7 @@ export function usePanelController(panelId: PanelId, options: PanelControllerOpt
   const { position, isDragging, startDrag, consumeDrag } = useDraggable({
     initialX: initial.x,
     initialY: initial.y,
-    snapToViewport: options.snapToViewport ?? true,
+    boundary: options.boundary ?? (options.snapToViewport ? "snap" : "clamp"),
     snapThreshold: 16,
     panelWidth: options.panelWidth ?? 288,
     panelHeight: options.panelHeight ?? 360,

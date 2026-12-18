@@ -217,6 +217,68 @@ test('collapsible toolbar keeps toggling after drags and small click jitter', ()
   assert.equal(isCollapsed.value, false, '拖拽后的下一次点击仍应展开');
 });
 
+test('draggable boundary modes clamp or snap only when configured', () => {
+  const createRuntime = (options = {}) => {
+    const listeners = new Map();
+    const document = {
+      addEventListener(type, handler) { listeners.set(type, handler); },
+      removeEventListener(type) { listeners.delete(type); },
+    };
+    const window = {
+      innerWidth: 1200,
+      innerHeight: 800,
+      requestAnimationFrame: () => 1,
+      cancelAnimationFrame() { },
+    };
+    const { useDraggable } = loadModule('packages/ui/src/composables/useDraggable.ts', {
+      vue: { ...uiVue, onUnmounted() { } },
+    }, { window, document });
+    let ended = null;
+    const drag = useDraggable({
+      initialX: 100,
+      initialY: 100,
+      panelWidth: 260,
+      panelHeight: 320,
+      onDragEnd(position) { ended = position; },
+      ...options,
+    });
+    return {
+      position: drag.position,
+      ended: () => ended,
+      press: (x, y) => drag.startDrag({ clientX: x, clientY: y, preventDefault() { } }),
+      move: (x, y) => listeners.get('mousemove')({ clientX: x, clientY: y }),
+      release: () => listeners.get('mouseup')(),
+    };
+  };
+
+  const clamp = createRuntime();
+  clamp.press(100, 100);
+  clamp.move(100, 20);
+  clamp.release();
+  assert.equal(clamp.position.value.y, 20, '面板靠近顶部时不应自动吸顶');
+
+  clamp.press(100, 20);
+  clamp.move(5000, 5000);
+  clamp.release();
+  assert.equal(clamp.position.value.x, 932, '越界时只做边界保护');
+  assert.equal(clamp.position.value.y, 472, '越界时只做边界保护');
+  assert.equal(clamp.ended().x, clamp.position.value.x);
+  assert.equal(clamp.ended().y, clamp.position.value.y);
+
+  const free = createRuntime({ boundary: 'free' });
+  free.press(100, 100);
+  free.move(5000, 5000);
+  free.release();
+  assert.equal(free.position.value.x, 5000, 'free 模式不修正位置');
+  assert.equal(free.position.value.y, 5000, 'free 模式不修正位置');
+
+  const snap = createRuntime({ boundary: 'snap' });
+  snap.press(100, 100);
+  snap.move(100, 20);
+  snap.release();
+  assert.equal(snap.position.value.y, 8, 'snap 模式保留显式边缘吸附');
+});
+
 test('connector tool starts drawing instead of opening the connector panel', () => {
   const { useEditorCommands } = loadModule('packages/ui/src/composables/useEditorCommands.ts', {
     '../shortcuts': { useEditorShortcuts: () => ({ syncCurrentTool() { } }) },

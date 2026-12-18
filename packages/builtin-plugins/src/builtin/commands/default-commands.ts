@@ -31,6 +31,7 @@ import { doSelectByType } from "@leafer-flow/core/action/do-select-by-type";
 import { doUndo } from "@leafer-flow/core/action/do-undo";
 import { doUnGroup } from "@leafer-flow/core/action/do-ungroup";
 import {
+  CONNECTOR_ROUTE_OPTIONS,
   getSnapEnabled,
   setSnapEnabled,
   setConnectorRouteType,
@@ -45,11 +46,9 @@ function getSelectedConnectors(editor: Editor): Connector[] {
 }
 
 function applyRouteTypeToSelection(editor: Editor, routeType: ConnectorRouteType) {
+  editor.documentCommands.updateSettings({ connectorRouteType: routeType });
   const selectedConnectors = getSelectedConnectors(editor);
-  if (selectedConnectors.length === 0) {
-    editor.documentCommands.updateSettings({ connectorRouteType: routeType });
-    return 0;
-  }
+  if (selectedConnectors.length === 0) return 0;
   editor.documentCommands.updatePresentation(
     selectedConnectors.map((connector) => editor.renderer.getId(connector)),
     { route_type: routeType },
@@ -57,19 +56,22 @@ function applyRouteTypeToSelection(editor: Editor, routeType: ConnectorRouteType
   return selectedConnectors.length;
 }
 
+const ROUTE_LABELS = new Map(
+  CONNECTOR_ROUTE_OPTIONS.map((option) => [option.value, option.label] as const),
+);
+
 const ROUTE_COMMANDS: Array<{
   id: string;
   label: string;
   type: ConnectorRouteType;
-  name: string;
 }> = [
-  { id: ACTION_NAME.CONNECTOR_ROUTE_ORTHOGONAL, label: "连线样式-直角", type: "orthogonal", name: "直角线" },
-  { id: ACTION_NAME.CONNECTOR_ROUTE_BEZIER, label: "连线样式-曲线", type: "bezier", name: "贝塞尔曲线" },
-  { id: ACTION_NAME.CONNECTOR_ROUTE_STRAIGHT, label: "连线样式-直线", type: "straight", name: "直线" },
-  { id: ACTION_NAME.CONNECTOR_ROUTE_ELBOW, label: "连线样式-肘形", type: "elbow", name: "肘形线" },
-  { id: ACTION_NAME.CONNECTOR_ROUTE_ARC, label: "连线样式-圆弧", type: "arc", name: "圆弧线" },
-  { id: ACTION_NAME.CONNECTOR_ROUTE_SMOOTH, label: "连线样式-平滑", type: "smooth", name: "平滑折线" },
-  { id: ACTION_NAME.CONNECTOR_ROUTE_CUSTOM, label: "连线样式-自定义", type: "custom", name: "自定义曲线" },
+  { id: ACTION_NAME.CONNECTOR_ROUTE_ORTHOGONAL, label: "连线样式-直角", type: "orthogonal" },
+  { id: ACTION_NAME.CONNECTOR_ROUTE_BEZIER, label: "连线样式-曲线", type: "bezier" },
+  { id: ACTION_NAME.CONNECTOR_ROUTE_STRAIGHT, label: "连线样式-直线", type: "straight" },
+  { id: ACTION_NAME.CONNECTOR_ROUTE_ELBOW, label: "连线样式-肘形", type: "elbow" },
+  { id: ACTION_NAME.CONNECTOR_ROUTE_ARC, label: "连线样式-圆弧", type: "arc" },
+  { id: ACTION_NAME.CONNECTOR_ROUTE_SMOOTH, label: "连线样式-平滑", type: "smooth" },
+  { id: ACTION_NAME.CONNECTOR_ROUTE_CUSTOM, label: "连线样式-自定义", type: "custom" },
 ];
 
 const ROUTE_COMMAND_CONTRIBUTIONS: CommandContribution[] = ROUTE_COMMANDS.map((entry) => ({
@@ -80,7 +82,7 @@ const ROUTE_COMMAND_CONTRIBUTIONS: CommandContribution[] = ROUTE_COMMANDS.map((e
   run: (editor) => {
     setConnectorRouteType(entry.type);
     const affected = applyRouteTypeToSelection(editor, entry.type);
-    const base = `连线样式已切换为${entry.name}`;
+    const base = `连线样式已切换为${ROUTE_LABELS.get(entry.type) ?? entry.type}`;
     return {
       success: true,
       message: affected > 0 ? `${base}（已应用 ${affected} 条选中连线）` : base,

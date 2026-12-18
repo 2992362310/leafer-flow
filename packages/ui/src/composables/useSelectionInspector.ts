@@ -22,6 +22,9 @@ export function useSelectionInspector(options: SelectionInspectorOptions) {
   const hasSelectedConnector = computed(() =>
     selectedElements.value.some((el) => el instanceof Connector),
   );
+  const hasSingleConnector = computed(
+    () => selectedElements.value.length === 1 && selectedElements.value[0] instanceof Connector,
+  );
 
   let cleanups: (() => void)[] = [];
 
@@ -108,6 +111,7 @@ export function useSelectionInspector(options: SelectionInspectorOptions) {
     isMultiSelection,
     hasSelection,
     hasSelectedConnector,
+    hasSingleConnector,
     refreshSelection,
   };
 }

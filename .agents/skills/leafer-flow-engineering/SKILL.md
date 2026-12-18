@@ -23,9 +23,12 @@ Do not use this skill for generic LeaferJS code generation. For Leafer framework
 - Tool metadata is canonical in `packages/core/src/tool-definitions.ts`; shape library and toolbar derive from it.
 - Shape creation is defined in `packages/core/src/shape-creation.ts` and exported through `Editor.createShape()` and `Editor.createShapes()`.
 - Graph nodes are `DocumentNode` values. Connectors are `DocumentEdge` values, inserted through `DocumentCommands.connectNodes()` or `insertEdge()`.
+- Connector route type has three synchronized views: the module default (`drawing-settings`), `document.settings.connectorRouteType`, and per-edge `data.routeType`. Changing the default must update the module and document settings, and applying document settings on load must restore the module default shown in the connector panel; only selected edges receive per-edge patches.
 - Batch node and edge insertion is atomic through `DocumentCommands.insertElements()`.
 - Document mutations are projected through `LeaferDocumentAdapter`; do not manually rebuild or mutate renderer children as a substitute.
-- Panel visibility and collapsed state are owned by `usePanelDock()` / `usePanelController()`; every panel renders through the shared `PanelShell` (floating card and right-rail flyout are the same component).
+- Panel visibility and collapsed state are owned by `usePanelDock()` / `usePanelController()`; every panel renders through the shared `PanelShell` (floating card and right-rail flyout are the same component). Tool-related panels also share the same section rhythm (`space-y-3 p-3`, 11px section labels), while toolbar buttons activate tools rather than opening panels; panel switches come from the registry and `PanelDock`.
+- Floating panels use the toolbar-like drag contract: an explicit grip in `PanelShell`, free positioning by default, `clamp` only when the panel would leave the viewport, and `snap` only when explicitly requested. Dragging never changes panel `placement`; docking is an explicit button/command.
+- Selection-aware panels derive state from `useSelectionInspector()` (for example `hasSingleConnector`); do not add another local `editor.on("select")` subscription in a panel component.
 - Panel shortcut labels live in `packages/core/src/core/shortcut-catalog.ts`; the shortcut panel derives its list from that catalog plus the live `shortcut-config` entries, so never hardcode a shortcut list inside a component.
 - A command that opens or toggles a panel declares `panelId` on its `CommandContribution`; the event log uses it to offer a "locate" action back to that panel.
 - Agent tools must derive shape enums from live tool catalog metadata and call document APIs with stable document IDs.
@@ -127,15 +130,17 @@ When using repository tests:
 ### Pattern: refactoring a Vue panel
 
 1. Separate derived editor state from presentation state.
-2. Move selection parsing and domain rules out of the component when they start growing.
+2. Reuse `useSelectionInspector()` for selection-derived enablement; keep panel-local listeners only for domain events the inspector does not own.
 3. Keep the component thin if it is mostly reflecting editor state.
+4. Match the shared tool-panel section rhythm instead of introducing panel-specific card styling.
 
 ### Pattern: serialization or connector changes
 
 1. Inspect both save and load paths.
 2. Inspect clipboard duplication logic if connector structures are involved.
 3. Check label persistence and runtime restoration together.
-4. Validate at least one round-trip path after changes.
+4. For route defaults, verify the module default, document settings, and selected-edge patches agree with the visible text in `ConnectorPanel`.
+5. Validate at least one round-trip path after changes.
 
 ### Pattern: adding or modifying an Agent tool
 
@@ -230,6 +235,9 @@ Avoid these repository-specific mistakes:
 - adding another duplicated tool definition instead of consolidating metadata
 - making Vue components import even more low-level action functions
 - updating connector visuals without checking persistence and restore paths
+- letting a panel subscribe to editor selection on its own when `useSelectionInspector()` already exposes the predicate
+- enabling viewport edge snapping by default or tying drag position to panel placement; users expect free positioning and explicit docking
+- changing the default route only in the module setting or only in document settings, leaving the connector panel and new drawings out of sync
 - changing `doLoad()` behavior while preserving a fake sync signature
 - treating docs as authoritative when nearby code contradicts them
 - adding test scaffolding or running broad verification for small local edits without user value

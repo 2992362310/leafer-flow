@@ -350,6 +350,7 @@ function loadAgentTools(actionNames = {}) {
       TOOL_NAME: coreConstants.TOOL_NAME,
     },
     '@leafer-flow/core/tool-definitions': { toolDefinitions: toolDefinitions.toolDefinitions },
+    '@leafer-flow/core/core/drawing-settings': { getConnectorRouteType: () => 'orthogonal' },
     '../../../templates/defs': {
       templateMap: Object.fromEntries([
         "approval", "decision", "workOrder", "crm", "login", "payment",
