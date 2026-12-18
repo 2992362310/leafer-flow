@@ -215,6 +215,18 @@ function boundsOfPoints(points: IPointData[]): RoutingBounds {
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
+/** Convert a page-space pointer point into the tree's world space. */
+export function pageToWorld(app: App | undefined, point: IPointData): IPointData {
+  const tree = app?.tree as (IUI & { getWorldPointByPage?: (point: IPointData) => IPointData }) | undefined;
+  if (tree?.getWorldPointByPage) return tree.getWorldPointByPage(point);
+  const scaleX = tree?.scaleX || 1;
+  const scaleY = tree?.scaleY || scaleX;
+  return {
+    x: point.x * scaleX + (tree?.x ?? 0),
+    y: point.y * scaleY + (tree?.y ?? 0),
+  };
+}
+
 let routingBatch: { app: App; data: SharedRoutingData } | undefined;
 const routingContexts = new WeakMap<App, SharedRoutingData>();
 let pendingInvalidation: App[] = [];
@@ -1027,18 +1039,19 @@ export class Connector extends Group {
     handle.on("drag.end", () => this.options.onEndpointEditEnd?.());
   }
 
-  private updateDraggedEndpoint(endpoint: "from" | "to", point: IPointData) {
-    const target = this.findEndpointTarget(endpoint, point);
+  private updateDraggedEndpoint(endpoint: "from" | "to", pagePoint: IPointData) {
+    const hitPoint = pageToWorld(this.rootApp, pagePoint);
+    const target = this.findEndpointTarget(endpoint, hitPoint, pagePoint);
     const previousNode = endpoint === "from" ? this.fromNode : this.toNode;
     const bounds = target ? getNodeBoundsBox(target) : undefined;
-    const port = target && bounds ? chooseAutoPort(bounds, point) : undefined;
+    const port = target && bounds ? chooseAutoPort(bounds, pagePoint) : undefined;
     if (endpoint === "from") {
       this.fromNode = target;
-      this.fromPoint = target ? undefined : clonePoint(point);
+      this.fromPoint = target ? undefined : clonePoint(pagePoint);
       this.options.opt1 = port ? { side: port.side, percent: port.percent } : undefined;
     } else {
       this.toNode = target;
-      this.targetPoint = target ? undefined : clonePoint(point);
+      this.targetPoint = target ? undefined : clonePoint(pagePoint);
       this.options.opt2 = port ? { side: port.side, percent: port.percent } : undefined;
     }
 
@@ -1047,25 +1060,28 @@ export class Connector extends Group {
     this.update();
   }
 
-  private findEndpointTarget(endpoint: "from" | "to", point: IPointData): IUI | undefined {
+  private findEndpointTarget(
+    endpoint: "from" | "to",
+    hitPoint: IPointData,
+    pagePoint: IPointData,
+  ): IUI | undefined {
     const tree = this.rootApp.tree;
     if (!tree) return undefined;
     const root = tree as unknown as IUI;
     const oppositeNode = endpoint === "from" ? this.toNode : this.fromNode;
-    const picked = this.rootApp.pick(point)?.target as IUI | undefined;
+    const picked = this.rootApp.pick(hitPoint)?.target as IUI | undefined;
     const direct = picked ? getConnectableRoot(picked, root) : undefined;
     if (direct && direct !== this && direct !== oppositeNode && !(direct instanceof Connector)) {
       return direct;
     }
 
-    const zoom = Math.abs(tree.scaleX ?? 1) || 1;
-    const snapDistance = 64 / zoom;
+    const snapDistance = 64;
     let nearest: { node: IUI; distance: number } | undefined;
     for (const node of (tree.children as IUI[] | undefined) ?? []) {
       if (node === this || node === oppositeNode || node instanceof Connector || node.visible === false) continue;
       const bounds = getNodeBoundsBox(node);
       if (!bounds) continue;
-      const distance = distanceToBounds(point, bounds);
+      const distance = distanceToBounds(pagePoint, bounds);
       if (distance <= snapDistance && (!nearest || distance < nearest.distance)) {
         nearest = { node, distance };
       }

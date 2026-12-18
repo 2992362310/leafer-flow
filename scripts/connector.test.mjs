@@ -391,3 +391,25 @@ test('connector destroy detaches endpoint listeners and suppresses late updates'
   connector.invalidate();
   assert.equal(connector.destroyed, true);
 });
+
+test('pageToWorld follows the tree transform', () => {
+  const { app, connector: { pageToWorld } } = createConnectorRuntime();
+  const tree = app.tree;
+  tree.scaleX = 0.7;
+  tree.scaleY = 0.7;
+  tree.x = 192;
+  tree.y = 120;
+  tree.getWorldPointByPage = point => ({
+    x: point.x * tree.scaleX + tree.x,
+    y: point.y * tree.scaleY + tree.y,
+  });
+
+  const world = pageToWorld(app, { x: 290, y: 255 });
+  assert.ok(Math.abs(world.x - 395) < 1e-6);
+  assert.ok(Math.abs(world.y - 298.5) < 1e-6);
+
+  const fallbackApp = { tree: { scaleX: 2, scaleY: 2, x: 10, y: 20 } };
+  const fallbackWorld = pageToWorld(fallbackApp, { x: 5, y: 5 });
+  assert.equal(fallbackWorld.x, 20);
+  assert.equal(fallbackWorld.y, 30);
+});

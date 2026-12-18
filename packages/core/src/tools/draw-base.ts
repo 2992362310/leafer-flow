@@ -1,4 +1,5 @@
 import { PointerEvent, type IPointData, type IUI } from 'leafer'
+import { pageToWorld } from '../core/connector'
 import type { Editor, TCallback, IDrawResult } from '../types'
 
 export abstract class DrawBase {
@@ -93,18 +94,7 @@ export abstract class DrawBase {
   }
 
   protected toWorldPoint(pagePoint: IPointData): IPointData {
-    const app = this.editor?.app
-    const tree = app?.tree as unknown as
-      | { getWorldPointByPage?: (point: IPointData) => IPointData }
-      | undefined
-    if (tree?.getWorldPointByPage) return tree.getWorldPointByPage(pagePoint)
-
-    const scale = app?.tree.scaleX || 1
-    const yScale = app?.tree.scaleY || scale
-    return {
-      x: (pagePoint.x - (app?.tree.x ?? 0)) / scale,
-      y: (pagePoint.y - (app?.tree.y ?? 0)) / yScale,
-    }
+    return pageToWorld(this.editor?.app, pagePoint)
   }
 
   protected normalizePoint(

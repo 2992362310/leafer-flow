@@ -30,8 +30,7 @@ export class DrawArrow extends DrawBase {
   private readonly BASE_SNAP_DISTANCE = 64;
 
   private getSnapDistance(): number {
-    const zoom = this.editor?.app.tree.scaleX;
-    return zoom && zoom > 0 ? this.BASE_SNAP_DISTANCE / zoom : this.BASE_SNAP_DISTANCE;
+    return this.BASE_SNAP_DISTANCE;
   }
 
   private getRouteType() {
@@ -293,6 +292,10 @@ function createFreeTarget(point: IPointData): ConnectorTarget {
   return { node: null, point, reason: "none", confidence: 0 };
 }
 
+function getWorldBounds(node: IUI) {
+  return node.getBounds("box", "world");
+}
+
 function matchesNodeId(node: IUI, id: string | number) {
   return String(node.innerId) === String(id) || String(node.id) === String(id);
 }
@@ -320,7 +323,7 @@ function findNearestNode(
     if (ignoredNodes.includes(node) || node instanceof Connector || node.visible === false)
       continue;
 
-    const bounds = node.getBounds("box", "page");
+    const bounds = getWorldBounds(node);
     const distance = distanceToBounds(point, bounds);
     if (!nearest || distance < nearest.distance) {
       nearest = { node, distance };
@@ -350,7 +353,7 @@ function findDirectionalNode(
     if (ignoredNodes.includes(node) || node instanceof Connector || node.visible === false)
       continue;
 
-    const bounds = node.getBounds("box", "page");
+    const bounds = getWorldBounds(node);
     const center = getBoundsCenter(bounds);
     const vx = center.x - start.x;
     const vy = center.y - start.y;
@@ -379,7 +382,7 @@ function getBoundsCenter(bounds: { x: number; y: number; width: number; height: 
 }
 
 function getNodeCenter(node: IUI): IPointData {
-  const bounds = node.getBounds("box", "page");
+  const bounds = getWorldBounds(node);
   return {
     x: bounds.x + bounds.width / 2,
     y: bounds.y + bounds.height / 2,
@@ -390,7 +393,7 @@ function getNearestSideAnchor(
   node: IUI,
   toward: IPointData,
 ): { point: IPointData; side: ConnectorSide; port: ConnectorPort } {
-  const bounds = node.getBounds("box", "page");
+  const bounds = getWorldBounds(node);
   const port = chooseAutoPort(bounds, toward);
   const { side, percent } = port;
   if (side === "left") {
