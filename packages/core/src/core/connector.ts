@@ -12,7 +12,9 @@ import { Linker } from "@leafer-in/linker";
 import { FLOW_BOX_SIZE_PROP } from "./flow-node-shape";
 import {
   chooseAutoPort,
+  chooseBestPortPair,
   inferSideByVector,
+  type ConnectorPort,
   type ConnectorSide,
 } from "./connector-ports";
 import {
@@ -636,7 +638,7 @@ export class Connector extends Group {
       const styleDash = (this as unknown as { dashPattern?: unknown }).dashPattern;
       this.userDashPattern = Array.isArray(styleDash) ? [...styleDash] : undefined;
       this.wire.dashPattern = this.routeCrossing ? CROSSING_DASH_PATTERN : this.userDashPattern;
-      const endpoints = this.resolveEndpoints();
+      const endpoints = this.resolveEndpoints(sharedRouting);
       if (!endpoints?.from?.linkPoint || !endpoints?.to?.linkPoint) return;
       this.lastEndpoints = endpoints;
 
@@ -894,7 +896,7 @@ export class Connector extends Group {
     this.cleanupEndpointListeners = [];
   }
 
-  private resolveEndpoints() {
+  private resolveEndpoints(routingData: SharedRoutingData = getSharedRoutingData(this.rootApp)) {
     if (this.mode === "node" && this.fromNode && this.toNode) {
       // Prefer explicit linkPoints — no Layouter / getBounds needed.
       if (this.options.opt1?.linkPoint && this.options.opt2?.linkPoint) {
@@ -921,17 +923,38 @@ export class Connector extends Group {
       if (!fromBounds || !toBounds) return null;
       const fromCenter = getBoundsCenter(fromBounds);
       const toCenter = getBoundsCenter(toBounds);
+
+      let fromOption = this.options.opt1;
+      let toOption = this.options.opt2;
+      if (isAutoPortOption(fromOption) && isAutoPortOption(toOption)) {
+        const routeArea = inflateBounds(
+          boundsOfPoints([fromCenter, toCenter]),
+          ROUTE_GRID_SIZE + FALLBACK_ROUTE_CLEARANCE,
+        );
+        const bestPorts = chooseBestPortPair(fromBounds, toBounds, {
+          padding: this.options.padding,
+          obstacles: this.getRoutingObstacles(routingData, routeArea),
+          avoidRoutes: this.getRoutingAvoidRoutes(routingData),
+          preferred: {
+            from: connectorPortOf(this.lastEndpoints?.from),
+            to: connectorPortOf(this.lastEndpoints?.to),
+          },
+        });
+        fromOption = { ...(fromOption ?? {}), side: bestPorts.from.side, percent: bestPorts.from.percent };
+        toOption = { ...(toOption ?? {}), side: bestPorts.to.side, percent: bestPorts.to.percent };
+      }
+
       return {
         from: resolveNodeEndpoint(
           this.fromNode,
-          this.options.opt1,
+          fromOption,
           toCenter,
           this.options.padding,
           this.options.margin,
         ),
         to: resolveNodeEndpoint(
           this.toNode,
-          this.options.opt2,
+          toOption,
           fromCenter,
           this.options.padding,
           this.options.margin,
@@ -1297,6 +1320,14 @@ function distanceToBounds(
   const dx = Math.max(bounds.x - point.x, 0, point.x - (bounds.x + bounds.width));
   const dy = Math.max(bounds.y - point.y, 0, point.y - (bounds.y + bounds.height));
   return Math.hypot(dx, dy);
+}
+
+function isAutoPortOption(option: TargetOption | undefined): boolean {
+  return !option?.linkPoint && (!option?.side || option.side === "auto");
+}
+
+function connectorPortOf(point: ConnectorPoint | undefined): ConnectorPort | undefined {
+  return point?.node ? { side: point.side, percent: point.percent } : undefined;
 }
 
 function resolveNodeEndpoint(

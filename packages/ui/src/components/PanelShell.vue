@@ -148,9 +148,10 @@ function closePanel() {
   <section v-if="mode !== 'hidden'" :class="rootClass" :style="rootStyle" @click.stop>
     <header
       class="flex shrink-0 select-none items-center justify-between border-b border-base-200/80 bg-base-200/40 px-3 py-2"
-      :class="isCollapsed ? 'border-b-0' : ''">
+      :class="[draggable && isFloat ? 'cursor-move' : '', isCollapsed ? 'border-b-0' : '']"
+      @mousedown="startPanelDrag">
       <button v-if="draggable && isFloat" type="button" class="btn btn-ghost btn-xs btn-square cursor-move shrink-0 opacity-55 hover:opacity-100"
-        title="拖动面板" aria-label="拖动面板" @mousedown="startPanelDrag">
+        title="拖动面板" aria-label="拖动面板" @mousedown.stop="startPanelDrag">
         <span class="flex h-3 w-2 flex-col justify-between" aria-hidden="true">
           <span class="h-0.5 w-full rounded bg-current"></span>
           <span class="h-0.5 w-full rounded bg-current"></span>

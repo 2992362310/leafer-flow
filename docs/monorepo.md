@@ -72,7 +72,7 @@ TypeScript 暂留 6.x 最新版 6.0.3：最新 `vue-tsc 3.3.13` 仍依赖 TypeSc
 
 `packages/mcp/src/bridge.ts` 管理回环 WebSocket 鉴权、会话目录和超时/取消；`server.ts` 使用官方 SDK 发布工具与资源；`index.ts` 负责 stdio 和本机令牌文件。`protocol.ts` 是浏览器与服务共享的动态工具描述符和消息契约。
 
-Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读注解和必需文档 ID 字段，并执行统一文档命令；`McpConnection.vue` 只收集连接授权。形状枚举来自当前 `toolDefinitions`，创建走 `createShape/createShapes`，连线走 `DocumentEdge/connectNodes`。默认只读，写入需显式授权，目标会话必须指定，文字/样式修改必须提供文档 ID。文档切换和插件卸载清理连接及排队请求；已完成操作不因超时或断线回滚。
+Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读注解和必需文档 ID 字段，并执行统一文档命令；`McpConnection.vue` 只收集连接授权。形状枚举来自当前 `toolDefinitions`，创建走 `createShape/createShapes`，连线走 `DocumentEdge/connectNodes`；自动端点由 `chooseBestPortPair()` 按完整路径择优，显式锚点仍由文档端口配置决定。默认只读，写入需显式授权，目标会话必须指定，文字/样式修改必须提供文档 ID。文档切换和插件卸载清理连接及排队请求；已完成操作不因超时或断线回滚。
 
 针对性验证：先 `pnpm mcp:build`，再运行根 `pnpm test`；浏览器执行器测试位于 `scripts/agent.test.mjs`，MCP 协议与桥接测试位于 `packages/mcp/test/mcp.test.mjs`。NodeNext 的 `.js` 源导入允许解析到同名 `.ts`；包边界检查仍禁止越包私有路径。
 
@@ -119,7 +119,7 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 
 动作语义：`open` 打开（栏内展开 flyout，`closed`/`float` 恢复浮动）、`close` 关闭、`toggle` 在可见与不可见之间切换、`dock` 收纳进右侧栏（`open: true` 展开 flyout，`open: false` 只留图标）、`undock` 移出槽位恢复浮动。
 
-浮动面板的拖动参考工具栏：有独立把手，松手后停在用户放下的位置。边界策略只有显式配置为 `snap` 时才吸附视口边缘；默认 `clamp` 仅在越界时拉回可见范围，`free` 完全不修正。折叠态默认收成 176px 窄条，点击标题区即可展开；右侧栏停靠仍然只能通过显式按钮触发，拖拽不会隐式改变 `placement`。
+浮动面板的拖动参考工具栏：标题栏和左侧把手都可以拖动，松手后停在用户放下的位置。边界策略只有显式配置为 `snap` 时才吸附视口边缘；默认 `clamp` 仅在越界时拉回可见范围，`free` 完全不修正。折叠态默认收成 176px 窄条，点击标题区即可展开；右侧栏停靠仍然只能通过显式按钮触发，拖拽不会隐式改变 `placement`。
 
 **入口收敛在操作工具里**：`EditorActionBar` 的「面板」页签由 `usePanelDock().availablePanels` 派生，任何注册过的面板（含插件面板）都会自动出现，不需要手写按钮。右侧栏同时列出已固定面板与未打开面板；未打开面板与操作工具入口都走 `openPanel`，不会因入口不同而得到不同 placement。
 
@@ -185,6 +185,7 @@ import { usePanelDock, usePanelController } from "@leafer-flow/ui/composables";
 - 编组、取消编组及撤销、重做后，元素位置和图层结构正确。
 - 保存、重新加载与自动恢复后，连接线绑定、标签偏移、自定义数据和文档设置保持。
 - 插入模板后，布局与连线策略生效，且能撤销、保存与恢复。
+- 移动节点或加入遮挡后，自动端点会按完整路径重新择优；显式锚点/`linkPoint` 不被改写。
 
 ## 验证状态
 

@@ -5,7 +5,7 @@ import type { ResourceService } from "./resources";
 import type { DocumentClipboard } from "./clipboard";
 import type { FlowGraph, FlowGraphNodeStyle } from "../core/flow-graph";
 import { edgeToConnectorState } from "../core/flow-graph";
-import { chooseAutoPort } from "../core/connector-ports";
+import { chooseBestPortPair } from "../core/connector-ports";
 import type { FlowNodeKind } from "../core/flow-node-shape";
 import { FLOW_NODE_DOCUMENT_TYPE } from "../core/builtin-node-types";
 import { clone } from "./persistent";
@@ -315,19 +315,16 @@ export class DocumentCommands {
     ) throw new Error("Connected nodes overlap");
 
     const routeType = typeof options.routeType === "string" ? options.routeType : "orthogonal";
-    const fromCenter = {
-      x: fromBounds.x + fromBounds.width / 2,
-      y: fromBounds.y + fromBounds.height / 2,
-    };
-    const toCenter = {
-      x: toBounds.x + toBounds.width / 2,
-      y: toBounds.y + toBounds.height / 2,
-    };
+    const obstacles = collectDocumentNodeBounds(
+      this.document.snapshot().nodes,
+      new Set([fromId, toId]),
+    );
+    const ports = chooseBestPortPair(fromBounds, toBounds, { obstacles });
     const edge: DocumentEdge = {
       id: crypto.randomUUID(),
       parentId: null,
-      from: { nodeId: fromId, port: chooseAutoPort(fromBounds, toCenter) },
-      to: { nodeId: toId, port: chooseAutoPort(toBounds, fromCenter) },
+      from: { nodeId: fromId, port: ports.from },
+      to: { nodeId: toId, port: ports.to },
       data: { routeType, endArrow: "arrow" },
     };
     return this.insertEdge(edge);
@@ -619,6 +616,27 @@ export class DocumentCommands {
     if (side === "bottom") return { x: resolved.x + width * percent, y: resolved.y + height };
     return { x: resolved.x + width, y: resolved.y + height * percent };
   }
+}
+
+function collectDocumentNodeBounds(
+  nodes: DocumentNode[],
+  ignored: ReadonlySet<string>,
+  offsetX = 0,
+  offsetY = 0,
+  output: Array<{ x: number; y: number; width: number; height: number }> = [],
+) {
+  for (const node of nodes) {
+    const x = offsetX + Number(node.data.x ?? 0);
+    const y = offsetY + Number(node.data.y ?? 0);
+    const width = Number(node.data.width ?? 0);
+    const height = Number(node.data.height ?? 0);
+    const isLabel = Boolean((node.data as Record<string, unknown>)["__connectorLabelFor"]);
+    if (!ignored.has(node.id) && !isLabel && width > 0 && height > 0) {
+      output.push({ x, y, width, height });
+    }
+    collectDocumentNodeBounds(node.children, ignored, x, y, output);
+  }
+  return output;
 }
 
 function findLabeledNode(nodes: DocumentNode[], edgeId: string): DocumentNode | undefined {

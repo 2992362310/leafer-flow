@@ -24,7 +24,6 @@ export class DrawArrow extends DrawBase {
   private options: IDrawOptions;
   private startNode: IUI | null = null;
   private startAnchorPoint: IPointData | null = null;
-  private startPort: ConnectorPort | undefined;
   private lastEndTarget: ConnectorTarget | null = null;
   private snapDisabled = false;
   private readonly BASE_SNAP_DISTANCE = 64;
@@ -70,7 +69,6 @@ export class DrawArrow extends DrawBase {
 
     const startTarget = this.pickConnectableNode(startPoint);
     this.startNode = startTarget.node;
-    this.startPort = startTarget.port;
     const fromPoint = startTarget.point;
     this.startAnchorPoint = fromPoint;
 
@@ -107,7 +105,6 @@ export class DrawArrow extends DrawBase {
     if (!this.element) {
       this.startAnchorPoint = null;
       this.startNode = null;
-      this.startPort = undefined;
       this.lastEndTarget = null;
       this.snapDisabled = false;
       super.onUp(evt);
@@ -128,19 +125,13 @@ export class DrawArrow extends DrawBase {
         ignoredNodes: this.getIgnoredNodes(connector),
       });
     const endNode = endTarget.node;
-    const startPort =
-      this.startPort ||
-      (this.startNode ? getNearestSideAnchor(this.startNode, endTarget.point).port : undefined);
-    const endPort =
-      endTarget.port ||
-      (endNode ? getNearestSideAnchor(endNode, startPoint).port : undefined);
 
     (connector as EditableConnector).routeType = this.getRouteType();
 
     if (this.startNode && endNode && this.startNode !== endNode) {
       bindConnectorToNodes(connector, this.startNode, endNode, {
-        opt1: this.getTargetOption(startPort),
-        opt2: this.getTargetOption(endPort),
+        opt1: this.getTargetOption(),
+        opt2: this.getTargetOption(),
       });
     } else {
       const fromPoint =
@@ -165,10 +156,8 @@ export class DrawArrow extends DrawBase {
         connector.setState(
           {
             ...state,
-            opt1: this.startNode
-              ? this.getTargetOption(startPort)
-              : state.opt1,
-            opt2: endNode ? this.getTargetOption(endPort) : state.opt2,
+            opt1: this.startNode ? this.getTargetOption() : state.opt1,
+            opt2: endNode ? this.getTargetOption() : state.opt2,
           } as never,
           (id: string | number) => {
             if (this.startNode && matchesNodeId(this.startNode, id)) return this.startNode;
@@ -184,7 +173,6 @@ export class DrawArrow extends DrawBase {
     connector.hittable = true;
     this.startAnchorPoint = null;
     this.startNode = null;
-    this.startPort = undefined;
     this.lastEndTarget = null;
     super.onUp(evt);
   }
@@ -256,10 +244,8 @@ export class DrawArrow extends DrawBase {
     return [connector, ...(this.startNode ? [this.startNode] : [])];
   }
 
-  private getTargetOption(port?: ConnectorPort): { side: ConnectorSide | "auto"; percent: number } {
-    return port
-      ? { side: port.side, percent: port.percent }
-      : { side: "auto", percent: 0.5 };
+  private getTargetOption(): { side: "auto"; percent: number } {
+    return { side: "auto", percent: 0.5 };
   }
 }
 

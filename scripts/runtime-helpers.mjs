@@ -226,7 +226,10 @@ function createDocumentRuntime(limits = {}) {
   const { DocumentStore } = loadModule('packages/core/src/document/document-store.ts', { './model': model }, { structuredClone });
   const operations = loadModule('packages/core/src/document/element-operations.ts', {}, { crypto });
   const flowGraph = loadModule('packages/core/src/core/flow-graph.ts');
-  const connectorPorts = loadModule('packages/core/src/core/connector-ports.ts');
+  const connectorRouting = loadModule('packages/core/src/core/connector-routing.ts');
+  const connectorPorts = loadModule('packages/core/src/core/connector-ports.ts', {
+    './connector-routing': connectorRouting,
+  });
   const imageFilters = loadModule('packages/core/src/document/image-filters.ts');
   const { DocumentCommands } = loadModule('packages/core/src/document/commands.ts', {
     './element-operations': operations,

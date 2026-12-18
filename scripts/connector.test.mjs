@@ -30,7 +30,10 @@ test('connector orthogonal routing avoids obstacles and keeps a clearance margin
 });
 
 test('auto port anchoring follows the target and allows sharing one connection point', () => {
-  const { chooseAutoPort } = loadModule('packages/core/src/core/connector-ports.ts');
+  const routing = loadModule('packages/core/src/core/connector-routing.ts');
+  const { chooseAutoPort } = loadModule('packages/core/src/core/connector-ports.ts', {
+    './connector-routing': routing,
+  });
   const bounds = { x: 0, y: 0, width: 100, height: 100 };
   const first = chooseAutoPort(bounds, { x: 200, y: 90 });
   assert.equal(first.side, 'right');
@@ -48,6 +51,49 @@ test('auto port anchoring follows the target and allows sharing one connection p
   assert.equal(nearB.percent, 0.5);
   assert.equal(nearC.percent, 0.5);
   assert.deepEqual(nearB, nearC, ' nearby targets share one connection point');
+});
+
+test('best port pair scores both endpoints and avoids a blocked corridor', () => {
+  const routing = loadModule('packages/core/src/core/connector-routing.ts');
+  const { chooseBestPortPair } = loadModule('packages/core/src/core/connector-ports.ts', {
+    './connector-routing': routing,
+  });
+  const from = { x: 0, y: 0, width: 100, height: 60 };
+  const to = { x: 400, y: 0, width: 100, height: 60 };
+  const ports = chooseBestPortPair(from, to);
+  assert.equal(ports.from.side, 'right');
+  assert.equal(ports.to.side, 'left');
+  assert.ok([0.25, 0.5, 0.75].includes(ports.from.percent));
+  assert.ok([0.25, 0.5, 0.75].includes(ports.to.percent));
+
+  const blocked = chooseBestPortPair(from, to, {
+    obstacles: [{ x: 160, y: 10, width: 40, height: 60 }],
+  });
+  assert.ok(
+    !(blocked.from.side === 'right' && blocked.to.side === 'left'),
+    ' an obstacle moves at least one endpoint off the blocked corridor',
+  );
+});
+
+test('auto connector endpoints recompute the best side when a bound node moves', () => {
+  const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
+  const from = makeNode('from', 0, 0);
+  const to = makeNode('to', 400, 0, 100, 60);
+  app.tree.add([from, to]);
+
+  const connector = new Connector(app, { from, to, getNodeId: node => node.innerId });
+  app.tree.add(connector);
+  const initial = connector.getPoints();
+  assert.ok(initial.from.x > 90, ' starts on the facing right edge');
+  assert.ok(initial.to.x < 410, ' ends on the facing left edge');
+
+  to.x = -400;
+  to.y = 0;
+  to.bounds = { x: -400, y: 0, width: 100, height: 60 };
+  connector.invalidate();
+  const moved = connector.getPoints();
+  assert.ok(moved.from.x < 10, ' left edge becomes optimal after the node moves left');
+  assert.ok(moved.to.x > -310, ' target uses its right edge');
 });
 
 test('connector path samplers generate dense arcs and splines', () => {
@@ -202,9 +248,12 @@ function createConnectorRuntime() {
   currentApp = app;
   app.tree.app = app;
 
+  const routing = loadModule('packages/core/src/core/connector-routing.ts');
   const modules = {
-    ports: loadModule('packages/core/src/core/connector-ports.ts'),
-    routing: loadModule('packages/core/src/core/connector-routing.ts'),
+    routing,
+    ports: loadModule('packages/core/src/core/connector-ports.ts', {
+      './connector-routing': routing,
+    }),
     paths: loadModule('packages/core/src/core/connector-paths.ts'),
   };
   const connector = loadModule('packages/core/src/core/connector.ts', {
@@ -263,7 +312,10 @@ test('connector state roundtrips and crossing dashes do not pollute document sta
 
 test('applying document connector settings restores the workbench route type', async () => {
   const drawingSettings = loadModule('packages/core/src/core/drawing-settings.ts');
-  const connectorPorts = loadModule('packages/core/src/core/connector-ports.ts');
+  const connectorRouting = loadModule('packages/core/src/core/connector-routing.ts');
+  const connectorPorts = loadModule('packages/core/src/core/connector-ports.ts', {
+    './connector-routing': connectorRouting,
+  });
   const workbench = loadModule('packages/core/src/core/connector-workbench-settings.ts', {
     './drawing-settings': drawingSettings,
     './connector-ports': connectorPorts,
