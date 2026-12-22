@@ -1106,18 +1106,20 @@ export class Connector extends Group {
     handle.on("drag.end", () => this.options.onEndpointEditEnd?.());
   }
 
-  private updateDraggedEndpoint(endpoint: "from" | "to", pagePoint: IPointData) {
-    const hitPoint = pageToWorld(this.rootApp, pagePoint);
-    const target = this.findEndpointTarget(endpoint, hitPoint);
+  private updateDraggedEndpoint(endpoint: "from" | "to", documentPoint: IPointData) {
+    // `event.getPagePoint()` is already in page/doc space; only `app.pick()` needs
+    // the viewport-space point produced by the inverse tree transform.
+    const hitPoint = pageToWorld(this.rootApp, documentPoint);
+    const target = this.findEndpointTarget(endpoint, documentPoint, hitPoint);
     const previousNode = endpoint === "from" ? this.fromNode : this.toNode;
-    const port = target ? getAutoPortForNode(target, hitPoint) : undefined;
+    const port = target ? getAutoPortForNode(target, documentPoint) : undefined;
     if (endpoint === "from") {
       this.fromNode = target;
-      this.fromPoint = target ? undefined : clonePoint(hitPoint);
+      this.fromPoint = target ? undefined : clonePoint(documentPoint);
       this.options.opt1 = port ? { side: "auto", preferred: port } : undefined;
     } else {
       this.toNode = target;
-      this.targetPoint = target ? undefined : clonePoint(hitPoint);
+      this.targetPoint = target ? undefined : clonePoint(documentPoint);
       this.options.opt2 = port ? { side: "auto", preferred: port } : undefined;
     }
 
@@ -1128,6 +1130,7 @@ export class Connector extends Group {
 
   private findEndpointTarget(
     endpoint: "from" | "to",
+    documentPoint: IPointData,
     hitPoint: IPointData,
   ): IUI | undefined {
     const tree = this.rootApp.tree;
@@ -1140,7 +1143,8 @@ export class Connector extends Group {
       return direct;
     }
 
-    const snapDistance = 64;
+    const scale = Math.abs(tree.scaleX || 1);
+    const snapDistance = 64 / (scale > 0 ? scale : 1);
     let nearest: { node: IUI; distance: number; depth: number } | undefined;
     visitConnectableNodes(
       tree.children as IUI[] | undefined,
@@ -1149,7 +1153,7 @@ export class Connector extends Group {
         if (node === this || node === oppositeNode) return;
         const bounds = getNodeBoundsBox(node);
         if (!bounds) return;
-        const distance = distanceToBounds(hitPoint, bounds);
+        const distance = distanceToBounds(documentPoint, bounds);
         if (distance > snapDistance) return;
         if (
           !nearest
@@ -1520,7 +1524,7 @@ function polylineLength(points: IPointData[]): number {
   return length;
 }
 
-function getNodeBoundsBox(node: IUI): BoundsBox | null {
+export function getNodeBoundsBox(node: IUI): BoundsBox | null {
   try {
     const bounds = node.getBounds("box", node.app?.tree ?? "page");
     if (

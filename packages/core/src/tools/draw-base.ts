@@ -1,5 +1,4 @@
 import { PointerEvent, type IPointData, type IUI } from 'leafer'
-import { pageToWorld } from '../core/connector'
 import type { Editor, TCallback, IDrawResult } from '../types'
 
 export abstract class DrawBase {
@@ -97,8 +96,9 @@ export abstract class DrawBase {
     this.unBindEvents()
   }
 
+  /** `PointerEvent.getPagePoint()` already returns page/doc space coordinates. */
   protected toWorldPoint(pagePoint: IPointData): IPointData {
-    return pageToWorld(this.editor?.app, pagePoint)
+    return { x: pagePoint.x, y: pagePoint.y }
   }
 
   protected normalizePoint(

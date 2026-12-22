@@ -8,15 +8,21 @@ export type ConnectorPort = {
 };
 
 export const DEFAULT_PORT_GRID_STEP = 0.25;
+export const CONNECTOR_PORT_GRID_CHANGED_EVENT = "leafer-flow:connector-port-grid-changed";
 let portGridStep = DEFAULT_PORT_GRID_STEP;
 
 /** Configure how finely explicit connector anchors may be placed along an edge. */
 export function setConnectorPortGridStep(step?: number): void {
   if (step === undefined || !Number.isFinite(step) || step <= 0) {
     portGridStep = DEFAULT_PORT_GRID_STEP;
-    return;
+  } else {
+    portGridStep = clamp(step, 0.05, 0.5);
   }
-  portGridStep = clamp(step, 0.05, 0.5);
+  if (typeof window !== "undefined" && typeof CustomEvent !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent(CONNECTOR_PORT_GRID_CHANGED_EVENT, { detail: { step: portGridStep } }),
+    );
+  }
 }
 
 export function getConnectorPortGridStep(): number {

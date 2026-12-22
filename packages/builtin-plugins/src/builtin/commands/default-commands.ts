@@ -37,12 +37,24 @@ import {
   setConnectorRouteType,
   type ConnectorRouteType,
 } from "@leafer-flow/core/core/drawing-settings";
+import {
+  getConnectorPortGridStep,
+  setConnectorPortGridStep,
+} from "@leafer-flow/core/core/connector-ports";
 import { dispatchPanelToggle } from "@leafer-flow/core/api/panel-toggle";
 
 function getSelectedConnectors(editor: Editor): Connector[] {
   return ((editor.app.editor.list as IUI[] | undefined) ?? []).filter(
     (item): item is Connector => item instanceof Connector,
   );
+}
+
+function collectAllConnectors(nodes: IUI[] | undefined, output: Connector[] = []): Connector[] {
+  for (const node of nodes ?? []) {
+    if (node instanceof Connector) output.push(node);
+    else collectAllConnectors((node as IUI & { children?: IUI[] }).children, output);
+  }
+  return output;
 }
 
 function applyRouteTypeToSelection(editor: Editor, routeType: ConnectorRouteType) {
@@ -89,6 +101,21 @@ const ROUTE_COMMAND_CONTRIBUTIONS: CommandContribution[] = ROUTE_COMMANDS.map((e
     };
   },
 }));
+
+const PORT_GRID_COMMAND: CommandContribution = {
+  id: ACTION_NAME.SET_CONNECTOR_PORT_GRID,
+  label: "设置连线端点网格",
+  pluginId: BUILTIN_PLUGIN_ID,
+  warning: false,
+  run: (editor, payload) => {
+    const step = Number((payload as { step?: number } | undefined)?.step);
+    if (!Number.isFinite(step)) return { success: false, message: "无效的端点网格" };
+    setConnectorPortGridStep(step);
+    const applied = getConnectorPortGridStep();
+    editor.documentCommands.updateSettings({ connectorPortGridStep: applied });
+    return { success: true, message: `端点网格已设为 ${applied.toFixed(3)}` };
+  },
+};
 
 const CORE_COMMANDS: CommandContribution[] = [
   {
@@ -288,6 +315,7 @@ const CORE_COMMANDS: CommandContribution[] = [
     },
   },
   ...ROUTE_COMMAND_CONTRIBUTIONS,
+  PORT_GRID_COMMAND,
   {
     id: ACTION_NAME.INSERT_IMAGE,
     label: "插入图片",
@@ -348,9 +376,7 @@ const CORE_COMMANDS: CommandContribution[] = [
     pluginId: BUILTIN_PLUGIN_ID,
     warning: false,
     run: (editor) => {
-      const connectors = ((editor.app.tree.children as IUI[] | undefined) ?? []).filter(
-        (item): item is Connector => item instanceof Connector,
-      );
+      const connectors = collectAllConnectors(editor.app.tree.children as IUI[] | undefined);
       if (connectors.length === 0) {
         return { success: false, message: "画布中没有连线" };
       }

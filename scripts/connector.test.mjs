@@ -407,7 +407,7 @@ test('dragging an endpoint to a node keeps the port as a preferred hint and excl
   assert.equal(state.opt2.preferred.side, 'bottom');
 });
 
-test('endpoint drag converts page coordinates with the tree transform', () => {
+test('endpoint drag keeps page coordinates for snapping and converts only for picking', () => {
   const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
   app.tree.scaleX = 2;
   app.tree.scaleY = 2;
@@ -424,9 +424,20 @@ test('endpoint drag converts page coordinates with the tree transform', () => {
 
   const connector = new Connector(app, { from, to, getNodeId: node => node.innerId });
   app.tree.add(connector);
-  connector.updateDraggedEndpoint('to', { x: 320, y: 30 });
+
+  let pickedPoint;
+  app.pick = point => {
+    pickedPoint = point;
+    return undefined;
+  };
+  connector.updateDraggedEndpoint('to', { x: 650, y: 80 });
+  assert.deepEqual(
+    pickedPoint,
+    { x: 1310, y: 180 },
+    ' only app.pick sees viewport-space coordinates',
+  );
   const state = connector.getState();
-  assert.equal(state.toId, 'third', ' page point is converted to world before node snapping');
+  assert.equal(state.toId, 'third', ' page point is used directly for node snapping');
   assert.equal(state.opt2.preferred.side, 'bottom');
 });
 
@@ -582,4 +593,74 @@ test('pageToWorld follows the tree transform', () => {
   const fallbackWorld = pageToWorld(fallbackApp, { x: 5, y: 5 });
   assert.equal(fallbackWorld.x, 20);
   assert.equal(fallbackWorld.y, 30);
+});
+
+test('manual connector drawing picks nodes at the pointer after canvas zoom', () => {
+  const { app, connector: connectorModule, makeNode } = createConnectorRuntime();
+  const { DrawBase } = loadModule('packages/core/src/tools/draw-base.ts', {
+    leafer: { PointerEvent: { DOWN: 'down', MOVE: 'move', UP: 'up' } },
+    '../core/connector': connectorModule,
+  });
+  const { DrawArrow } = loadModule('packages/core/src/tools/draw-arrow.ts', {
+    leafer: { PointerEvent: { DOWN: 'down', MOVE: 'move', UP: 'up' } },
+    '../core/connector': connectorModule,
+    '../core/drawing-settings': { getConnectorRouteType: () => 'orthogonal' },
+    './draw-base': { DrawBase },
+  });
+
+  app.tree.scaleX = 2;
+  app.tree.scaleY = 2;
+  app.tree.x = 100;
+  app.tree.y = 50;
+  app.tree.getWorldPointByPage = point => ({
+    x: point.x * app.tree.scaleX + app.tree.x,
+    y: point.y * app.tree.scaleY + app.tree.y,
+  });
+  const editor = {
+    app,
+    editor: { list: [], target: undefined },
+    document: { snapshot: () => ({ settings: { connectorRouteType: 'orthogonal' } }) },
+  };
+  app.editor = editor.editor;
+  app.on = () => {};
+  app.off = () => {};
+
+  const from = makeNode('from', 0, 0);
+  const to = makeNode('to', 300, 0);
+  for (const node of [from, to]) {
+    const docBounds = node.bounds;
+    node.getBounds = (_type, relative) => relative === 'world'
+      ? {
+        x: docBounds.x * 2 + 100,
+        y: docBounds.y * 2 + 50,
+        width: docBounds.width * 2,
+        height: docBounds.height * 2,
+      }
+      : docBounds;
+  }
+  app.tree.add([from, to]);
+  let pickedPoint;
+  app.pick = point => {
+    pickedPoint = point;
+    for (const node of [from, to]) {
+      const bounds = node.getBounds('box', 'world');
+      if (
+        point.x >= bounds.x && point.x <= bounds.x + bounds.width
+        && point.y >= bounds.y && point.y <= bounds.y + bounds.height
+      ) {
+        return { target: node };
+      }
+    }
+    return undefined;
+  };
+
+  const arrow = new DrawArrow();
+  arrow.init(editor);
+  arrow.onDown({ getPagePoint: () => ({ x: 20, y: 20 }) });
+  assert.deepEqual(pickedPoint, { x: 140, y: 90 }, ' pick receives the viewport point');
+  const connector = arrow.element;
+
+  arrow.onUp({ getPagePoint: () => ({ x: 340, y: 20 }), altKey: false });
+  assert.equal(connector.getState().fromId, 'from', ' pointer-down hits the node under the cursor');
+  assert.equal(connector.getState().toId, 'to', ' pointer-up hits the target after zoom');
 });

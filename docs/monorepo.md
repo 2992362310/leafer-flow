@@ -125,6 +125,12 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 
 存储键：`leafer-flow-panel-placement`（位置）、`leafer-flow-panel-rail-order`（栏内顺序）、`leafer-flow-panel-expanded`（栏内展开）、`leafer-flow-panel-collapsed`（浮动折叠）、`leafer-flow-panel-positions`（浮动坐标）。旧版本的 `leafer-flow-docked-panels`、`leafer-flow-hidden-float-panels` 和按面板分散的坐标键会在首次启动时迁移。
 
+### 连线中心
+
+`connector-panel` 是默认值与批量操作面板，不承载绘制入口：工具栏「连接线」只激活工具。面板顶部说明用法，线型与端点网格是文档级默认；端点网格通过 `setConnectorPortGridStep` 命令写入模块默认与文档设置，并以 `leafer-flow:connector-port-grid-changed` 事件同步 UI。选择态一律来自 `useSelectionInspector()`：中间点操作要求单选连线，动画「仅选中」要求至少一条选中连线；`connectorsToFront` 是全局命令，不受单选态限制。流动动画区只在插件注册对应命令时显示，未启用时显示空状态。
+
+绘制工具统一使用 page/doc 坐标：`PointerEvent.getPagePoint()` 已是该坐标系，不要再次转成 viewport/world；只有 `app.pick()` 需要经 `pageToWorld()` 得到 viewport 坐标。节点边界统一相对 `app.tree` 获取，吸附距离按 `tree.scaleX` 从屏幕距离换算，因此缩放和平移后仍能按鼠标位置命中目标。
+
 
 ## 跨包接口
 

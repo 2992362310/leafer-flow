@@ -41,6 +41,7 @@
     "./api/view-control": "./src/api/view-control.ts",
     "./constants": "./src/constants.ts",
     "./core/connector-labels": "./src/core/connector-labels.ts",
+    "./core/connector-ports": "./src/core/connector-ports.ts",
     "./core/connector-workbench-settings": "./src/core/connector-workbench-settings.ts",
     "./core/connector": "./src/core/connector.ts",
     "./core/drawing-settings": "./src/core/drawing-settings.ts",

@@ -140,6 +140,7 @@ export const ACTION_NAME = {
   CONNECTOR_ROUTE_ARC: "connectorRouteArc",
   CONNECTOR_ROUTE_SMOOTH: "connectorRouteSmooth",
   CONNECTOR_ROUTE_CUSTOM: "connectorRouteCustom",
+  SET_CONNECTOR_PORT_GRID: "setConnectorPortGridStep",
 } as const;
 
 export type ActionName = (typeof ACTION_NAME)[keyof typeof ACTION_NAME];

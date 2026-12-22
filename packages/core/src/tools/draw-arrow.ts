@@ -1,5 +1,12 @@
 import { PointerEvent, type IPointData, type IUI } from "leafer";
-import { Connector, getAutoPortForNode, getConnectableNode, visitConnectableNodes } from "../core/connector";
+import {
+  Connector,
+  getAutoPortForNode,
+  getConnectableNode,
+  getNodeBoundsBox,
+  pageToWorld,
+  visitConnectableNodes,
+} from "../core/connector";
 import type { ConnectorRouteType, ConnectorSide } from "../core/connector";
 import type { ConnectorPort } from "../core/connector-ports";
 import type { IDrawOptions, IDrawResult } from "../types";
@@ -195,7 +202,9 @@ export class DrawArrow extends DrawBase {
     if (!this.editor || this.snapDisabled) return createFreeTarget(point);
 
     const root = this.editor.app.tree as unknown as IUI;
-    const picked = this.editor.app.pick(point)?.target as IUI | undefined;
+    // `point` is page/doc space; `app.pick()` expects viewport/world space.
+    const hitPoint = pageToWorld(this.editor.app, point);
+    const picked = this.editor.app.pick(hitPoint)?.target as IUI | undefined;
     const pickedNode = picked ? getConnectableNode(picked, root) : null;
     if (
       pickedNode &&
@@ -293,10 +302,6 @@ function createFreeTarget(point: IPointData): ConnectorTarget {
   return { node: null, point, reason: "none", confidence: 0 };
 }
 
-function getWorldBounds(node: IUI) {
-  return node.getBounds("box", "world");
-}
-
 function matchesNodeId(node: IUI, id: string | number) {
   return String(node.innerId) === String(id) || String(node.id) === String(id);
 }
@@ -310,7 +315,9 @@ function findNearestNode(
   let nearest: { node: IUI; distance: number; depth: number } | null = null;
 
   visitConnectableNodes(nodes, root, (node, depth) => {
-    const distance = distanceToBounds(point, getWorldBounds(node));
+    const bounds = getNodeBoundsBox(node);
+    if (!bounds) return;
+    const distance = distanceToBounds(point, bounds);
     if (
       !nearest
       || distance < nearest.distance
@@ -341,7 +348,8 @@ function findDirectionalNode(
   let best: { node: IUI; distance: number; depth: number } | null = null;
 
   visitConnectableNodes(nodes, root, (node, depth) => {
-    const bounds = getWorldBounds(node);
+    const bounds = getNodeBoundsBox(node);
+    if (!bounds) return;
     const center = getBoundsCenter(bounds);
     const vx = center.x - start.x;
     const vy = center.y - start.y;
@@ -370,7 +378,7 @@ function getBoundsCenter(bounds: { x: number; y: number; width: number; height: 
 }
 
 function getNodeCenter(node: IUI): IPointData {
-  const bounds = getWorldBounds(node);
+  const bounds = getNodeBoundsBox(node) ?? { x: 0, y: 0, width: 0, height: 0 };
   return {
     x: bounds.x + bounds.width / 2,
     y: bounds.y + bounds.height / 2,
@@ -381,7 +389,7 @@ function getNearestSideAnchor(
   node: IUI,
   toward: IPointData,
 ): { point: IPointData; side: ConnectorSide; port: ConnectorPort } {
-  const bounds = getWorldBounds(node);
+  const bounds = getNodeBoundsBox(node) ?? { x: 0, y: 0, width: 0, height: 0 };
   const port = getAutoPortForNode(node, toward);
   const { side, percent } = port;
   if (side === "left") {
