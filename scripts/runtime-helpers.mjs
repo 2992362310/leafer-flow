@@ -465,14 +465,19 @@ function createAutoSave(globals = {}) {
 function createEditor(options = {}) {
   const disposed = [];
   const geometryHandlers = new Set();
+  const documentEmitter = createEmitter();
+  const documentState = { settings: {} };
+  const syncedSettings = [];
+  const { ZOOM_LIMITS } = loadModule('packages/core/src/constants.ts');
   const app = Object.assign(createEmitter(), {
+    config: options.config,
     tree: Object.assign(createEmitter(), { children: [] }),
     editor: Object.assign(createEmitter(), { config: {} }),
     destroy() { disposed.push('app'); },
   });
   const dependencies = {
-    leafer: { App: class { constructor() { return app; } } },
-    './constants': { TOOL_NAME: {} },
+    leafer: { App: class { constructor(config) { if (config) app.config = config; return app; } } },
+    './constants': { TOOL_NAME: {}, ZOOM_LIMITS },
     './core/history': { HistoryManager: class { dispose() { } } },
     './core/auto-save': { AutoSave: class { start() { disposed.push('autosave.start'); } async destroy() { disposed.push('autosave'); } } },
     './core/plugin-manager': { PluginManager: class { async destroy() { disposed.push('plugins'); if (options.failPlugins) throw new Error('plugin failure'); } } },
@@ -481,9 +486,20 @@ function createEditor(options = {}) {
       onConnectorGeometryUpdated(handler) { geometryHandlers.add(handler); return () => geometryHandlers.delete(handler); },
       hasConnectors: () => false,
     },
-    './document/document-store': { DocumentStore: class { connect() { return () => { }; } setBeforeTransaction() { } dispose() { } } },
+    './document/document-store': {
+      DocumentStore: class {
+        connect() { return () => { }; }
+        setBeforeTransaction() { }
+        snapshot() { return documentState; }
+        subscribe(handler) { documentEmitter.on('change', handler); return () => documentEmitter.off('change', handler); }
+        dispose() { }
+      },
+    },
     './document/leafer-document-adapter': { LeaferDocumentAdapter: class { } },
     './document/commands': { DocumentCommands: class { } },
+    './core/connector-workbench-settings': {
+      syncConnectorWorkbenchModules(settings) { syncedSettings.push(settings); },
+    },
     './document/clipboard': { DocumentClipboard: class { dispose() { } } },
     './core/media-controller': { MediaController: class { dispose() { } } },
     './action/document-commands': { registerDocumentCommands() { } },
@@ -510,7 +526,12 @@ function createEditor(options = {}) {
   }
 
   const { default: Editor } = loadModule('packages/core/src/editor.ts', dependencies, { window: {} });
-  return { editor: new Editor({}), app, disposed, geometryHandlers };
+  return {
+    editor: new Editor(options.config ?? {}), app, disposed, geometryHandlers, documentState, syncedSettings,
+    emitDocumentChange(change = { origin: 'command', label: 'test', revision: 1 }) {
+      documentEmitter.emit('change', change);
+    },
+  };
 }
 
 /**

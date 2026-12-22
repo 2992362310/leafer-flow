@@ -223,6 +223,32 @@ test('batch node insertion and node connectors use atomic document commands', ()
   assert.throws(() => commands.connectNodes('batch-a', 'missing'), /Unknown document node/);
 });
 
+test('resetConnectorPorts restores only targeted connectors to auto endpoints', () => {
+  const { document, commands } = createDocumentRuntime();
+  for (const [id, x] of [['a', 0], ['b', 200], ['c', 400], ['d', 600]]) {
+    commands.insertNode({
+      id, type: 'Rect', version: 1,
+      data: { x, y: 0, width: 100, height: 60 }, children: [],
+    });
+  }
+  const autoEdge = commands.connectNodes('a', 'b');
+  const explicitEdge = commands.insertEdge({
+    id: 'explicit-edge',
+    parentId: null,
+    from: { nodeId: 'c', port: { side: 'bottom', percent: 0.25 } },
+    to: { nodeId: 'd', port: { side: 'top', percent: 0.75 } },
+    data: { routeType: 'orthogonal', endArrow: 'arrow' },
+  });
+
+  const count = commands.resetConnectorPorts([explicitEdge]);
+  assert.equal(count, 1);
+  const edges = document.snapshot().edges;
+  const reset = edges.find(edge => edge.id === explicitEdge);
+  assert.equal(reset.from.port.side, 'auto');
+  assert.equal(reset.to.port.side, 'auto');
+  assert.equal(edges.find(edge => edge.id === autoEdge).from.port.side, 'auto');
+});
+
 test('element state projects to custom nodes and survives connector interaction readback', () => {
   const { document, adapter } = createNodeProjection();
   const snapshot = clone(document.snapshot());
@@ -560,7 +586,8 @@ test('document removal cascades through descendants, edges and labels', () => {
   });
   commands.insertEdge({ id: 'edge', parentId: null, from: { nodeId: 'child', port: {} }, to: { x: 1, y: 1 }, data: {} });
   commands.insertNode({ id: 'label', type: 'Text', version: 1, data: { text: 'label' }, children: [], label: { edgeId: 'edge', offsetX: 0, offsetY: 0 } });
-  commands.remove(['group']);
+  const count = commands.remove(['group']);
+  assert.equal(count, 4, ' parent, descendant, edge and label are all counted once');
   assert.equal(document.snapshot().nodes.length, 0);
   assert.equal(document.snapshot().edges.length, 0);
 });

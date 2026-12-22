@@ -528,7 +528,7 @@ test('agent catalog shares shape enums and exposes categories from the actual to
   const mediaDetails = JSON.parse(tools.find(tool => tool.name === 'get_tool_details').execute({}, { tool_name: 'insert_image' }));
   assert.equal(mediaDetails.requires_confirmation, true);
   const skills = JSON.parse(tools.find(tool => tool.name === 'list_skills').execute({}, {}));
-  assert.equal(skills.length, 6);
+  assert.equal(skills.length, 7);
   const skill = JSON.parse(tools.find(tool => tool.name === 'get_skill').execute({}, { name: 'create_flowchart' }));
   assert.ok(skill.tools.includes('batch_create_shapes'));
   assert.ok(skill.steps.length > 0);
@@ -646,6 +646,36 @@ test('agent connects with the document default connector route', () => {
   const result = JSON.parse(connect.execute(editor, { from: 'from', to: 'to' }));
   assert.deepEqual(routes, ['bezier']);
   assert.equal(result.routeType, 'bezier');
+});
+
+test('agent optimize_connectors resets only connector targets', async () => {
+  const tools = loadAgentTools().getAgentTools();
+  const optimize = tools.find(tool => tool.name === 'optimize_connectors');
+  assert.ok(optimize);
+  const calls = [];
+  const editor = {
+    app: { editor: { list: [{ __id: 'edge-1' }, { __id: 'node-1' }] } },
+    document: {
+      snapshot: () => ({ nodes: [], edges: [{ id: 'edge-1' }, { id: 'edge-2' }] }),
+      getNode: id => id === 'node-1' ? { id } : undefined,
+    },
+    renderer: { getId: node => node['__id'] },
+    commands: {
+      async execute(name, payload) {
+        calls.push({ name, payload });
+        return { success: true, message: '已重算 1 条连线的端点' };
+      },
+    },
+  };
+
+  assert.equal(await optimize.execute(editor, {}), '已重算 1 条连线的端点');
+  assert.equal(calls[0].name, 'document.connectors.resetPorts');
+  assert.equal(JSON.stringify(calls[0].payload), '{"ids":["edge-1"]}');
+
+  await optimize.execute(editor, { ids: ['edge-2'] });
+  assert.equal(JSON.stringify(calls[1].payload), '{"ids":["edge-2"]}');
+  await assert.rejects(optimize.execute(editor, { ids: ['node-1'] }), /非连接线/);
+  assert.equal(calls.length, 2);
 });
 
 test('agent configuration accepts only the current complete format and bounded settings', () => {
@@ -887,7 +917,16 @@ test('agent clears selection and fits the view after a drawing turn', async () =
   await service.processMessage('画一个节点');
   assert.deepEqual(toolRuns, ['create']);
   assert.deepEqual(adjustments, [], ' adjustment waits for the next frame');
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  const waitFor = (predicate, timeout) => new Promise((resolve) => {
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (predicate() || Date.now() - started >= timeout) {
+        clearInterval(timer);
+        resolve();
+      }
+    }, 10);
+  });
+  await waitFor(() => adjustments.length === 2, 1000);
   assert.deepEqual(adjustments, ['cancel', 'viewFit']);
 
   // 只聊天不画图：不应触发适应。
@@ -899,7 +938,7 @@ test('agent clears selection and fits the view after a drawing turn', async () =
   };
   chatOnly.requestChat = async () => ({ content: '你好', toolCalls: [] });
   await chatOnly.processMessage('你好');
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await waitFor(() => adjustments.length > 2, 100);
   assert.equal(adjustments.length, 2, ' chat-only turns must not adjust the view');
 });
 

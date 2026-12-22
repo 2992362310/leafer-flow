@@ -387,6 +387,39 @@ test('applying document connector settings restores the workbench route type', a
   assert.equal(workbench.getConnectorWorkbenchSettings().connectorRouteType, 'bezier');
 });
 
+test('document settings take precedence over cached workbench settings', () => {
+  const drawingSettings = loadModule('packages/core/src/core/drawing-settings.ts');
+  const connectorRouting = loadModule('packages/core/src/core/connector-routing.ts');
+  const connectorPorts = loadModule('packages/core/src/core/connector-ports.ts', {
+    './connector-routing': connectorRouting,
+  });
+  const workbench = loadModule('packages/core/src/core/connector-workbench-settings.ts', {
+    './drawing-settings': drawingSettings,
+    './connector-ports': connectorPorts,
+  }, { localStorage: { getItem: () => null } });
+  const editor = {
+    document: {
+      snapshot: () => ({
+        settings: {
+          connectorRouteType: 'arc',
+          connectorPortGridStep: 0.1,
+          connectorFlowAnimation: { enabled: true, speed: 2, scope: 'selected', direction: 'reverse' },
+        },
+      }),
+    },
+  };
+
+  const settings = workbench.getConnectorWorkbenchSettings(editor);
+  assert.equal(settings.connectorRouteType, 'arc');
+  assert.equal(settings.connectorPortGridStep, 0.1);
+  assert.equal(settings.connectorFlowAnimation.enabled, true);
+  assert.equal(settings.connectorFlowAnimation.direction, 'reverse');
+
+  workbench.syncConnectorWorkbenchModules(settings);
+  assert.equal(drawingSettings.getConnectorRouteType(), 'arc');
+  assert.equal(connectorPorts.getConnectorPortGridStep(), 0.1);
+});
+
 test('dragging an endpoint to a node keeps the port as a preferred hint and excludes connector handles from obstacles', () => {
   const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
   const from = makeNode('from', 0, 0);
@@ -534,7 +567,7 @@ test('connectors nested in groups can be found from their labels', () => {
   assert.equal(labels.findSelectedConnector([label], app), connector);
 });
 
-test('programmatic connections pick explicit anchor sides from node bounds', () => {
+test('programmatic connections stay auto so the runtime can score the best ports', () => {
   const { document, commands } = createDocumentRuntime();
   commands.insertNode({
     id: 'a', type: 'Rect', version: 1,
@@ -547,9 +580,8 @@ test('programmatic connections pick explicit anchor sides from node bounds', () 
 
   const edgeId = commands.connectNodes('a', 'b');
   const edge = document.snapshot().edges.find(item => item.id === edgeId);
-  assert.equal(edge.from.port.side, 'right');
-  assert.equal(edge.to.port.side, 'left');
-  assert.notEqual(edge.from.port.side, 'auto');
+  assert.equal(edge.from.port.side, 'auto', ' document-time endpoints must not be frozen');
+  assert.equal(edge.to.port.side, 'auto', ' runtime re-scores against rendered bounds and existing routes');
 });
 
 test('connector destroy detaches endpoint listeners and suppresses late updates', () => {

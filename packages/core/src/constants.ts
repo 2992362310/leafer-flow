@@ -147,3 +147,9 @@ export type ActionName = (typeof ACTION_NAME)[keyof typeof ACTION_NAME];
 
 export const BUILTIN_PLUGIN_ID = "leafer-flow.builtin-core";
 export const CUSTOM_DATA_PROP = "__flowCustomData";
+
+/** Practical zoom bounds; Leafer's design-mode defaults (0.01–256) are far too wide. */
+export const ZOOM_LIMITS = {
+  min: 0.1,
+  max: 8,
+} as const;

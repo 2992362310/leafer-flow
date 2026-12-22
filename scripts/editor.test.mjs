@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadModule, uiVue, createPluginManager, createEmitter, createAutoSave, createEditor } from './runtime-helpers.mjs';
 
+function CustomEventStub(type, options) {
+  this.type = type;
+  this.detail = options.detail;
+}
+
 test('plugin activation is serialized and deduplicated', async () => {
   const { manager } = createPluginManager();
   let starts = 0;
@@ -120,8 +125,17 @@ test('connector animation cleanup cancels frames and removes probe listeners', a
   const cleanups = [];
   const { connectorAnimationPlugin } = loadModule('packages/builtin-plugins/src/builtin/plugins/connector-animation/index.ts', {
     '@leafer-flow/core/core/connector': {},
+    '@leafer-flow/core/core/connector-workbench-settings': {
+      getLegacyConnectorFlowAnimation: () => ({ enabled: true, speed: 1, scope: 'all', direction: 'forward' }),
+      normalizeConnectorFlowAnimation: value => ({
+        enabled: Boolean(value?.enabled),
+        speed: Number.isFinite(value?.speed) ? value.speed : 1,
+        scope: value?.scope === 'selected' ? 'selected' : 'all',
+        direction: value?.direction === 'reverse' ? 'reverse' : 'forward',
+      }),
+    },
   }, {
-    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
+    CustomEvent: CustomEventStub,
     window: {
       addEventListener(event, handler) { handlers.set(event, handler); },
       removeEventListener(event, handler) { if (handlers.get(event) === handler) handlers.delete(event); },
@@ -135,13 +149,82 @@ test('connector animation cleanup cancels frames and removes probe listeners', a
     pluginId: 'test',
     storage: { get(key) { return key === 'enabled' ? true : undefined; } },
     onDispose(cleanup) { cleanups.push(cleanup); },
-    editor: { commands: registry, actionButtons: registry },
+    editor: {
+      commands: registry,
+      actionButtons: registry,
+      document: { snapshot: () => ({ settings: {} }), subscribe: () => () => { } },
+      documentCommands: { updateSettings() { } },
+    },
   });
   assert.equal(handlers.size, 1);
   assert.equal(frames.size, 1);
   for (const cleanup of cleanups) await cleanup();
   assert.equal(handlers.size, 0);
   assert.equal(frames.size, 0);
+});
+
+test('connector animation settings persist to the document and follow load changes', () => {
+  const normalize = value => ({
+    enabled: Boolean(value?.enabled),
+    speed: Number.isFinite(value?.speed) ? value.speed : 1,
+    scope: value?.scope === 'selected' ? 'selected' : 'all',
+    direction: value?.direction === 'reverse' ? 'reverse' : 'forward',
+  });
+  const commands = new Map();
+  const updates = [];
+  const events = [];
+  let documentHandler;
+  let documentSettings = {
+    connectorFlowAnimation: { enabled: false, speed: 1, scope: 'all', direction: 'forward' },
+  };
+  const { connectorAnimationPlugin } = loadModule('packages/builtin-plugins/src/builtin/plugins/connector-animation/index.ts', {
+    '@leafer-flow/core/core/connector': {},
+    '@leafer-flow/core/core/connector-workbench-settings': {
+      getLegacyConnectorFlowAnimation: () => undefined,
+      normalizeConnectorFlowAnimation: normalize,
+    },
+  }, {
+    CustomEvent: CustomEventStub,
+    window: { addEventListener() { }, removeEventListener() { }, dispatchEvent(event) { events.push(event); } },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() { },
+  });
+  const registry = { register(command) { commands.set(command.id, command); } };
+  connectorAnimationPlugin.activate({
+    pluginId: 'test',
+    storage: { get() { return undefined; } },
+    onDispose() { },
+    editor: {
+      commands: registry,
+      actionButtons: registry,
+      document: {
+        snapshot: () => ({ settings: documentSettings }),
+        subscribe(handler) { documentHandler = handler; return () => { }; },
+      },
+      documentCommands: {
+        updateSettings(patch) {
+          updates.push(patch);
+          documentSettings = { ...documentSettings, ...patch };
+        },
+      },
+    },
+  });
+  const detail = () => events.at(-1).detail;
+
+  commands.get('setConnectorFlowAnimationEnabled').run({}, { enabled: true });
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].connectorFlowAnimation.enabled, true);
+  assert.equal(detail().enabled, true);
+
+  documentSettings = {
+    ...documentSettings,
+    connectorFlowAnimation: { enabled: false, speed: 2, scope: 'selected', direction: 'reverse' },
+  };
+  documentHandler({ origin: 'load' });
+  assert.equal(detail().enabled, false, 'load settings replace the runtime state');
+  assert.equal(detail().speed, 2);
+  assert.equal(detail().scope, 'selected');
+  assert.equal(detail().direction, 'reverse');
 });
 
 test('page initialization waits for restore and releases the active editor on unmount', async () => {
@@ -316,4 +399,195 @@ test('connector tool starts drawing instead of opening the connector panel', () 
   commands.activateTool('draw_arrow', 'draw_arrow');
   assert.equal(executions.length, 1, '绘制中重复点击不应重启工具');
   assert.deepEqual(panelRequests, [], '重复点击也不应打开面板');
+});
+
+test('delete filters non-document selections and clears the canvas selection', () => {
+  const { doDelete } = loadModule('packages/core/src/action/do-delete.ts');
+  let removed;
+  let selected = [{}];
+  const editor = {
+    app: {
+      editor: {
+        list: [{ __id: 'node-1' }, { __id: 'nested-1' }, { __id: 'internal-1' }],
+        select(target) { selected = target; },
+      },
+    },
+    document: {
+      snapshot: () => ({
+        nodes: [{ id: 'node-1', children: [{ id: 'nested-1', children: [] }] }],
+        edges: [{ id: 'edge-1' }],
+      }),
+    },
+    renderer: { getId: (node) => node["__id"] },
+    documentCommands: {
+      remove(ids) {
+        removed = ids;
+        return ids.length;
+      },
+    },
+  };
+
+  const result = doDelete(editor);
+  assert.equal(result.success, true);
+  assert.equal(JSON.stringify(removed), JSON.stringify(['node-1', 'nested-1']), ' unknown runtime ids never reach the delete command');
+  assert.equal(JSON.stringify(selected), '[]', ' selection is cleared after deletion');
+});
+
+test('delete with no document-backed selection fails and clears stale selection', () => {
+  const { doDelete } = loadModule('packages/core/src/action/do-delete.ts');
+  let removed = false;
+  let selected = [{}];
+  const editor = {
+    app: {
+      editor: {
+        list: [{ __id: 'internal-1' }],
+        select(target) { selected = target; },
+      },
+    },
+    document: { snapshot: () => ({ nodes: [], edges: [] }) },
+    renderer: { getId: (node) => node["__id"] },
+    documentCommands: {
+      remove() {
+        removed = true;
+        return 0;
+      },
+    },
+  };
+
+  const result = doDelete(editor);
+  assert.equal(result.success, false);
+  assert.equal(removed, false, ' no delete transaction for non-document elements');
+  assert.equal(JSON.stringify(selected), '[]', ' stale selection is cleared');
+});
+
+test('clearing editor selection prefers Leafer native cancel', () => {
+  const { clearEditorSelection } = loadModule('packages/core/src/action/do-delete.ts');
+  let canceled = 0;
+  const editor = {
+    app: {
+      editor: {
+        cancel() { canceled++; },
+        select() { throw new Error('select should not be used when cancel exists'); },
+      },
+    },
+  };
+  clearEditorSelection(editor);
+  assert.equal(canceled, 1);
+});
+
+test('editor syncs connector workbench settings from document changes', async () => {
+  const state = createEditor();
+  assert.equal(state.syncedSettings.length, 1, ' initial document settings are applied');
+
+  state.documentState.settings = { connectorRouteType: 'bezier', connectorPortGridStep: 0.1 };
+  state.emitDocumentChange({ origin: 'load', label: 'Open document', revision: 2 });
+  assert.equal(state.syncedSettings.length, 2);
+  assert.equal(state.syncedSettings[1].connectorRouteType, 'bezier');
+  assert.equal(state.syncedSettings[1].connectorPortGridStep, 0.1);
+
+  state.emitDocumentChange({ origin: 'command', label: 'No settings change', revision: 3 });
+  assert.equal(state.syncedSettings.length, 2, ' unchanged settings are not replayed');
+  await state.editor.dispose();
+});
+
+test('editor applies bounded zoom config and keeps caller overrides', async () => {
+  const { ZOOM_LIMITS } = loadModule('packages/core/src/constants.ts');
+  const state = createEditor({ config: { zoom: { max: 3 } } });
+  assert.equal(state.app.config.zoom.min, ZOOM_LIMITS.min);
+  assert.equal(state.app.config.zoom.max, 3, ' caller-provided bounds still win');
+  await state.editor.dispose();
+});
+
+test('document delete command rejects unknown ids and clears stale selection', () => {
+  const deletion = loadModule('packages/core/src/action/do-delete.ts');
+  const { registerDocumentCommands } = loadModule('packages/core/src/action/document-commands.ts', {
+    './do-delete': deletion,
+  });
+  const commands = new Map();
+  let selected = [{}];
+  let removed;
+  const editor = {
+    commands: { register(command) { commands.set(command.id, command); } },
+    app: { editor: { select(items) { selected = items; } } },
+    document: {
+      snapshot: () => ({
+        nodes: [{ id: 'node-1', children: [] }],
+        edges: [{ id: 'edge-1' }],
+      }),
+    },
+    documentCommands: {
+      remove(ids) {
+        removed = ids;
+        return ids.length;
+      },
+    },
+  };
+  registerDocumentCommands(editor);
+  const command = commands.get('document.elements.delete');
+  assert.ok(command);
+
+  const missing = command.run(editor, { ids: ['missing'] });
+  assert.equal(missing.success, false);
+  assert.equal(removed, undefined, ' unknown ids never reach the delete transaction');
+  assert.equal(JSON.stringify(selected), '[]', ' stale selection is cleared');
+
+  const invalid = command.run(editor, { ids: 'node-1' });
+  assert.equal(invalid.success, false);
+  assert.match(invalid.message, /无效/);
+  assert.equal(removed, undefined, ' malformed ids never reach the delete transaction');
+
+  selected = [{}];
+  const deleted = command.run(editor, { ids: ['node-1', 'edge-1', 'missing'] });
+  assert.equal(deleted.success, true);
+  assert.equal(JSON.stringify(removed), '["node-1","edge-1"]');
+  assert.equal(JSON.stringify(selected), '[]');
+});
+
+test('document commands validate ids and target types before mutating', () => {
+  const deletion = loadModule('packages/core/src/action/do-delete.ts');
+  const { registerDocumentCommands } = loadModule('packages/core/src/action/document-commands.ts', {
+    './do-delete': deletion,
+  });
+  const commands = new Map();
+  const calls = [];
+  const editor = {
+    commands: { register(command) { commands.set(command.id, command); } },
+    app: { editor: { select() { }, cancel() { } } },
+    document: {
+      snapshot: () => ({
+        nodes: [{ id: 'group', children: [{ id: 'child', children: [] }] }],
+        edges: [{ id: 'edge' }],
+      }),
+    },
+    documentCommands: {
+      alignElements(ids) { calls.push(['align', ids]); return ids.length; },
+      updatePresentations(patches) { calls.push(['presentations', Object.keys(patches)]); return 1; },
+      groupElements(ids) { calls.push(['group', ids]); return { count: 1 }; },
+      copyElements(ids) { calls.push(['copy', ids]); return 1; },
+      resetConnectorPorts(ids) { calls.push(['resetPorts', ids]); return ids.length; },
+      updateNodes(patches) { calls.push(['nodes', Object.keys(patches)]); return 1; },
+      insertEdge(edge) { calls.push(['edge', edge.id]); },
+    },
+  };
+  registerDocumentCommands(editor);
+
+  const run = (id, payload) => commands.get(id).run(editor, payload);
+  assert.equal(run('document.elements.align', { ids: ['missing'], action: 'left' }).success, false);
+  assert.equal(run('document.elements.align', { ids: 'group', action: 'left' }).success, false);
+  assert.equal(run('document.presentations.update', { patches: { missing: {} } }).success, false);
+  assert.equal(run('document.elements.group', { ids: ['edge'] }).success, false);
+  assert.equal(run('document.clipboard.copy', { ids: [12, 'missing'] }).success, false);
+  assert.equal(run('document.connectors.resetPorts', { ids: ['group'] }).success, false);
+  assert.equal(run('document.nodes.update', { patches: { edge: {} } }).success, false);
+  assert.equal(run('document.edge.create', {
+    id: 'new-edge', parentId: null, from: { nodeId: 'missing', port: {} }, to: { x: 1, y: 2 }, data: {},
+  }).success, false);
+  assert.equal(calls.length, 0, ' invalid ids never reach document commands');
+
+  assert.equal(run('document.elements.align', { ids: ['group', 'child', 'missing'], action: 'left' }).success, true);
+  assert.equal(run('document.presentations.update', { patches: { group: {}, edge: {} } }).success, true);
+  assert.equal(run('document.connectors.resetPorts', { ids: ['edge', 'group'] }).success, true);
+  assert.equal(JSON.stringify(calls[0]), '["align",["group","child"]]');
+  assert.equal(JSON.stringify(calls[1]), '["presentations",["group","edge"]]');
+  assert.equal(JSON.stringify(calls[2]), '["resetPorts",["edge"]]');
 });

@@ -291,6 +291,36 @@ const AGENT_TOOLS: AgentTool[] = [
       return result.message;
     },
   },
+  {
+    name: "optimize_connectors",
+    category: "edit",
+    mcp: {},
+    description: "将选中的连线（或指定文档 ID）恢复为自动端点，让运行时按真实布局、障碍物和已有连线重新选择最佳连接点与路径",
+    parameters: {
+      type: "object",
+      properties: { ids: TARGET_IDS_PARAMETER },
+      required: [],
+    },
+    confirmation: (editor, args) => args?.ids === undefined
+      ? selectedActionConfirmation(editor, "重算端点")
+      : targetIdsConfirmation(editor, args, "重算端点"),
+    execute: async (editor, args) => {
+      const edges = new Set(editor.document.snapshot().edges.map((edge) => edge.id));
+      let ids: string[];
+      if (args.ids === undefined) {
+        ids = [...new Set((editor.app.editor.list ?? []).map((element) => editor.renderer.getId(element)))]
+          .filter((id) => edges.has(id));
+      } else {
+        const requested = getTargetIds(editor, args);
+        ids = requested.filter((id) => edges.has(id));
+        if (ids.length !== requested.length) throw new Error("目标中包含非连接线元素");
+      }
+      if (!ids.length) throw new Error("请先选中要重算的连线");
+      const result = await editor.commands.execute("document.connectors.resetPorts", { ids });
+      if (!result.success) throw new Error(result.message);
+      return result.message;
+    },
+  },
   commandTool("copy", "复制选中的元素", "edit", ACTION_NAME.COPY),
   {
     ...commandTool("cut", "剪切选中的元素（执行前会确认影响范围）", "edit", ACTION_NAME.CUT),

@@ -1,24 +1,21 @@
 import { Connector, isConnector } from "@leafer-flow/core/core/connector";
 import type { EditorPluginModule } from "@leafer-flow/core/api/plugin";
+import {
+    getLegacyConnectorFlowAnimation,
+    normalizeConnectorFlowAnimation,
+    type ConnectorFlowAnimationSettings,
+} from "@leafer-flow/core/core/connector-workbench-settings";
 
 const PLUGIN_ID = "leafer-flow.connector-animation";
-const STORAGE_ENABLED_KEY = "enabled";
-const STORAGE_SPEED_KEY = "speed";
-const STORAGE_SCOPE_KEY = "scope";
-const STORAGE_DIRECTION_KEY = "direction";
 const DEFAULT_DASH_PATTERN = [10, 8];
 const DEFAULT_SPEED = 1;
 
-type AnimationScope = "all" | "selected";
-type AnimationDirection = "forward" | "reverse";
+type AnimationScope = NonNullable<ConnectorFlowAnimationSettings["scope"]>;
+type AnimationDirection = NonNullable<ConnectorFlowAnimationSettings["direction"]>;
 
-type ConnectorAnimationState = {
-    enabled: boolean;
+type ConnectorAnimationState = Required<ConnectorFlowAnimationSettings> & {
     rafId: number | null;
     offset: number;
-    speed: number;
-    scope: AnimationScope;
-    direction: AnimationDirection;
 };
 
 type AnimatedConnectorSnapshot = {
@@ -67,16 +64,28 @@ export const connectorAnimationPlugin: EditorPluginModule = {
         buttons: ["连线流动动画"],
     },
     activate(ctx) {
+        const readDocumentAnimation = (): ConnectorFlowAnimationSettings | undefined => {
+            const settings = ctx.editor.document?.snapshot?.().settings as { connectorFlowAnimation?: unknown } | undefined;
+            return settings?.connectorFlowAnimation === undefined
+                ? undefined
+                : normalizeConnectorFlowAnimation(settings.connectorFlowAnimation);
+        };
+        const documentAnimation = readDocumentAnimation();
+        const legacyAnimation = documentAnimation ? undefined : getLegacyConnectorFlowAnimation();
+        const initial = normalizeConnectorFlowAnimation(documentAnimation ?? legacyAnimation);
         const state: ConnectorAnimationState = {
-            enabled: ctx.storage.get<boolean>(STORAGE_ENABLED_KEY) ?? false,
+            enabled: Boolean(initial.enabled),
             rafId: null,
             offset: 0,
-            speed: ctx.storage.get<number>(STORAGE_SPEED_KEY) ?? DEFAULT_SPEED,
-            scope: (ctx.storage.get<AnimationScope>(STORAGE_SCOPE_KEY) ?? "all") === "selected" ? "selected" : "all",
-            direction:
-                (ctx.storage.get<AnimationDirection>(STORAGE_DIRECTION_KEY) ?? "forward") === "reverse"
-                    ? "reverse"
-                    : "forward",
+            speed: initial.speed ?? DEFAULT_SPEED,
+            scope: initial.scope === "selected" ? "selected" : "all",
+            direction: initial.direction === "reverse" ? "reverse" : "forward",
+        };
+        let applied: ConnectorFlowAnimationSettings = {
+            enabled: state.enabled,
+            speed: state.speed,
+            scope: state.scope,
+            direction: state.direction,
         };
 
         const animatedConnectors = new Map<string, AnimatedConnectorSnapshot>();
@@ -150,58 +159,66 @@ export const connectorAnimationPlugin: EditorPluginModule = {
             state.rafId = requestAnimationFrame(tick);
         }
 
-        function setEnabled(enabled: boolean) {
-            if (state.enabled === enabled) return;
-            state.enabled = enabled;
-            ctx.storage.set(STORAGE_ENABLED_KEY, state.enabled);
-            window.dispatchEvent(
-                new CustomEvent("leafer-flow:connector-flow-animation-changed", {
-                    detail: {
-                        enabled: state.enabled,
-                        speed: state.speed,
-                        scope: state.scope,
-                        direction: state.direction,
-                    },
-                }),
-            );
+        function sameSettings(left: ConnectorFlowAnimationSettings, right: ConnectorFlowAnimationSettings) {
+            return left.enabled === right.enabled
+                && left.speed === right.speed
+                && left.scope === right.scope
+                && left.direction === right.direction;
+        }
 
-            if (state.enabled) {
-                startAnimationLoop();
-            } else {
+        function applyState(next: ConnectorFlowAnimationSettings) {
+            const normalized = normalizeConnectorFlowAnimation(next);
+            const wasEnabled = state.enabled;
+            state.enabled = Boolean(normalized.enabled);
+            state.speed = normalized.speed ?? DEFAULT_SPEED;
+            state.scope = normalized.scope === "selected" ? "selected" : "all";
+            state.direction = normalized.direction === "reverse" ? "reverse" : "forward";
+
+            if (state.enabled && !wasEnabled) startAnimationLoop();
+            else if (!state.enabled && wasEnabled) {
                 stopAnimationLoop();
                 restoreAnimationStyle();
             }
+
+            const current: ConnectorFlowAnimationSettings = {
+                enabled: state.enabled,
+                speed: state.speed,
+                scope: state.scope,
+                direction: state.direction,
+            };
+            if (!sameSettings(applied, current)) {
+                applied = current;
+                notifyState();
+            }
+        }
+
+        function persist(settings: ConnectorFlowAnimationSettings) {
+            const persistedAnimation = readDocumentAnimation() ?? applied;
+            ctx.editor.documentCommands?.updateSettings?.({
+                connectorFlowAnimation: { ...persistedAnimation, ...settings },
+            });
+        }
+
+        function commit(patch: Partial<ConnectorFlowAnimationSettings>) {
+            applyState({ ...applied, ...patch });
+            persist(applied);
+        }
+
+        function setEnabled(enabled: boolean) {
+            commit({ enabled });
         }
 
         function setSpeed(speed: number) {
             const next = Math.min(6, Math.max(0.2, Number.isFinite(speed) ? speed : DEFAULT_SPEED));
-            if (state.speed === next) return;
-            state.speed = next;
-            ctx.storage.set(STORAGE_SPEED_KEY, state.speed);
-            window.dispatchEvent(
-                new CustomEvent("leafer-flow:connector-flow-animation-changed", {
-                    detail: {
-                        enabled: state.enabled,
-                        speed: state.speed,
-                        scope: state.scope,
-                        direction: state.direction,
-                    },
-                }),
-            );
+            commit({ speed: next });
         }
 
         function setScope(scope: AnimationScope) {
-            if (state.scope === scope) return;
-            state.scope = scope;
-            ctx.storage.set(STORAGE_SCOPE_KEY, state.scope);
-            notifyState();
+            commit({ scope });
         }
 
         function setDirection(direction: AnimationDirection) {
-            if (state.direction === direction) return;
-            state.direction = direction;
-            ctx.storage.set(STORAGE_DIRECTION_KEY, state.direction);
-            notifyState();
+            commit({ direction });
         }
 
         function notifyState() {
@@ -216,6 +233,15 @@ export const connectorAnimationPlugin: EditorPluginModule = {
                 }),
             );
         }
+
+        const unsubscribeDocument = ctx.editor.document?.subscribe?.((change: { origin: string }) => {
+            if (change.origin === "history" || change.origin === "load" || change.origin === "command") {
+                const next = readDocumentAnimation();
+                if (next) applyState(next);
+            }
+        });
+        ctx.onDispose(() => unsubscribeDocument?.());
+        if (!documentAnimation && legacyAnimation) persist(applied);
 
         const onProbe = () => notifyState();
         ctx.onDispose(() => {

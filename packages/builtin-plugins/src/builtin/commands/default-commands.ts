@@ -34,13 +34,9 @@ import {
   CONNECTOR_ROUTE_OPTIONS,
   getSnapEnabled,
   setSnapEnabled,
-  setConnectorRouteType,
   type ConnectorRouteType,
 } from "@leafer-flow/core/core/drawing-settings";
-import {
-  getConnectorPortGridStep,
-  setConnectorPortGridStep,
-} from "@leafer-flow/core/core/connector-ports";
+import { normalizeConnectorPortGridStep } from "@leafer-flow/core/core/connector-workbench-settings";
 import { dispatchPanelToggle } from "@leafer-flow/core/api/panel-toggle";
 
 function getSelectedConnectors(editor: Editor): Connector[] {
@@ -92,7 +88,6 @@ const ROUTE_COMMAND_CONTRIBUTIONS: CommandContribution[] = ROUTE_COMMANDS.map((e
   pluginId: BUILTIN_PLUGIN_ID,
   warning: false,
   run: (editor) => {
-    setConnectorRouteType(entry.type);
     const affected = applyRouteTypeToSelection(editor, entry.type);
     const base = `连线样式已切换为${ROUTE_LABELS.get(entry.type) ?? entry.type}`;
     return {
@@ -110,8 +105,7 @@ const PORT_GRID_COMMAND: CommandContribution = {
   run: (editor, payload) => {
     const step = Number((payload as { step?: number } | undefined)?.step);
     if (!Number.isFinite(step)) return { success: false, message: "无效的端点网格" };
-    setConnectorPortGridStep(step);
-    const applied = getConnectorPortGridStep();
+    const applied = normalizeConnectorPortGridStep(step);
     editor.documentCommands.updateSettings({ connectorPortGridStep: applied });
     return { success: true, message: `端点网格已设为 ${applied.toFixed(3)}` };
   },

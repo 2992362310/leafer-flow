@@ -8,7 +8,7 @@ import "@leafer-in/motion-text";
 import "./core/swimlane-shape";
 import type { IExecuteCommand, TCallback } from "./types";
 import { getSwimlaneZone, getSwimlaneZoneBounds } from "./core/swimlane-shape";
-import { TOOL_NAME } from "./constants";
+import { TOOL_NAME, ZOOM_LIMITS } from "./constants";
 import { HistoryManager } from "./core/history";
 import { AutoSave } from "./core/auto-save";
 import { PluginManager } from "./core/plugin-manager";
@@ -34,6 +34,7 @@ import { ResourceService } from "./document/resources";
 import { DocumentClipboard } from "./document/clipboard";
 import { MediaController } from "./core/media-controller";
 import { createDocumentConnector, createDocumentShape, type ShapeCreationSpec } from "./shape-creation";
+import { syncConnectorWorkbenchModules } from "./core/connector-workbench-settings";
 
 const INIT_CONFIG = {
   view: window,
@@ -43,6 +44,7 @@ const INIT_CONFIG = {
     skipNested: true,
   },
   tree: {},
+  zoom: { ...ZOOM_LIMITS },
 };
 
 function getDrawResultElement(result: unknown): IUI | null {
@@ -79,7 +81,14 @@ export default class Editor {
   public readonly media: MediaController;
 
   constructor(config: IAppConfig = INIT_CONFIG) {
-    const app = new App(config);
+    // Leafer's design mode allows 0.01–256 zoom by default; keep wheel, buttons
+    // and Agent zoom commands inside one bounded range.
+    const appConfig: IAppConfig = {
+      ...INIT_CONFIG,
+      ...config,
+      zoom: { ...ZOOM_LIMITS, ...config.zoom },
+    };
+    const app = new App(appConfig);
     this.app = app;
     this.document = new DocumentStore();
     this.resources = new ResourceService(this.document);
@@ -113,6 +122,16 @@ export default class Editor {
           this.media.sync(document);
         }
       },
+    }));
+    // Settings live in the document. Module variables are only fast caches for
+    // drawing tools and panels, so refresh them on load/history/command changes.
+    let lastSettings = this.document.snapshot().settings;
+    syncConnectorWorkbenchModules(lastSettings);
+    this.cleanups.push(this.document.subscribe(() => {
+      const settings = this.document.snapshot().settings;
+      if (settings === lastSettings) return;
+      lastSettings = settings;
+      syncConnectorWorkbenchModules(settings);
     }));
     this.history = new HistoryManager(this.document, this.resources);
     this.autoSave = new AutoSave(this.document, this.resources);

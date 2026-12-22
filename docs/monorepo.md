@@ -127,7 +127,7 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 
 ### 连线中心
 
-`connector-panel` 是默认值与批量操作面板，不承载绘制入口：工具栏「连接线」只激活工具。面板顶部说明用法，线型与端点网格是文档级默认；端点网格通过 `setConnectorPortGridStep` 命令写入模块默认与文档设置，并以 `leafer-flow:connector-port-grid-changed` 事件同步 UI。选择态一律来自 `useSelectionInspector()`：中间点操作要求单选连线，动画「仅选中」要求至少一条选中连线；`connectorsToFront` 是全局命令，不受单选态限制。流动动画区只在插件注册对应命令时显示，未启用时显示空状态。
+`connector-panel` 是默认值与批量操作面板，不承载绘制入口：工具栏「连接线」只激活工具。面板顶部说明用法，线型与端点网格是文档级默认；`setConnectorRouteType`、`setConnectorPortGridStep` 命令只写 `document.settings`，Editor 的文档订阅再回灌绘图模块缓存，并以 `leafer-flow:connector-port-grid-changed` 事件同步 UI。加载、撤销/重做与自动恢复走同一条回灌路径。选择态一律来自 `useSelectionInspector()`：中间点操作要求单选连线，动画「仅选中」要求至少一条选中连线；`connectorsToFront` 是全局命令，不受单选态限制。流动动画区只在插件注册对应命令时显示，未启用时显示空状态；动画开关/速度/范围/方向同样属于 `document.settings.connectorFlowAnimation`，旧插件 localStorage 只做一次性迁移读取。
 
 绘制工具统一使用 page/doc 坐标：`PointerEvent.getPagePoint()` 已是该坐标系，不要再次转成 viewport/world；只有 `app.pick()` 需要经 `pageToWorld()` 得到 viewport 坐标。节点边界统一相对 `app.tree` 获取，吸附距离按 `tree.scaleX` 从屏幕距离换算，因此缩放和平移后仍能按鼠标位置命中目标。
 
@@ -192,6 +192,7 @@ import { usePanelDock, usePanelController } from "@leafer-flow/ui/composables";
 - 保存、重新加载与自动恢复后，连接线绑定、标签偏移、自定义数据和文档设置保持。
 - 插入模板后，布局与连线策略生效，且能撤销、保存与恢复。
 - 移动节点或加入遮挡后，自动端点会按完整路径重新择优；显式 `side`/`percent` 作为约束参与联合打分，`linkPoint` 不被改写；mixed 节点/自由点端点同样联合打分。端点拖拽与手动绘制命中容器内子节点时直接绑定该子节点，最近吸附递归扫描嵌套节点。菱形等非矩形节点收敛到四向中点。
+- Agent 的 `connect_elements` / `DocumentCommands.connectNodes()` 落盘为 `auto` 端点，运行时基于真实渲染边界、障碍物和已有连线重新打分，不把文档层的一次性端口固化成显式端口；已有连线可用 `optimize_connectors` 只重算选中的连线。
 
 ## 验证状态
 

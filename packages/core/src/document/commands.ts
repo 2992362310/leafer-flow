@@ -5,7 +5,6 @@ import type { ResourceService } from "./resources";
 import type { DocumentClipboard } from "./clipboard";
 import type { FlowGraph, FlowGraphNodeStyle } from "../core/flow-graph";
 import { edgeToConnectorState } from "../core/flow-graph";
-import { chooseBestPortPair } from "../core/connector-ports";
 import type { FlowNodeKind } from "../core/flow-node-shape";
 import { FLOW_NODE_DOCUMENT_TYPE } from "../core/builtin-node-types";
 import { clone } from "./persistent";
@@ -315,19 +314,34 @@ export class DocumentCommands {
     ) throw new Error("Connected nodes overlap");
 
     const routeType = typeof options.routeType === "string" ? options.routeType : "orthogonal";
-    const obstacles = collectDocumentNodeBounds(
-      this.document.snapshot().nodes,
-      new Set([fromId, toId]),
-    );
-    const ports = chooseBestPortPair(fromBounds, toBounds, { obstacles });
+    // Keep programmatic connections auto: the runtime resolves chooseBestPortPair()
+    // against rendered bounds, obstacles and existing connector lanes. Persisting
+    // a document-time choice would freeze it as an explicit port and skip that
+    // recomputation, which is why Agent-drawn graphs could pick poor endpoints.
+    const autoPort = { side: "auto", percent: 0.5 };
     const edge: DocumentEdge = {
       id: crypto.randomUUID(),
       parentId: null,
-      from: { nodeId: fromId, port: ports.from },
-      to: { nodeId: toId, port: ports.to },
+      from: { nodeId: fromId, port: { ...autoPort } },
+      to: { nodeId: toId, port: { ...autoPort } },
       data: { routeType, endArrow: "arrow" },
     };
     return this.insertEdge(edge);
+  }
+
+  /** Restore node-bound connector endpoints to auto so the runtime re-scores them. */
+  resetConnectorPorts(ids: string[]) {
+    const targets = new Set(ids);
+    let count = 0;
+    this.document.transact("Recalculate connector ports", (draft) => {
+      for (const edge of draft.edges) {
+        if (!targets.has(edge.id)) continue;
+        if ("nodeId" in edge.from) edge.from.port = { side: "auto", percent: 0.5 };
+        if ("nodeId" in edge.to) edge.to.port = { side: "auto", percent: 0.5 };
+        count++;
+      }
+    });
+    return count;
   }
 
   private findNodeOrThrow(id: string): DocumentNode {
@@ -529,12 +543,21 @@ export class DocumentCommands {
 
   remove(ids: string[]) {
     const removed = new Set(ids);
+    const counted = new Set<string>();
     let count = 0;
+    const markRemoved = (id: string) => {
+      if (counted.has(id)) return;
+      counted.add(id);
+      count++;
+    };
     this.document.transact("Delete elements", (draft) => {
       const descendants = (nodes: DocumentNode[], parentRemoved = false) => {
         for (const node of nodes) {
           const removing = parentRemoved || removed.has(node.id);
-          if (removing) removed.add(node.id);
+          if (removing) {
+            removed.add(node.id);
+            markRemoved(node.id);
+          }
           descendants(node.children, removing);
         }
       };
@@ -543,12 +566,18 @@ export class DocumentCommands {
         const removing = removed.has(edge.id) || (edge.parentId !== null && removed.has(edge.parentId))
           || ("nodeId" in edge.from && removed.has(edge.from.nodeId))
           || ("nodeId" in edge.to && removed.has(edge.to.nodeId));
-        if (removing) { removed.add(edge.id); count++; }
+        if (removing) {
+          removed.add(edge.id);
+          markRemoved(edge.id);
+        }
         return !removing;
       });
       const prune = (nodes: DocumentNode[]): DocumentNode[] => nodes.filter((node) => {
         const removing = removed.has(node.id) || (node.label && removed.has(node.label.edgeId));
-        if (removing) { count++; return false; }
+        if (removing) {
+          markRemoved(node.id);
+          return false;
+        }
         node.children = prune(node.children);
         return true;
       });
@@ -616,27 +645,6 @@ export class DocumentCommands {
     if (side === "bottom") return { x: resolved.x + width * percent, y: resolved.y + height };
     return { x: resolved.x + width, y: resolved.y + height * percent };
   }
-}
-
-function collectDocumentNodeBounds(
-  nodes: DocumentNode[],
-  ignored: ReadonlySet<string>,
-  offsetX = 0,
-  offsetY = 0,
-  output: Array<{ x: number; y: number; width: number; height: number }> = [],
-) {
-  for (const node of nodes) {
-    const x = offsetX + Number(node.data.x ?? 0);
-    const y = offsetY + Number(node.data.y ?? 0);
-    const width = Number(node.data.width ?? 0);
-    const height = Number(node.data.height ?? 0);
-    const isLabel = Boolean((node.data as Record<string, unknown>)["__connectorLabelFor"]);
-    if (!ignored.has(node.id) && !isLabel && width > 0 && height > 0) {
-      output.push({ x, y, width, height });
-    }
-    collectDocumentNodeBounds(node.children, ignored, x, y, output);
-  }
-  return output;
 }
 
 function findLabeledNode(nodes: DocumentNode[], edgeId: string): DocumentNode | undefined {

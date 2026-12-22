@@ -72,6 +72,16 @@ const AGENT_SKILLS = [
             "导入成功后查询画布确认节点数量和资源节点状态，再报告结果。",
         ],
     },
+    {
+        name: "connector_layout",
+        description: "批量创建连线或修正次优连接点、绕行路径",
+        tools: ["connect_elements", "optimize_connectors", "get_canvas_info", "get_selection_info"],
+        steps: [
+            "连接节点优先用 connect_elements；程序化连线会保留 auto 端点，由运行时按真实布局择优。",
+            "已有连线端点贴在次优边、横穿节点或互相压线时，用 optimize_connectors 只重算选中的连线，不要全局覆盖用户显式设置的端点。",
+            "重算后调用 get_canvas_info 或 get_selection_info 抽查连接线与端点状态，再报告结果。",
+        ],
+    },
 ] as const;
 
 export function getAgentSkills() {

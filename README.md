@@ -259,7 +259,7 @@ pnpm typecheck
 }
 ```
 
-`settings` 保存连线策略等文档级配置。自动恢复会将快照写入 localStorage；数据较大时使用 IndexedDB。手动保存会下载同结构的 JSON 文件。
+`settings` 保存连线策略等文档级配置，包括线型、端点网格与流动动画。`DocumentStore` 是画布内容的唯一真相；history、自动保存、模块级绘制缓存都只是它的派生视图：加载、撤销/重做或命令修改设置后，绘图模块与连线面板会统一从文档设置回灌。面板位置、Agent 配置和插件配置仍属于本机 UI 偏好，留在 localStorage，不进入文档快照。自动恢复会将快照写入 localStorage；数据较大时使用 IndexedDB。手动保存会下载同结构的 JSON 文件。
 
 ## 技术栈
 
