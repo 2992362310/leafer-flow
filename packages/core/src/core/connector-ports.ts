@@ -64,6 +64,14 @@ export type BestPortPairOptions = {
   avoidRoutes?: readonly (readonly PortPoint[])[];
   /** Previously resolved ports; a small bonus keeps endpoints from jittering. */
   preferred?: { from?: ConnectorPort; to?: ConnectorPort };
+  /** Restrict the from endpoint to these percents (e.g. [0.5] for diamonds). */
+  fromPercents?: readonly number[];
+  /** Restrict the to endpoint to these percents. */
+  toPercents?: readonly number[];
+  /** Restrict the from endpoint to these sides (e.g. an explicit port). */
+  fromSides?: readonly ConnectorSide[];
+  /** Restrict the to endpoint to these sides. */
+  toSides?: readonly ConnectorSide[];
 };
 
 const BEST_PORT_SIDES: ConnectorSide[] = ["right", "bottom", "left", "top"];
@@ -84,11 +92,20 @@ export function chooseBestPortPair(
 ): { from: ConnectorPort; to: ConnectorPort } {
   const step = clamp(options.gridStep ?? portGridStep, 0.05, 0.5);
   const padding = Math.max(0, options.padding ?? 0);
-  const percents = buildPercentCandidates(step);
+  const fromPercents = normalizePercentCandidates(options.fromPercents, step);
+  const toPercents = normalizePercentCandidates(options.toPercents, step);
+  const fromSides = options.fromSides?.length ? options.fromSides : BEST_PORT_SIDES;
+  const toSides = options.toSides?.length ? options.toSides : BEST_PORT_SIDES;
   const fromCenter = getBoundsCenter(fromBounds);
   const toCenter = getBoundsCenter(toBounds);
-  const preferredFrom = options.preferred?.from ?? chooseAutoPort(fromBounds, toCenter, step);
-  const preferredTo = options.preferred?.to ?? chooseAutoPort(toBounds, fromCenter, step);
+  const preferredFrom = options.preferred?.from ?? {
+    side: inferSideFromBounds(fromBounds, toCenter),
+    percent: fromPercents[0],
+  };
+  const preferredTo = options.preferred?.to ?? {
+    side: inferSideFromBounds(toBounds, fromCenter),
+    percent: toPercents[0],
+  };
   const obstacles = (options.obstacles ?? []).map((bounds) => inflateBounds(bounds, BEST_PORT_HUG_MARGIN));
   const avoidRoutes = options.avoidRoutes ?? [];
 
@@ -100,14 +117,14 @@ export function chooseBestPortPair(
   };
 
   const candidates: Candidate[] = [];
-  for (const fromSide of BEST_PORT_SIDES) {
-    for (const fromPercent of percents) {
+  for (const fromSide of fromSides) {
+    for (const fromPercent of fromPercents) {
       const fromPort = { side: fromSide, percent: fromPercent };
       const start = getPortPoint(fromBounds, fromPort);
       const fromDir = getSideVector(fromSide);
       const fromPad = { x: start.x + fromDir.x * padding, y: start.y + fromDir.y * padding };
-      for (const toSide of BEST_PORT_SIDES) {
-        for (const toPercent of percents) {
+      for (const toSide of toSides) {
+        for (const toPercent of toPercents) {
           const toPort = { side: toSide, percent: toPercent };
           const end = getPortPoint(toBounds, toPort);
           const toDir = getSideVector(toSide);
@@ -138,6 +155,12 @@ export function chooseBestPortPair(
     }
   }
   return { from: best.from, to: best.to };
+}
+
+function normalizePercentCandidates(input: readonly number[] | undefined, step: number): number[] {
+  if (!input || input.length === 0) return buildPercentCandidates(step);
+  const unique = [...new Set(input.map((value) => clamp(value, 0, 1)))];
+  return unique.length > 0 ? unique : buildPercentCandidates(step);
 }
 
 function buildPercentCandidates(step: number): number[] {

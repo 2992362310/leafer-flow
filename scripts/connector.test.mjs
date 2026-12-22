@@ -75,6 +75,46 @@ test('best port pair scores both endpoints and avoids a blocked corridor', () =>
   );
 });
 
+test('explicit ports stay constrained while the auto endpoint joins global scoring', () => {
+  const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
+  const from = makeNode('from', 0, 0, 100, 100);
+  const to = makeNode('to', 300, 300, 100, 100);
+  app.tree.add([from, to]);
+
+  const connector = new Connector(app, {
+    from,
+    to,
+    opt1: { side: 'bottom', percent: 0.75 },
+    opt2: { side: 'auto', percent: 0.5 },
+    getNodeId: node => node.innerId,
+  });
+  app.tree.add(connector);
+  const points = connector.getPoints();
+
+  assert.equal(points.from.y, 100, ' explicit bottom port is preserved');
+  assert.equal(points.to.y, 300, ' auto endpoint moves to the matching top side');
+});
+
+test('mixed connectors score the free point with the bound node', () => {
+  const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
+  const from = makeNode('from', 0, 0, 100, 100);
+  const blocker = makeNode('blocker', 110, -40, 50, 320);
+  app.tree.add([from, blocker]);
+
+  const connector = new Connector(app, {
+    fromPoint: { x: 0, y: 0 },
+    toPoint: { x: 0, y: 0 },
+    getNodeId: node => node.innerId,
+  });
+  connector.switchToMixedMode({ fromNode: from, toPoint: { x: 350, y: 350 } });
+  app.tree.add(connector);
+  const points = connector.getPoints();
+
+  assert.equal(points.from.y, 100, ' obstacle makes the bottom port optimal');
+  assert.equal(points.to.x, 350, ' free endpoint keeps its x coordinate');
+  assert.equal(points.to.y, 350, ' free endpoint keeps its y coordinate');
+});
+
 test('auto connector endpoints recompute the best side when a bound node moves', () => {
   const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
   const from = makeNode('from', 0, 0);
@@ -94,6 +134,24 @@ test('auto connector endpoints recompute the best side when a bound node moves',
   const moved = connector.getPoints();
   assert.ok(moved.from.x < 10, ' left edge becomes optimal after the node moves left');
   assert.ok(moved.to.x > -310, ' target uses its right edge');
+});
+
+test('decision nodes snap endpoints to the real diamond vertices', () => {
+  const { app, connector: { Connector, getAutoPortForNode }, makeNode } = createConnectorRuntime();
+  const from = makeNode('from', 0, 0);
+  const diamond = makeNode('diamond', 400, 0, 200, 100);
+  diamond.add({ __flowShapeKind: 'decision' });
+  app.tree.add([from, diamond]);
+
+  const port = getAutoPortForNode(diamond, { x: 0, y: 50 });
+  assert.equal(port.side, 'left');
+  assert.equal(port.percent, 0.5);
+
+  const connector = new Connector(app, { from, to: diamond, getNodeId: node => node.innerId });
+  app.tree.add(connector);
+  const points = connector.getPoints();
+  assert.equal(points.to.x, 400);
+  assert.equal(points.to.y, 50);
 });
 
 test('connector path samplers generate dense arcs and splines', () => {
@@ -259,13 +317,14 @@ function createConnectorRuntime() {
   const connector = loadModule('packages/core/src/core/connector.ts', {
     leafer: { Group: StubUI, Path: StubPath, Rect: StubRect },
     '@leafer-in/linker': { Linker: StubLinker },
-    './flow-node-shape': { FLOW_BOX_SIZE_PROP: '__flowBoxSize' },
+    './flow-node-shape': { FLOW_BOX_SIZE_PROP: '__flowBoxSize', FLOW_SHAPE_KIND_PROP: '__flowShapeKind', getFlowShapeKind: shape => shape?.["__flowShapeKind"] },
     './connector-ports': modules.ports,
     './connector-routing': modules.routing,
     './connector-paths': modules.paths,
   }, { requestAnimationFrame: callback => callback(), structuredClone });
 
   const makeNode = (id, x, y, width = 100, height = 100) => new StubUI({
+    id,
     innerId: id,
     name: id,
     x,
@@ -328,7 +387,7 @@ test('applying document connector settings restores the workbench route type', a
   assert.equal(workbench.getConnectorWorkbenchSettings().connectorRouteType, 'bezier');
 });
 
-test('dragging an endpoint to a node keeps the explicit port and excludes connector handles from obstacles', () => {
+test('dragging an endpoint to a node keeps the port as a preferred hint and excludes connector handles from obstacles', () => {
   const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
   const from = makeNode('from', 0, 0);
   const to = makeNode('to', 300, 0);
@@ -344,8 +403,51 @@ test('dragging an endpoint to a node keeps the explicit port and excludes connec
   connector.updateDraggedEndpoint('to', { x: 650, y: 80 });
   const state = connector.getState();
   assert.equal(state.toId, 'third');
-  assert.equal(state.opt2.side, 'bottom');
-  assert.notEqual(state.opt2.side, 'auto');
+  assert.equal(state.opt2.side, 'auto');
+  assert.equal(state.opt2.preferred.side, 'bottom');
+});
+
+test('endpoint drag converts page coordinates with the tree transform', () => {
+  const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
+  app.tree.scaleX = 2;
+  app.tree.scaleY = 2;
+  app.tree.x = 10;
+  app.tree.y = 20;
+  app.tree.getWorldPointByPage = point => ({
+    x: point.x * app.tree.scaleX + app.tree.x,
+    y: point.y * app.tree.scaleY + app.tree.y,
+  });
+  const from = makeNode('from', 0, 0);
+  const to = makeNode('to', 300, 0);
+  const third = makeNode('third', 600, 0);
+  app.tree.add([from, to, third]);
+
+  const connector = new Connector(app, { from, to, getNodeId: node => node.innerId });
+  app.tree.add(connector);
+  connector.updateDraggedEndpoint('to', { x: 320, y: 30 });
+  const state = connector.getState();
+  assert.equal(state.toId, 'third', ' page point is converted to world before node snapping');
+  assert.equal(state.opt2.preferred.side, 'bottom');
+});
+
+test('endpoint snapping prefers nested nodes inside containers', () => {
+  const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
+  const from = makeNode('from', 0, 0);
+  const container = makeNode('container', 500, 0, 300, 200);
+  const child = makeNode('nested', 600, 40, 80, 40);
+  container.add(child);
+  app.tree.add([from, container]);
+
+  const connector = new Connector(app, { from, to: container, getNodeId: node => node.innerId });
+  app.tree.add(connector);
+
+  app.pick = () => ({ target: child });
+  connector.updateDraggedEndpoint('to', { x: 620, y: 55 });
+  assert.equal(connector.getState().toId, 'nested', ' direct hit binds the nested node');
+
+  app.pick = () => undefined;
+  connector.updateDraggedEndpoint('to', { x: 630, y: 60 });
+  assert.equal(connector.getState().toId, 'nested', ' nearby snap binds the nested node');
 });
 
 test('routing obstacle lookup queries nearby cells and keeps oversized nodes', () => {
@@ -392,7 +494,8 @@ test('waypoint handles follow selection, commit on drag end, and drop degenerate
   assert.ok(connector.waypointHandles.every(handle => handle.visible && handle.hittable));
 
   const handle = connector.waypointHandles[0];
-  handle.emit('drag', { target: { x: 146, y: 156 } });
+  const handleRadius = handle.width / 2;
+  handle.emit('drag', { target: { x: 150 - handleRadius, y: 160 - handleRadius } });
   const dragged = connector.getWaypoints()[0];
   assert.equal(dragged.x, 150);
   assert.equal(dragged.y, 160);

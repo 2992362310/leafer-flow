@@ -9,11 +9,12 @@ import {
   type IUI,
 } from "leafer";
 import { Linker } from "@leafer-in/linker";
-import { FLOW_BOX_SIZE_PROP } from "./flow-node-shape";
+import { FLOW_BOX_SIZE_PROP, getFlowShapeKind } from "./flow-node-shape";
 import {
   chooseAutoPort,
   chooseBestPortPair,
   inferSideByVector,
+  inferSideFromBounds,
   type ConnectorPort,
   type ConnectorSide,
 } from "./connector-ports";
@@ -50,6 +51,8 @@ export interface TargetOption {
   padding?: number;
   margin?: number;
   linkPoint?: IPointData;
+  /** Port observed while the connector was being drawn; kept as a soft preference. */
+  preferred?: ConnectorPort;
 }
 
 export interface ConnectorPoint {
@@ -131,7 +134,7 @@ const DEFAULT_PADDING = 28;
 const DEFAULT_MARGIN = 0;
 const DEFAULT_CORNER_RADIUS = 10;
 const DEFAULT_BEZIER_CURVATURE = 0.45;
-const HANDLE_SIZE = 8;
+const HANDLE_SIZE = 12;
 /** Dash pattern applied when a route cannot avoid crossing an element. */
 const CROSSING_DASH_PATTERN = [6, 4];
 /** Skip crossing detection on extremely dense canvases to keep updates cheap. */
@@ -926,7 +929,9 @@ export class Connector extends Group {
 
       let fromOption = this.options.opt1;
       let toOption = this.options.opt2;
-      if (isAutoPortOption(fromOption) && isAutoPortOption(toOption)) {
+      const fromAuto = isAutoPortOption(fromOption);
+      const toAuto = isAutoPortOption(toOption);
+      if ((fromAuto || toAuto) && !fromOption?.linkPoint && !toOption?.linkPoint) {
         const routeArea = inflateBounds(
           boundsOfPoints([fromCenter, toCenter]),
           ROUTE_GRID_SIZE + FALLBACK_ROUTE_CLEARANCE,
@@ -935,13 +940,27 @@ export class Connector extends Group {
           padding: this.options.padding,
           obstacles: this.getRoutingObstacles(routingData, routeArea),
           avoidRoutes: this.getRoutingAvoidRoutes(routingData),
+          fromSides: fromAuto ? undefined : [fromOption!.side as ConnectorSide],
+          toSides: toAuto ? undefined : [toOption!.side as ConnectorSide],
+          fromPercents: getConstrainedPercents(this.fromNode)
+            ?? (fromAuto ? undefined : [clamp(fromOption!.percent ?? 0.5, 0, 1)]),
+          toPercents: getConstrainedPercents(this.toNode)
+            ?? (toAuto ? undefined : [clamp(toOption!.percent ?? 0.5, 0, 1)]),
           preferred: {
-            from: connectorPortOf(this.lastEndpoints?.from),
-            to: connectorPortOf(this.lastEndpoints?.to),
+            from: fromAuto
+              ? fromOption?.preferred ?? connectorPortOf(this.lastEndpoints?.from)
+              : explicitPortOf(fromOption),
+            to: toAuto
+              ? toOption?.preferred ?? connectorPortOf(this.lastEndpoints?.to)
+              : explicitPortOf(toOption),
           },
         });
-        fromOption = { ...(fromOption ?? {}), side: bestPorts.from.side, percent: bestPorts.from.percent };
-        toOption = { ...(toOption ?? {}), side: bestPorts.to.side, percent: bestPorts.to.percent };
+        if (fromAuto) {
+          fromOption = { ...(fromOption ?? {}), side: bestPorts.from.side, percent: bestPorts.from.percent };
+        }
+        if (toAuto) {
+          toOption = { ...(toOption ?? {}), side: bestPorts.to.side, percent: bestPorts.to.percent };
+        }
       }
 
       return {
@@ -963,48 +982,73 @@ export class Connector extends Group {
     }
 
     if (this.mode === "mixed") {
-      const fromBounds = this.fromNode ? getNodeBoundsBox(this.fromNode) : null;
-      const toBounds = this.toNode ? getNodeBoundsBox(this.toNode) : null;
-      const fromReference = this.fromNode
-        ? fromBounds
-          ? getBoundsCenter(fromBounds)
-          : null
-        : this.fromPoint;
-      const toReference = this.toNode
-        ? toBounds
-          ? getBoundsCenter(toBounds)
-          : null
-        : this.targetPoint;
-      if (!fromReference || !toReference) return null;
+      if (Boolean(this.fromNode) === Boolean(this.toNode)) return null;
+      const node = this.fromNode ?? this.toNode;
+      const point = this.fromNode ? this.targetPoint : this.fromPoint;
+      if (!node || !point) return null;
+      const nodeBounds = getNodeBoundsBox(node);
+      if (!nodeBounds) return null;
+      const nodeCenter = getBoundsCenter(nodeBounds);
+      const nodeIsFrom = Boolean(this.fromNode);
+      const nodeOption = nodeIsFrom ? this.options.opt1 : this.options.opt2;
 
-      const fromEndpoint = this.fromNode
-        ? resolveNodeEndpoint(
-          this.fromNode,
-          this.options.opt1,
-          toReference,
+      let nodeEndpoint: ConnectorPoint;
+      let pointSide: ConnectorSide;
+      if (nodeOption?.linkPoint) {
+        nodeEndpoint = resolveNodeEndpoint(
+          node,
+          nodeOption,
+          point,
           this.options.padding,
           this.options.margin,
-        )
-        : this.fromPoint
-          ? pointEndpoint(this.fromPoint, inferSideByVector(this.fromPoint, toReference))
-          : null;
-      const toEndpoint = this.toNode
-        ? resolveNodeEndpoint(
-          this.toNode,
-          this.options.opt2,
-          fromReference,
+        );
+        pointSide = inferSideByVector(point, nodeEndpoint.linkPoint);
+      } else {
+        let nodePort = explicitPortOf(nodeOption);
+        pointSide = inferSideByVector(point, nodeCenter);
+        if (!nodePort) {
+          const pointBounds = { x: point.x, y: point.y, width: 0, height: 0 };
+          const pointPort = { side: pointSide, percent: 0.5 };
+          const routeArea = inflateBounds(
+            boundsOfPoints([nodeCenter, point]),
+            ROUTE_GRID_SIZE + FALLBACK_ROUTE_CLEARANCE,
+          );
+          const best = chooseBestPortPair(
+            nodeIsFrom ? nodeBounds : pointBounds,
+            nodeIsFrom ? pointBounds : nodeBounds,
+            {
+              padding: this.options.padding,
+              obstacles: this.getRoutingObstacles(routingData, routeArea),
+              avoidRoutes: this.getRoutingAvoidRoutes(routingData),
+              fromSides: nodeIsFrom ? undefined : [pointSide],
+              toSides: nodeIsFrom ? [pointSide] : undefined,
+              fromPercents: nodeIsFrom ? getConstrainedPercents(node) : [0.5],
+              toPercents: nodeIsFrom ? [0.5] : getConstrainedPercents(node),
+              preferred: {
+                from: nodeIsFrom
+                  ? nodeOption?.preferred ?? connectorPortOf(this.lastEndpoints?.from)
+                  : pointPort,
+                to: nodeIsFrom
+                  ? pointPort
+                  : nodeOption?.preferred ?? connectorPortOf(this.lastEndpoints?.to),
+              },
+            },
+          );
+          nodePort = nodeIsFrom ? best.from : best.to;
+        }
+        nodeEndpoint = resolveNodeEndpoint(
+          node,
+          { ...(nodeOption ?? {}), side: nodePort.side, percent: nodePort.percent },
+          point,
           this.options.padding,
           this.options.margin,
-        )
-        : this.targetPoint
-          ? pointEndpoint(this.targetPoint, inferSideByVector(this.targetPoint, fromReference))
-          : null;
-      if (!fromEndpoint || !toEndpoint) return null;
+        );
+      }
 
-      return {
-        from: fromEndpoint,
-        to: toEndpoint,
-      };
+      const freeEndpoint = pointEndpoint(point, pointSide);
+      return nodeIsFrom
+        ? { from: nodeEndpoint, to: freeEndpoint }
+        : { from: freeEndpoint, to: nodeEndpoint };
     }
 
     if (this.fromPoint && this.targetPoint) {
@@ -1064,18 +1108,17 @@ export class Connector extends Group {
 
   private updateDraggedEndpoint(endpoint: "from" | "to", pagePoint: IPointData) {
     const hitPoint = pageToWorld(this.rootApp, pagePoint);
-    const target = this.findEndpointTarget(endpoint, hitPoint, pagePoint);
+    const target = this.findEndpointTarget(endpoint, hitPoint);
     const previousNode = endpoint === "from" ? this.fromNode : this.toNode;
-    const bounds = target ? getNodeBoundsBox(target) : undefined;
-    const port = target && bounds ? chooseAutoPort(bounds, pagePoint) : undefined;
+    const port = target ? getAutoPortForNode(target, hitPoint) : undefined;
     if (endpoint === "from") {
       this.fromNode = target;
-      this.fromPoint = target ? undefined : clonePoint(pagePoint);
-      this.options.opt1 = port ? { side: port.side, percent: port.percent } : undefined;
+      this.fromPoint = target ? undefined : clonePoint(hitPoint);
+      this.options.opt1 = port ? { side: "auto", preferred: port } : undefined;
     } else {
       this.toNode = target;
-      this.targetPoint = target ? undefined : clonePoint(pagePoint);
-      this.options.opt2 = port ? { side: port.side, percent: port.percent } : undefined;
+      this.targetPoint = target ? undefined : clonePoint(hitPoint);
+      this.options.opt2 = port ? { side: "auto", preferred: port } : undefined;
     }
 
     this.mode = this.fromNode && this.toNode ? "node" : this.fromNode || this.toNode ? "mixed" : "point";
@@ -1086,29 +1129,38 @@ export class Connector extends Group {
   private findEndpointTarget(
     endpoint: "from" | "to",
     hitPoint: IPointData,
-    pagePoint: IPointData,
   ): IUI | undefined {
     const tree = this.rootApp.tree;
     if (!tree) return undefined;
     const root = tree as unknown as IUI;
     const oppositeNode = endpoint === "from" ? this.toNode : this.fromNode;
     const picked = this.rootApp.pick(hitPoint)?.target as IUI | undefined;
-    const direct = picked ? getConnectableRoot(picked, root) : undefined;
-    if (direct && direct !== this && direct !== oppositeNode && !(direct instanceof Connector)) {
+    const direct = picked ? getConnectableNode(picked, root) : undefined;
+    if (direct && direct !== this && direct !== oppositeNode) {
       return direct;
     }
 
     const snapDistance = 64;
-    let nearest: { node: IUI; distance: number } | undefined;
-    for (const node of (tree.children as IUI[] | undefined) ?? []) {
-      if (node === this || node === oppositeNode || node instanceof Connector || node.visible === false) continue;
-      const bounds = getNodeBoundsBox(node);
-      if (!bounds) continue;
-      const distance = distanceToBounds(pagePoint, bounds);
-      if (distance <= snapDistance && (!nearest || distance < nearest.distance)) {
-        nearest = { node, distance };
-      }
-    }
+    let nearest: { node: IUI; distance: number; depth: number } | undefined;
+    visitConnectableNodes(
+      tree.children as IUI[] | undefined,
+      root,
+      (node, depth) => {
+        if (node === this || node === oppositeNode) return;
+        const bounds = getNodeBoundsBox(node);
+        if (!bounds) return;
+        const distance = distanceToBounds(hitPoint, bounds);
+        if (distance > snapDistance) return;
+        if (
+          !nearest
+          || distance < nearest.distance
+          || (distance === nearest.distance && depth > nearest.depth)
+        ) {
+          nearest = { node, distance, depth };
+        }
+      },
+      [this, oppositeNode].filter((node): node is IUI => Boolean(node)),
+    );
     return nearest?.node;
   }
 
@@ -1306,11 +1358,41 @@ function isPointOnSegment(
   return Math.hypot(point.x - projectedX, point.y - projectedY) <= tolerance;
 }
 
-function getConnectableRoot(picked: IUI, root: IUI): IUI | undefined {
+export function getConnectableNode(picked: IUI, root: IUI): IUI | undefined {
   if (picked === root) return undefined;
-  let node = picked;
-  while (node.parent && node.parent !== root) node = node.parent as IUI;
-  return node === root ? undefined : node;
+  let node: IUI | undefined = picked;
+  while (node && node !== root && !isConnectableNode(node, root)) {
+    node = node.parent as IUI | undefined;
+  }
+  return node && node !== root ? node : undefined;
+}
+
+export function visitConnectableNodes(
+  nodes: readonly IUI[] | undefined,
+  root: IUI,
+  visit: (node: IUI, depth: number) => void,
+  ignoredNodes: readonly IUI[] = [],
+  depth = 0,
+): void {
+  for (const node of nodes ?? []) {
+    if (node === root || node.visible === false || node instanceof Connector) continue;
+    if (isConnectableNode(node, root) && !ignoredNodes.includes(node)) visit(node, depth);
+    visitConnectableNodes(
+      (node as IUI & { children?: IUI[] }).children,
+      root,
+      visit,
+      ignoredNodes,
+      depth + 1,
+    );
+  }
+}
+
+function isConnectableNode(node: IUI, root: IUI): boolean {
+  if (node === root || node instanceof Connector || node.visible === false) return false;
+  const attrs = node as unknown as Record<string, unknown>;
+  if (attrs.curvedTextRole !== undefined || typeof attrs.swimlaneRole === "string") return false;
+  if (typeof attrs.id === "string" || typeof attrs.id === "number") return true;
+  return !node.parent || node.parent === root;
 }
 
 function distanceToBounds(
@@ -1328,6 +1410,58 @@ function isAutoPortOption(option: TargetOption | undefined): boolean {
 
 function connectorPortOf(point: ConnectorPoint | undefined): ConnectorPort | undefined {
   return point?.node ? { side: point.side, percent: point.percent } : undefined;
+}
+
+function explicitPortOf(option: TargetOption | undefined): ConnectorPort | undefined {
+  if (!option?.side || option.side === "auto") return undefined;
+  return { side: option.side, percent: clamp(option.percent ?? 0.5, 0, 1) };
+}
+
+const CARDINAL_ONLY_FLOW_KINDS = new Set(["decision"]);
+
+/** Diamonds touch their bounds only at the four cardinal midpoints. */
+function hasConstrainedDescendant(node: IUI): boolean {
+  const stack: Array<{ node: IUI; depth: number }> = [{ node, depth: 0 }];
+  const seen = new Set<IUI>();
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (seen.has(current.node)) continue;
+    seen.add(current.node);
+    for (const child of (current.node as IUI & { children?: IUI[] }).children ?? []) {
+      if (
+        CARDINAL_ONLY_FLOW_KINDS.has(getFlowShapeKind(child) ?? "")
+        || isDiamondPath((child as unknown as { path?: unknown }).path)
+      ) {
+        return true;
+      }
+      if (current.depth < 6) stack.push({ node: child, depth: current.depth + 1 });
+    }
+  }
+  return false;
+}
+
+function getConstrainedPercents(node: IUI | undefined): number[] | undefined {
+  if (!node) return undefined;
+  if (node.name === "判断" || hasConstrainedDescendant(node)) return [0.5];
+  return undefined;
+}
+
+function isDiamondPath(path: unknown): boolean {
+  if (typeof path !== "string") return false;
+  return /^M\s*[-\d.]+\s+0\s+L\s*[-\d.]+\s+[-\d.]+\s+L\s*[-\d.]+\s+[-\d.]+\s+L\s+0\s+[-\d.]+\s+Z\s*$/i
+    .test(path.trim());
+}
+
+function constrainPort(node: IUI, port: ConnectorPort): ConnectorPort {
+  return getConstrainedPercents(node) ? { side: port.side, percent: 0.5 } : port;
+}
+
+/** Auto port for a node, snapped to the real outline when the node is non-rectangular. */
+export function getAutoPortForNode(node: IUI, toward: IPointData): ConnectorPort {
+  const bounds = getNodeBoundsBox(node) ?? { x: 0, y: 0, width: 0, height: 0 };
+  const percents = getConstrainedPercents(node);
+  if (percents) return { side: inferSideFromBounds(bounds, toward), percent: percents[0] };
+  return chooseAutoPort(bounds, toward);
 }
 
 function resolveNodeEndpoint(
@@ -1348,10 +1482,11 @@ function resolveNodeEndpoint(
   const bounds = getNodeBoundsBox(node) ?? { x: 0, y: 0, width: 0, height: 0 };
   const auto = !option?.side || option.side === "auto";
   const resolved = auto
-    ? chooseAutoPort(bounds, toward)
+    ? getAutoPortForNode(node, toward)
     : { side: option.side as ConnectorSide, percent: clamp(option?.percent ?? 0.5, 0, 1) };
-  const side = resolved.side;
-  const percent = resolved.percent;
+  const constrained = constrainPort(node, resolved);
+  const side = constrained.side;
+  const percent = constrained.percent;
   const margin = option?.margin ?? globalMargin;
   const padding = option?.padding ?? globalPadding;
   const linkPoint = getSidePoint(bounds, side, percent, margin);
@@ -1675,7 +1810,11 @@ function clonePoint(point: IPointData): IPointData {
 
 function cloneTargetOption(option: TargetOption | undefined) {
   if (!option) return undefined;
-  return { ...option, linkPoint: option.linkPoint ? clonePoint(option.linkPoint) : undefined };
+  return {
+    ...option,
+    linkPoint: option.linkPoint ? clonePoint(option.linkPoint) : undefined,
+    preferred: option.preferred ? { ...option.preferred } : undefined,
+  };
 }
 
 function getNumericProperty(source: unknown, key: string, fallback: number) {

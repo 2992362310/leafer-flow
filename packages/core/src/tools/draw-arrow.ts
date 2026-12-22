@@ -1,7 +1,7 @@
 import { PointerEvent, type IPointData, type IUI } from "leafer";
-import { Connector } from "../core/connector";
+import { Connector, getAutoPortForNode, getConnectableNode, visitConnectableNodes } from "../core/connector";
 import type { ConnectorRouteType, ConnectorSide } from "../core/connector";
-import { chooseAutoPort, type ConnectorPort } from "../core/connector-ports";
+import type { ConnectorPort } from "../core/connector-ports";
 import type { IDrawOptions, IDrawResult } from "../types";
 import { DrawBase } from "./draw-base";
 import { getConnectorRouteType } from "../core/drawing-settings";
@@ -24,12 +24,13 @@ export class DrawArrow extends DrawBase {
   private options: IDrawOptions;
   private startNode: IUI | null = null;
   private startAnchorPoint: IPointData | null = null;
-  private lastEndTarget: ConnectorTarget | null = null;
+  private startPort: ConnectorPort | undefined;
   private snapDisabled = false;
   private readonly BASE_SNAP_DISTANCE = 64;
 
   private getSnapDistance(): number {
-    return this.BASE_SNAP_DISTANCE;
+    const scale = Math.abs(this.editor?.app.tree.scaleX || 1);
+    return this.BASE_SNAP_DISTANCE / (scale > 0 ? scale : 1);
   }
 
   private getRouteType() {
@@ -69,6 +70,7 @@ export class DrawArrow extends DrawBase {
 
     const startTarget = this.pickConnectableNode(startPoint);
     this.startNode = startTarget.node;
+    this.startPort = startTarget.port;
     const fromPoint = startTarget.point;
     this.startAnchorPoint = fromPoint;
 
@@ -96,7 +98,6 @@ export class DrawArrow extends DrawBase {
       const endTarget = this.pickConnectableNode(endPoint, startPoint, {
         ignoredNodes: this.getIgnoredNodes(connector),
       });
-      this.lastEndTarget = endTarget.node ? endTarget : null;
       connector.setPoints(startPoint, endTarget.point);
     }
   }
@@ -105,7 +106,7 @@ export class DrawArrow extends DrawBase {
     if (!this.element) {
       this.startAnchorPoint = null;
       this.startNode = null;
-      this.lastEndTarget = null;
+      this.startPort = undefined;
       this.snapDisabled = false;
       super.onUp(evt);
       return;
@@ -120,18 +121,19 @@ export class DrawArrow extends DrawBase {
       this.startAnchorPoint || this.points[0] || connector.getPoints()?.from || rawEndPoint;
     const endTarget = evt?.altKey
       ? createFreeTarget(rawEndPoint)
-      : this.lastEndTarget ||
-      this.pickConnectableNode(rawEndPoint, startPoint, {
+      : this.pickConnectableNode(rawEndPoint, startPoint, {
         ignoredNodes: this.getIgnoredNodes(connector),
       });
     const endNode = endTarget.node;
+    const startPort = this.startPort;
+    const endPort = endTarget.port;
 
     (connector as EditableConnector).routeType = this.getRouteType();
 
     if (this.startNode && endNode && this.startNode !== endNode) {
       bindConnectorToNodes(connector, this.startNode, endNode, {
-        opt1: this.getTargetOption(),
-        opt2: this.getTargetOption(),
+        opt1: this.getTargetOption(startPort),
+        opt2: this.getTargetOption(endPort),
       });
     } else {
       const fromPoint =
@@ -156,8 +158,8 @@ export class DrawArrow extends DrawBase {
         connector.setState(
           {
             ...state,
-            opt1: this.startNode ? this.getTargetOption() : state.opt1,
-            opt2: endNode ? this.getTargetOption() : state.opt2,
+            opt1: this.startNode ? this.getTargetOption(startPort) : state.opt1,
+            opt2: endNode ? this.getTargetOption(endPort) : state.opt2,
           } as never,
           (id: string | number) => {
             if (this.startNode && matchesNodeId(this.startNode, id)) return this.startNode;
@@ -171,9 +173,10 @@ export class DrawArrow extends DrawBase {
     }
 
     connector.hittable = true;
+    connector.opacity = 1;
     this.startAnchorPoint = null;
     this.startNode = null;
-    this.lastEndTarget = null;
+    this.startPort = undefined;
     super.onUp(evt);
   }
 
@@ -191,10 +194,9 @@ export class DrawArrow extends DrawBase {
   ): ConnectorTarget {
     if (!this.editor || this.snapDisabled) return createFreeTarget(point);
 
+    const root = this.editor.app.tree as unknown as IUI;
     const picked = this.editor.app.pick(point)?.target as IUI | undefined;
-    const pickedNode = picked
-      ? getConnectableNode(picked, this.editor.app.tree as unknown as IUI)
-      : null;
+    const pickedNode = picked ? getConnectableNode(picked, root) : null;
     if (
       pickedNode &&
       !options.ignoredNodes?.includes(pickedNode) &&
@@ -205,7 +207,7 @@ export class DrawArrow extends DrawBase {
     }
 
     const ignoredNodes = options.ignoredNodes || [];
-    const nearby = findNearestNode(this.editor.app.tree.children || [], point, ignoredNodes);
+    const nearby = findNearestNode(this.editor.app.tree.children || [], root, point, ignoredNodes);
     if (nearby && nearby.distance <= this.getSnapDistance()) {
       const anchor = getNearestSideAnchor(nearby.node, toward || point);
       return {
@@ -220,6 +222,7 @@ export class DrawArrow extends DrawBase {
     if (toward && this.startNode) {
       const directional = findDirectionalNode(
         this.editor.app.tree.children || [],
+        root,
         toward,
         point,
         ignoredNodes,
@@ -244,8 +247,20 @@ export class DrawArrow extends DrawBase {
     return [connector, ...(this.startNode ? [this.startNode] : [])];
   }
 
-  private getTargetOption(): { side: "auto"; percent: number } {
-    return { side: "auto", percent: 0.5 };
+  private getTargetOption(port?: ConnectorPort): {
+    side: "auto";
+    percent: number;
+    preferred?: ConnectorPort;
+  } {
+    return { side: "auto", percent: 0.5, preferred: port };
+  }
+
+  protected unBindEvents() {
+    super.unBindEvents();
+    this.startNode = null;
+    this.startAnchorPoint = null;
+    this.startPort = undefined;
+    this.snapDisabled = false;
   }
 }
 
@@ -286,41 +301,31 @@ function matchesNodeId(node: IUI, id: string | number) {
   return String(node.innerId) === String(id) || String(node.id) === String(id);
 }
 
-function getConnectableNode(picked: IUI, root: IUI): IUI | null {
-  if (picked === root || picked instanceof Connector) return null;
-
-  let node: IUI = picked;
-  while (node.parent && node.parent !== root) {
-    node = node.parent as IUI;
-  }
-
-  if (node === root || node instanceof Connector) return null;
-  return node;
-}
-
 function findNearestNode(
   nodes: IUI[],
+  root: IUI,
   point: IPointData,
   ignoredNodes: IUI[] = [],
 ): { node: IUI; distance: number } | null {
-  let nearest: { node: IUI; distance: number } | null = null;
+  let nearest: { node: IUI; distance: number; depth: number } | null = null;
 
-  for (const node of nodes) {
-    if (ignoredNodes.includes(node) || node instanceof Connector || node.visible === false)
-      continue;
-
-    const bounds = getWorldBounds(node);
-    const distance = distanceToBounds(point, bounds);
-    if (!nearest || distance < nearest.distance) {
-      nearest = { node, distance };
+  visitConnectableNodes(nodes, root, (node, depth) => {
+    const distance = distanceToBounds(point, getWorldBounds(node));
+    if (
+      !nearest
+      || distance < nearest.distance
+      || (distance === nearest.distance && depth > nearest.depth)
+    ) {
+      nearest = { node, distance, depth };
     }
-  }
+  }, ignoredNodes);
 
   return nearest;
 }
 
 function findDirectionalNode(
   nodes: IUI[],
+  root: IUI,
   start: IPointData,
   point: IPointData,
   ignoredNodes: IUI[] = [],
@@ -333,31 +338,28 @@ function findDirectionalNode(
 
   const ux = dx / length;
   const uy = dy / length;
-  let best: { node: IUI; distance: number; projection: number } | null = null;
+  let best: { node: IUI; distance: number; depth: number } | null = null;
 
-  for (const node of nodes) {
-    if (ignoredNodes.includes(node) || node instanceof Connector || node.visible === false)
-      continue;
-
+  visitConnectableNodes(nodes, root, (node, depth) => {
     const bounds = getWorldBounds(node);
     const center = getBoundsCenter(bounds);
     const vx = center.x - start.x;
     const vy = center.y - start.y;
     const projection = vx * ux + vy * uy;
-    if (projection <= length * 0.35) continue;
+    if (projection <= length * 0.35) return;
 
     const perpendicular = Math.abs(vx * uy - vy * ux);
     const edgeDistance = distanceToBounds(point, bounds);
     const maxTolerance = Math.max(tolerance, Math.min(bounds.width, bounds.height) / 2);
-    if (perpendicular > maxTolerance && edgeDistance > tolerance) continue;
+    if (perpendicular > maxTolerance && edgeDistance > tolerance) return;
 
     const score = Math.max(0, projection - length) + perpendicular * 0.35 + edgeDistance * 0.2;
-    if (!best || score < best.distance) {
-      best = { node, distance: score, projection };
+    if (!best || score < best.distance || (score === best.distance && depth > best.depth)) {
+      best = { node, distance: score, depth };
     }
-  }
+  }, ignoredNodes);
 
-  return best ? { node: best.node, distance: best.distance } : null;
+  return best;
 }
 
 function getBoundsCenter(bounds: { x: number; y: number; width: number; height: number }) {
@@ -380,7 +382,7 @@ function getNearestSideAnchor(
   toward: IPointData,
 ): { point: IPointData; side: ConnectorSide; port: ConnectorPort } {
   const bounds = getWorldBounds(node);
-  const port = chooseAutoPort(bounds, toward);
+  const port = getAutoPortForNode(node, toward);
   const { side, percent } = port;
   if (side === "left") {
     return { side, port, point: { x: bounds.x, y: bounds.y + bounds.height * percent } };

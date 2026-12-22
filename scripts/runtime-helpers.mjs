@@ -261,7 +261,7 @@ function createDocumentRuntime(limits = {}) {
   };
   const { registerBuiltinNodeTypes } = loadModule('packages/core/src/core/builtin-node-types.ts', {
     './flow-graph-view': { createFlowGraphNode() { throw new Error('Rendering not available in document test'); } },
-    './flow-node-shape': { FLOW_BOX_SIZE_PROP: '__flowBoxSize', FLOW_SHAPE_KIND_PROP: '__flowShapeKind' },
+    './flow-node-shape': { FLOW_BOX_SIZE_PROP: '__flowBoxSize', FLOW_SHAPE_KIND_PROP: '__flowShapeKind', getFlowShapeKind: shape => shape?.["__flowShapeKind"] },
     './swimlane-shape': swimlaneShape,
     '../tools/draw-curved-text': curvedTextShape,
     leafer: { PropertyEvent: { CHANGE: 'property.change' } },

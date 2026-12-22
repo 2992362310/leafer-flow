@@ -20,6 +20,10 @@ export abstract class DrawBase {
   }
 
   cancel(callback: TCallback) {
+    if (this.element) {
+      const removable = this.element as IUI & { remove?: () => void }
+      removable.remove?.()
+    }
     callback({})
     this.unBindEvents()
     this.callback = undefined

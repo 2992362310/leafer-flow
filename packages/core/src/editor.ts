@@ -464,9 +464,9 @@ export default class Editor {
       if (this.disposed) return;
       // 工具执行完毕后的回调 (例如画完了一个矩形)
       const element = getDrawResultElement(result);
-      if (element && name !== TOOL_NAME.DRAW_ARROW) {
+      if (element) {
         app.editor.select(element);
-      } else if (name === TOOL_NAME.DRAW_ARROW) {
+      } else {
         app.editor.target = undefined;
       }
 
