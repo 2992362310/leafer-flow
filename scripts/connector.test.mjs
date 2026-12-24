@@ -696,3 +696,35 @@ test('manual connector drawing picks nodes at the pointer after canvas zoom', ()
   assert.equal(connector.getState().fromId, 'from', ' pointer-down hits the node under the cursor');
   assert.equal(connector.getState().toId, 'to', ' pointer-up hits the target after zoom');
 });
+
+test('facing stacked nodes connect at their centers instead of an off-center grid point', () => {
+  const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
+  const from = makeNode('from', 0, 0, 200, 60);
+  const to = makeNode('to', 0, 90, 200, 60);
+  app.tree.add([from, to]);
+  const connector = new Connector(app, { from, to, getNodeId: node => node.innerId });
+  const endpoints = connector.resolveEndpoints();
+  assert.equal(endpoints.from.side, 'bottom');
+  assert.equal(endpoints.to.side, 'top');
+  assert.equal(endpoints.from.percent, 0.5);
+  assert.equal(endpoints.to.percent, 0.5);
+  assert.equal(endpoints.from.linkPoint.x, 100);
+  assert.equal(endpoints.to.linkPoint.x, 100);
+});
+
+test('endpoint internal children do not block the direct connector corridor', () => {
+  const { app, connector: { Connector }, StubUI, makeNode } = createConnectorRuntime();
+  const from = makeNode('from', 0, 0, 200, 60);
+  const to = makeNode('to', 0, 90, 200, 60);
+  // Text / render children sit up to the box edges; inflated by the obstacle
+  // margin they would otherwise push the connector out to the right side.
+  from.add(new StubUI({ name: 'text', bounds: { x: 10, y: 10, width: 180, height: 50 } }));
+  to.add(new StubUI({ name: 'text', bounds: { x: 10, y: 90, width: 180, height: 50 } }));
+  app.tree.add([from, to]);
+  const connector = new Connector(app, { from, to, padding: 0, getNodeId: node => node.innerId });
+  const endpoints = connector.resolveEndpoints();
+  assert.equal(endpoints.from.side, 'bottom');
+  assert.equal(endpoints.to.side, 'top');
+  assert.equal(endpoints.from.linkPoint.x, 100);
+  assert.equal(endpoints.to.linkPoint.x, 100);
+});

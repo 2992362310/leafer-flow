@@ -841,7 +841,9 @@ export class Connector extends Group {
     const candidates = area ? queryRoutingIndex(data.index, area) : data.nodes;
     return candidates
       .filter(({ node }) => node !== this.fromNode && node !== this.toNode
-        && !containsNode(node, this) && !containsNode(node, this.fromNode) && !containsNode(node, this.toNode))
+        && !containsNode(node, this) && !containsNode(node, this.fromNode) && !containsNode(node, this.toNode)
+        && (!this.fromNode || !containsNode(this.fromNode, node))
+        && (!this.toNode || !containsNode(this.toNode, node)))
       .map(({ bounds }) => bounds);
   }
 

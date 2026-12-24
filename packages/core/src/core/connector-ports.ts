@@ -106,11 +106,11 @@ export function chooseBestPortPair(
   const toCenter = getBoundsCenter(toBounds);
   const preferredFrom = options.preferred?.from ?? {
     side: inferSideFromBounds(fromBounds, toCenter),
-    percent: fromPercents[0],
+    percent: nearestCenterPercent(fromPercents),
   };
   const preferredTo = options.preferred?.to ?? {
     side: inferSideFromBounds(toBounds, fromCenter),
-    percent: toPercents[0],
+    percent: nearestCenterPercent(toPercents),
   };
   const obstacles = (options.obstacles ?? []).map((bounds) => inflateBounds(bounds, BEST_PORT_HUG_MARGIN));
   const avoidRoutes = options.avoidRoutes ?? [];
@@ -218,7 +218,17 @@ function scorePortPair(
   const turn = normalDot < 0 ? 0 : normalDot > 0 ? 110 : 55;
   const length = Math.abs(toPad.x - fromPad.x) + Math.abs(toPad.y - fromPad.y);
   const stable = (samePort(fromPort, preferredFrom) ? -2 : 0) + (samePort(toPort, preferredTo) ? -2 : 0);
-  return (1 - fromFacing) * 95 + (1 - toFacing) * 95 + turn + length + stable;
+  // Center-aligned anchors are the natural default for facing nodes; keep the
+  // bias small so real length, obstacle and route-crossing costs still win.
+  const centerBias = (Math.abs(fromPort.percent - 0.5) + Math.abs(toPort.percent - 0.5)) * 12;
+  return (1 - fromFacing) * 95 + (1 - toFacing) * 95 + turn + length + stable + centerBias;
+}
+
+function nearestCenterPercent(percents: readonly number[]): number {
+  return percents.reduce(
+    (best, value) => Math.abs(value - 0.5) < Math.abs(best - 0.5) ? value : best,
+    percents[0],
+  );
 }
 
 function orthogonalProbe(from: PortPoint, to: PortPoint, fromHorizontal: boolean): PortPoint[] {
