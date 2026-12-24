@@ -722,7 +722,7 @@ const AGENT_TOOLS: AgentTool[] = [
         .then((result) => {
           if (!result.success)
             throw new Error(
-              `${result.message}。请确认 ids 是当前画布存在的文档 ID（可先 get_canvas_info / search_elements），属性适用于目标类型；文字颜色、字号请改用 modify_text。`,
+              `${result.message}。请核对当前快照或 search_elements 中的稳定文档 ID，属性适用于目标类型；文字颜色、字号请改用 modify_text。`,
             );
           return result.message;
         });
@@ -774,7 +774,7 @@ const AGENT_TOOLS: AgentTool[] = [
         .then((result) => {
           if (!result.success)
             throw new Error(
-              `${result.message}。请确认 ids 是当前画布存在的文档 ID（可先 get_canvas_info / search_elements），目标是包含文字的元素。`,
+              `${result.message}。请核对当前快照或 search_elements 中的稳定文档 ID，目标是包含文字的元素。`,
             );
           return result.message;
         });

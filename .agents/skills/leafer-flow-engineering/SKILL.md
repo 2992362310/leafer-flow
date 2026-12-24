@@ -284,7 +284,8 @@ When authoring or reviewing Agent capabilities:
 1. inspect `packages/builtin-plugins/src/builtin/plugins/agent/agent-tools.ts` for registered tools and JSON schemas
 2. inspect `packages/core/src/tool-definitions.ts` for shape and toolbar catalog metadata
 3. derive `shape_type` values from `SHAPE_TOOLS` / live tool definitions
-4. use `get_canvas_info`, `get_selection_info`, and `search_elements` for live document state
+4. rely on the per-round live snapshot derived from `DocumentStore.snapshot()`; use `get_canvas_info`, `get_selection_info`, and `search_elements` only for on-demand details (truncated summaries, exact endpoints, or external-change notices)
 5. use stable document IDs in later Agent turns; never rely on array positions or names as selectors
+6. keep conversation history anchored by `documentId` and `revision` from tool results and refinement summaries; never cache canvas copies in the Agent layer, and count every injected snapshot round in the context token budget
 
 The catalog is runtime-owned and may grow independently of this skill.

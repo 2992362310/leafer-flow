@@ -26,6 +26,9 @@ export interface ToolCallResult {
   arguments: Record<string, unknown>;
   success: boolean;
   result: string;
+  /** Document state captured right after the tool committed; never a canvas copy. */
+  documentId?: string;
+  revision?: number;
 }
 
 export function parseToolResult(content: string): ToolCallResult {
@@ -37,11 +40,89 @@ export function parseToolResult(content: string): ToolCallResult {
     typeof result.result !== "string" ||
     !result.arguments ||
     typeof result.arguments !== "object" ||
-    Array.isArray(result.arguments)
+    Array.isArray(result.arguments) ||
+    (result.documentId !== undefined && typeof result.documentId !== "string") ||
+    (result.revision !== undefined && (typeof result.revision !== "number" || !Number.isFinite(result.revision)))
   ) {
     throw new Error("无效的工具执行结果");
   }
   return result;
+}
+
+interface DocumentAnchor {
+  documentId?: string;
+  revision?: number;
+}
+
+function readDocumentAnchor(editor: Editor): DocumentAnchor {
+  try {
+    const document = (editor as Editor & {
+      document?: { snapshot?: () => { id?: unknown }; revision?: unknown };
+    }).document;
+    const snapshot = document?.snapshot?.();
+    const documentId = typeof snapshot?.id === "string" ? snapshot.id : undefined;
+    const revision = typeof document?.revision === "number" && Number.isFinite(document.revision)
+      ? document.revision
+      : undefined;
+    return {
+      ...(documentId ? { documentId } : {}),
+      ...(revision !== undefined ? { revision } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+function extractAnchorFromText(text: string): DocumentAnchor {
+  const documentId = /documentId=([^\s;，]+)/.exec(text)?.[1];
+  const revision = /revision=(\d+)/.exec(text)?.[1];
+  return {
+    ...(documentId ? { documentId } : {}),
+    ...(revision !== undefined ? { revision: Number(revision) } : {}),
+  };
+}
+
+function formatAnchor(anchor: DocumentAnchor): string {
+  return [
+    ...(anchor.documentId ? [`documentId=${anchor.documentId}`] : []),
+    ...(anchor.revision !== undefined ? [`revision=${anchor.revision}`] : []),
+  ].join(" ");
+}
+
+/** Lightweight hint when the canvas moved since the last conversation anchor. */
+function describeDocumentChange(previous: DocumentAnchor, current: DocumentAnchor): string | undefined {
+  if (!previous.documentId && previous.revision === undefined) return undefined;
+  if (current.documentId && previous.documentId && current.documentId !== previous.documentId) {
+    return "[画布状态已变化] 当前文档已切换；以本轮附带的实时快照为准，不要复用旧文档 ID，必要时按需查询。";
+  }
+  if (
+    previous.revision !== undefined &&
+    current.revision !== undefined &&
+    current.revision > previous.revision
+  ) {
+    return "[画布状态已变化] 画布曾被本轮对话之外的操作修改；以本轮附带的实时快照为准，只修复差异，不要重复执行已成功的工具，必要时按需查询。";
+  }
+  return undefined;
+}
+
+/** Latest document version a conversation event was synchronized with. */
+function findLastAnchor(messages: ChatMessage[]): DocumentAnchor {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message.role === "tool") {
+      try {
+        const result = parseToolResult(message.content);
+        const anchor = { documentId: result.documentId, revision: result.revision };
+        if (anchor.documentId || anchor.revision !== undefined) return anchor;
+      } catch {
+        // Malformed historical messages are ignored; restoreHistory rejects them.
+      }
+    } else if (isSummaryMessage(message)) {
+      const anchor = extractAnchorFromText(message.content);
+      if (anchor.documentId || anchor.revision !== undefined) return anchor;
+    }
+  }
+  return {};
 }
 
 export interface SemanticVerification {
@@ -84,19 +165,18 @@ const SYSTEM_PROMPT = `你是 Leafer Flow 编辑器的 AI 助手，使用工具�
 - 连接节点必须传入文档 ID，不能使用名称或列表序号。
 - 批量创建使用 batch_create_shapes，文字使用 modify_text，样式与几何属性使用 set_style。
 - 文字和样式工具自动处理节点内部结构，不要修改渲染子元素。文本元素的文字颜色/字号用 modify_text；set_style 作用于文本时仅 fill（文字颜色）和 opacity 生效。
-- 工具结果 success=false 代表失败，不要宣称已完成。结果为 No visible change 表示值未变化或属性不适用，不要原样重试，先确认目标类型与当前值。中断后先查询画布再决定是否重试，避免重复创建。
+- 工具结果 success=false 代表失败，不要宣称已完成。结果为 No visible change 表示值未变化或属性不适用，不要原样重试，先按目标 ID 核对类型与当前值。中断后以最新快照为准再决定是否重试，避免重复创建。
 - delete、delete_elements、cut、clear_canvas、load_file 等工具会显示影响范围并单独要求确认；用户取消时不得重试或换工具绕过确认。
 - insert_image、insert_video、insert_audio 会请求用户确认并打开本机文件选择器；媒体只进入当前文档，不会上传给模型或自动分析。
 - 只有真实工具调用能修改画布，不得用文字模拟“工具执行”或声称未调用工具的操作成功。
 - 参数名必须逐字使用 Schema 中的键，不要翻译或添加参数；校验失败后按错误提示修正，不要原样重复。
-- 开始绘制前先查询画布，结合用户需求和已有内容确定节点、关系与布局；不要收到“画流程图”等笼统请求就立即插入模板。
+- 画布真相只有一份：每轮请求都会自动附带一份带 documentId 和 revision 的实时画布快照，工具结果也带有执行后的 documentId 和 revision。不要为了“了解画布”或“复查刚做的操作”重复调用 get_canvas_info；工具成功后的下一轮快照就是最新结果。
+- 只在以下情况按需查询：快照标记 truncated 时按关键词用 search_elements 定位具体目标；需要精确核对未列出的节点、选区或端点时用 get_canvas_info 或 get_selection_info；工具失败、部分成功，或收到“画布状态已变化”提示时再核对。不得把截断摘要未列出当作目标不存在。
+- 若出现“画布状态已变化”提示，说明画布曾被本轮对话之外的操作修改；以随请求附带的当前快照为准，只修复差异，不要重复执行整批操作或已成功的工具。
 - 关键内容（业务步骤、分支条件或绘制范围）缺失时，先 ask_user 确认；需求已明确时直接执行，不要为了配色等次要细节反复提问。
 - 模板不是默认绘制方式。仅在用户明确要求使用模板，或已确认预设模板的节点和关系符合需求时使用 insert_template；不能仅凭主题相近就套用，不要先插入无关模板再解释。
 - 定制流程按用户的实际步骤和分支组织节点；重复节点优先 batch_create_shapes，显式设置间距，避免节点重叠。
-- 按节点宽高预留间隔，再使用 connect_elements 连接文档 ID；不要用普通箭头覆盖节点。完成后查询核对文字、关系和布局。
-- 任何创建、修改、删除或连接操作后，都要用 get_canvas_info 复查实际节点、文字、位置、边端点及选区；核对创建工具返回的文档 ID，发现不符只修复差异，不要重复执行整批操作。
-- get_canvas_info 标记 truncated 时，使用 search_elements 按关键词或名称查找目标；不得把摘要未列出当作目标不存在。
-- 每轮模型请求都会附带当前文档模型的有限量快照；执行工具后必须以新快照核验结果，必要时继续查询具体目标。
+- 按节点宽高预留间隔，再使用 connect_elements 连接文档 ID；不要用普通箭头覆盖节点。完成后以工具返回和下一轮快照核对文字、关系和布局。
 - 多步骤任务先用一两句话说明绘制思路，然后继续调用工具完成创建、连接和检查，不要只给计划，也不要逐步等待用户批准。
 - 复杂任务先 list_skills/get_skill 读取相应工作流；能力及参数通过 list_tools/get_tool_details 查询。
 - 关键需求不明确时调用 ask_user，提供简短问题和 2-6 个选项，允许用户补充文字；multiple=true 支持多选。
@@ -332,6 +412,8 @@ export class AgentService {
   }));
   private operation?: AbortController;
   private lastRefinement?: RefinementReport;
+  private requestRounds = 0;
+  private acknowledgedAnchor: DocumentAnchor = {};
 
   constructor(editor: Editor, config: AgentConfig) {
     this.editor = editor;
@@ -346,6 +428,7 @@ export class AgentService {
   clearHistory(): void {
     if (this.operation) throw new Error("请先停止当前请求");
     this.history = [];
+    this.acknowledgedAnchor = {};
   }
 
   cancel(): void {
@@ -393,6 +476,7 @@ export class AgentService {
     this.history = structuredClone(messages);
     this.completePendingCalls();
     this.trimHistory();
+    this.acknowledgedAnchor = findLastAnchor(this.history);
   }
 
   private completePendingCalls() {
@@ -448,10 +532,12 @@ export class AgentService {
   }
 
   getCanvasContext(): string {
+    const anchor = formatAnchor(readDocumentAnchor(this.editor));
+    const anchorPart = anchor ? `；${anchor}` : "";
     const canvasInfo = this.tools.get("get_canvas_info");
     if (canvasInfo) {
       try {
-        return `\n[文档模型实时画布快照；截断表示摘要有省略，不表示目标不存在]\n${canvasInfo.execute(this.editor, { max_nodes: 24, max_edges: 32 })}`;
+        return `\n[文档模型实时画布快照${anchorPart}；截断表示摘要有省略，不表示目标不存在]\n${canvasInfo.execute(this.editor, { max_nodes: 24, max_edges: 32 })}`;
       } catch {
         // Fall back to the basic runtime summary if document projection is unavailable.
       }
@@ -471,7 +557,7 @@ export class AgentService {
         selectionInfo = `已选中 ${selected.length} 个元素: ${names}${selected.length > 5 ? "..." : ""}`;
       }
 
-      return `\n[当前画布状态] 元素总数: ${elementCount}, 缩放: ${zoomPercent}%, ${selectionInfo}`;
+      return `\n[当前画布状态${anchorPart}] 元素总数: ${elementCount}, 缩放: ${zoomPercent}%, ${selectionInfo}`;
     } catch {
       return "";
     }
@@ -488,11 +574,12 @@ export class AgentService {
   }
 
   getContextUsage(): { tokens: number; budget: number; count: number } {
-    // 真实请求还包含每轮注入的画布快照与 tools schema；一并计入，避免预算显示偏低、
-    // 自动精炼触发过晚。
+    // 真实请求的 while 循环每一轮都会重新注入 SYSTEM_PROMPT 与画布快照，
+    // 连同 tools schema 一并计入，避免预算显示偏低、自动精炼触发过晚。
+    const canvasRounds = Math.max(1, this.requestRounds);
     return {
       tokens: estimateTokens(SYSTEM_PROMPT)
-        + estimateTokens(this.getCanvasContext())
+        + estimateTokens(this.getCanvasContext()) * canvasRounds
         + estimateTokens(JSON.stringify(this.toolsSchema))
         + estimateMessagesTokens(this.history),
       budget: getContextTokenBudget(this.config),
@@ -517,7 +604,7 @@ export class AgentService {
       }
     } else {
       const reserve = estimateTokens(SYSTEM_PROMPT)
-        + estimateTokens(this.getCanvasContext())
+        + estimateTokens(this.getCanvasContext()) * Math.max(1, this.requestRounds)
         + estimateTokens(JSON.stringify(this.toolsSchema))
         + 1500;
       const limit = Math.max(1000, getContextTokenBudget(this.config) - reserve);
@@ -565,7 +652,12 @@ export class AgentService {
       }
     }
 
-    const summary = `${SUMMARY_PREFIX} ${body}`;
+    const refinedAnchor = findLastAnchor(toRefine);
+    const anchor = refinedAnchor.documentId || refinedAnchor.revision !== undefined
+      ? refinedAnchor
+      : readDocumentAnchor(this.editor);
+    const anchorText = formatAnchor(anchor);
+    const summary = `${SUMMARY_PREFIX} ${body}${anchorText ? `\n同步锚点：${anchorText}` : ""}`;
     this.lastRefinement = {
       refinedCount: toRefine.length,
       keptCount: toKeep.length,
@@ -612,15 +704,27 @@ export class AgentService {
 
     try {
       // Refine before the first request so the model always sees a bounded context.
+      // Estimate with the previous turn's round count, then count this turn's rounds.
       if (this.getContextUsage().tokens > getContextTokenBudget(this.config)) {
         const refined = await this.refineHistory(operation.signal);
         if (refined.success && refined.summary) checkpointHistory();
       }
+      this.requestRounds = 0;
       while (true) {
         operation.signal.throwIfAborted();
+        this.requestRounds++;
         callbacks.onPhase?.("thinking");
+        const canvasContext = this.getCanvasContext();
+        const currentAnchor = readDocumentAnchor(this.editor);
+        const baseline = this.acknowledgedAnchor.documentId || this.acknowledgedAnchor.revision !== undefined
+          ? this.acknowledgedAnchor
+          : findLastAnchor(this.history);
+        const changeNotice = describeDocumentChange(baseline, currentAnchor);
+        // The injected snapshot already carries the latest state; acknowledge it once
+        // so the same notice is not repeated on every tool round.
+        if (changeNotice) this.acknowledgedAnchor = currentAnchor;
         const messages: ChatMessage[] = [
-          { role: "system", content: SYSTEM_PROMPT + this.getCanvasContext() },
+          { role: "system", content: SYSTEM_PROMPT + canvasContext + (changeNotice ? `\n${changeNotice}` : "") },
           ...this.history,
         ];
         const { content, toolCalls } = await requestChat(this.config, messages, {
@@ -797,6 +901,8 @@ export class AgentService {
         };
         editor.app?.editor?.cancel?.();
         editor.commitInteraction?.({ syncConnectorLabels: true });
+        // This trailing interaction commit belongs to the agent turn, not an external edit.
+        this.acknowledgedAnchor = readDocumentAnchor(this.editor);
         schedule(() => {
           const snapshot = editor.document?.snapshot?.();
           const nodeCount = Array.isArray(snapshot?.nodes) ? snapshot.nodes.length : 0;
@@ -835,19 +941,25 @@ export class AgentService {
     try {
       validateToolArguments(tool, preview.arguments);
       const result = await tool.execute(this.editor, preview.arguments, context);
+      const anchor = readDocumentAnchor(this.editor);
+      if (anchor.documentId || anchor.revision !== undefined) this.acknowledgedAnchor = anchor;
       return {
         name: preview.name,
         arguments: preview.arguments,
         success: true,
         result,
+        ...anchor,
       };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "未知错误";
+      const anchor = readDocumentAnchor(this.editor);
+      if (anchor.documentId || anchor.revision !== undefined) this.acknowledgedAnchor = anchor;
       return {
         name: preview.name,
         arguments: preview.arguments,
         success: false,
         result: `执行失败: ${errorMessage}`,
+        ...anchor,
       };
     }
   }

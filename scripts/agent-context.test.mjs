@@ -170,3 +170,115 @@ test('agent manual refinement self-checks semantics and surfaces concrete discre
   assert.deepEqual([...service.getLastRefinement().verification.issues], ['原文说先不要创建节点，摘要写成了已创建 node-1']);
   assert.ok(result.summary.startsWith('[上下文精炼]'));
 });
+
+function createAnchoredAgentService(document, tools = [], requestChat = async () => ({ content: '完成', toolCalls: [] })) {
+  const editor = {
+    document,
+    app: { tree: { children: [], scaleX: 1 }, editor: { list: [] } },
+    beginTransaction() { },
+    endTransaction() { },
+    autoSave: { async flush() { } },
+  };
+  const module = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
+    './agent-config': { isConfigValid: () => true },
+    './agent-tools': { getAgentTools: () => tools, validateToolArguments() { } },
+    './agent-client': { requestChat: (...args) => requestChat(...args) },
+    './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+  }, { AbortController, AbortSignal, structuredClone, TextDecoder });
+  return { module, service: new module.AgentService(editor, { maxHistoryMessages: 20 }) };
+}
+
+test('agent tool results and injected snapshots carry document anchors without canvas copies', async () => {
+  const document = { id: 'doc-42', revision: 3, snapshot: () => ({ id: 'doc-42', nodes: [] }) };
+  const prompts = [];
+  let requests = 0;
+  const { service, module } = createAnchoredAgentService(document, [{
+    name: 'create_shape',
+    description: '',
+    parameters: { type: 'object', properties: {} },
+    category: 'shape',
+    execute() { document.revision++; return '已创建节点'; },
+  }], async (_config, messages) => {
+    prompts.push(messages[0].content);
+    return ++requests === 1
+      ? { content: '', toolCalls: [{ id: 't1', type: 'function', function: { name: 'create_shape', arguments: '{}' } }] }
+      : { content: '完成', toolCalls: [] };
+  });
+
+  assert.match(service.getCanvasContext(), /documentId=doc-42 revision=3/);
+  const response = await service.processMessage('创建节点');
+  assert.equal(response.content, '完成');
+  assert.equal(response.toolCalls.length, 1);
+  assert.equal(response.toolCalls[0].documentId, 'doc-42');
+  assert.equal(response.toolCalls[0].revision, 4);
+  const toolMessage = service.getHistory().find(message => message.role === 'tool');
+  assert.deepEqual(module.parseToolResult(toolMessage.content), response.toolCalls[0]);
+  assert.match(prompts[0], /documentId=doc-42 revision=3/);
+  assert.match(prompts[1], /documentId=doc-42 revision=4/);
+  assert.doesNotMatch(prompts[1], /\[画布状态已变化\]/);
+});
+
+test('agent notices external canvas changes once and flags document switches', async () => {
+  const document = { id: 'doc-42', revision: 4, snapshot: () => ({ id: document.id, nodes: [] }) };
+  const prompts = [];
+  let requests = 0;
+  const { service } = createAnchoredAgentService(document, [{
+    name: 'get_selection_info',
+    description: '',
+    parameters: { type: 'object', properties: {} },
+    category: 'edit',
+    execute() { return '无选中'; },
+  }], async (_config, messages) => {
+    prompts.push(messages[0].content);
+    return ++requests === 1
+      ? { content: '', toolCalls: [{ id: 't1', type: 'function', function: { name: 'get_selection_info', arguments: '{}' } }] }
+      : { content: '完成', toolCalls: [] };
+  });
+
+  service.restoreHistory([
+    { role: 'user', content: '上次请求' },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'old', type: 'function', function: { name: 'create_shape', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'old', content: JSON.stringify({ name: 'create_shape', arguments: {}, success: true, result: 'ok', documentId: 'doc-42', revision: 4 }) },
+  ]);
+  document.revision = 7;
+  await service.processMessage('继续调整');
+  assert.match(prompts[0], /\[画布状态已变化\]/);
+  assert.match(prompts[0], /revision=7/);
+  assert.doesNotMatch(prompts[1], /\[画布状态已变化\]/);
+
+  document.id = 'doc-99';
+  await service.processMessage('再看一下');
+  assert.match(prompts[2], /当前文档已切换/);
+});
+
+test('agent context usage counts every injected canvas snapshot round', () => {
+  const document = { id: 'doc-42', revision: 1, snapshot: () => ({ id: 'doc-42', nodes: [] }) };
+  const { service, module } = createAnchoredAgentService(document);
+  const canvasContext = '画布上下文内容'.repeat(40);
+  service.getCanvasContext = () => canvasContext;
+  const usage = service.getContextUsage();
+  service.requestRounds = 4;
+  const rounds = service.getContextUsage();
+  assert.equal(rounds.tokens - usage.tokens, 3 * module.estimateTokens(canvasContext));
+});
+
+test('agent refinement preserves the last document anchor in its summary', async () => {
+  const document = { id: 'doc-42', revision: 9, snapshot: () => ({ id: 'doc-42', nodes: [] }) };
+  let requests = 0;
+  const { service } = createAnchoredAgentService(document, [], async () => {
+    return ++requests === 1
+      ? { content: JSON.stringify({ goals: ['继续'], decisions: [], entities: [], pending: [], failures: [], notes: [] }), toolCalls: [] }
+      : { content: JSON.stringify({ accurate: true, issues: [] }), toolCalls: [] };
+  });
+  service.restoreHistory([
+    { role: 'user', content: '创建节点' },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'a', type: 'function', function: { name: 'create_shape', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'a', content: JSON.stringify({ name: 'create_shape', arguments: {}, success: true, result: 'ok', documentId: 'doc-42', revision: 9 }) },
+    { role: 'assistant', content: '已创建' },
+    { role: 'user', content: '继续' },
+    { role: 'assistant', content: '好的' },
+  ]);
+  const result = await service.refineContext();
+  assert.equal(result.success, true);
+  assert.match(result.summary, /同步锚点：documentId=doc-42 revision=9/);
+});

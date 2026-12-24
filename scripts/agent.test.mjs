@@ -420,15 +420,19 @@ test('agent media insertion uses local file actions and requires user confirmati
 
 test('agent drawing guidance inspects context and does not default to templates', async () => {
   const service = createAgentService();
+  let systemPrompt = '';
   service.requestChat = async (_config, messages) => {
-    assert.match(messages[0].content, /开始绘制前先查询画布/);
-    assert.match(messages[0].content, /任何创建、修改、删除或连接操作后，都要用 get_canvas_info 复查/);
-    assert.match(messages[0].content, /只修复差异，不要重复执行整批操作/);
-    assert.match(messages[0].content, /模板不是默认绘制方式/);
-    assert.doesNotMatch(messages[0].content, /流程图优先使用 insert_template/);
+    systemPrompt = messages[0].content;
     return { content: '请确认业务步骤', toolCalls: [] };
   };
-  await service.processMessage('画流程图');
+  const response = await service.processMessage('画流程图');
+  assert.doesNotMatch(response.content, /^处理消息时出错/);
+  assert.match(systemPrompt, /画布真相只有一份/);
+  assert.match(systemPrompt, /每轮请求都会自动附带一份带 documentId 和 revision 的实时画布快照/);
+  assert.match(systemPrompt, /不要为了“了解画布”或“复查刚做的操作”重复调用 get_canvas_info/);
+  assert.match(systemPrompt, /只修复差异，不要重复执行整批操作/);
+  assert.match(systemPrompt, /模板不是默认绘制方式/);
+  assert.doesNotMatch(systemPrompt, /流程图优先使用 insert_template/);
   const { getAgentSkills } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-skills.ts');
   const workflow = getAgentSkills().find(skill => skill.name === 'create_flowchart');
   assert.match(workflow.steps.join('\n'), /默认按用户的实际内容定制流程/);

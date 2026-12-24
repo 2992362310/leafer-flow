@@ -44,6 +44,7 @@
 - **文档命令统一校验 ID**：所有 `document.*` 命令现在通过同一套边界 helper 校验 ID 形状、文档真实性和目标类型（节点/连线/任意元素），畸形、过期或类型错误的 ID 不再进入文档事务；混合列表只保留真实 ID。`document.elements.delete` 的清选区与失败语义保持不变。
 - **连线设置真相收敛到文档**：线型、端点网格与流动动画开关/速度/范围/方向统一保存到 `document.settings`；Editor 在文档加载、撤销/重做、命令修改后回灌绘图模块与面板缓存，模块变量降级为缓存。动画插件不再把 localStorage 当作运行时状态，旧配置只做一次性迁移读取。
 - **默认线型以文档设置为准**：切换线型只更新当前文档设置，再由 Editor 回灌模块缓存；有选中连线时再应用到这些连线。打开文档、撤销/重做与自动恢复都走同一条回灌路径，线型名称统一取自 `CONNECTOR_ROUTE_OPTIONS`。
+- **Agent 对话与画布同步优化**：画布内容仍以 `DocumentStore` 为唯一真相，每轮请求自动附带来自 `snapshot()`、带 `documentId` / `revision` 的实时快照；工具执行结果在执行后记录同一锚点，精炼摘要保留最后一次同步锚点，对话历史不保存画布副本。画布相对上次对话锚点发生外部变化时注入轻量提示，模型按需 `get_canvas_info` / `search_elements` 核对，不再逐轮强制复查；`SYSTEM_PROMPT` 与 7 个 Agent skill 同步重写，token 预算按每轮实际注入的快照累加计算，避免自动精炼触发过晚。
 - **Agent 连线沿用文档默认线型**：`connect_elements` 不再写死直角线，而是使用当前文档的默认线型并在结果中返回 `routeType`；相关 Agent skill 与工程 skill 已同步更新。
 - **Agent 连线保留自动端点语义**：`connect_elements`/`connectNodes` 不再把文档层一次性算出的端口固化成显式 `side`/`percent`，而是落盘为 `auto`；运行时再用真实渲染边界、障碍物和已有连线做 `chooseBestPortPair()` 联合打分，避免批量绘制后端点贴在次优位置、路径横穿节点或互相压线。新增 `optimize_connectors`，可只把选中的已有连线恢复为自动端点重新择优，不全局覆盖用户显式端点。
 - **连线端点按完整路径择优**：自动端口不再只看另一端中心方向；新增 `chooseBestPortPair`，对四边与 0.25 网格候选按路径长度、转折、障碍/已有连线穿越联合打分，节点移动后自动换边。显式锚点与 `linkPoint` 仍优先，鼠标绘制的连线保留 `auto` 语义。

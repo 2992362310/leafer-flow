@@ -68,6 +68,8 @@ TypeScript 暂留 6.x 最新版 6.0.3：最新 `vue-tsc 3.3.13` 仍依赖 TypeSc
 
 连接工具只接受文档 ID，查询不暴露内部渲染子元素。工具失败统一抛错，由服务转为结构化结果。协议历史是唯一存储来源，显示消息从它派生。每个工具独立记录撤销，事务不得跨模型请求。修改后优先运行 `pnpm test` 和插件包类型检查。
 
+画布内容的唯一真相是 `DocumentStore`；对话历史按 `document.id` 隔离持久化，只保存意图、决策、工具事实与文档锚点，不保存画布副本。每轮模型请求都会从 `snapshot()` 即时派生一份带 `documentId` / `revision` 的实时快照；工具结果在执行后记录同一锚点，精炼摘要保留最后一次同步锚点。画布相对上次对话锚点发生外部变化时注入轻量提示，模型按需调用 `get_canvas_info` / `search_elements`，不再逐轮强制复查。token 预算按每轮实际注入的画布快照累加计算，避免自动精炼触发过晚。
+
 ### MCP
 
 `packages/mcp/src/bridge.ts` 管理回环 WebSocket 鉴权、会话目录和超时/取消；`server.ts` 使用官方 SDK 发布工具与资源；`index.ts` 负责 stdio 和本机令牌文件。`protocol.ts` 是浏览器与服务共享的动态工具描述符和消息契约。
