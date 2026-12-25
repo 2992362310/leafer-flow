@@ -2,6 +2,7 @@ import type Editor from "../editor";
 import { ACTION_NAME } from "../constants";
 import type { AlignAction as DocumentAlignAction } from "../document/element-operations";
 import { getSelectedDocumentIds } from "./do-delete";
+import { worldToPagePoint } from "../utils/selection";
 
 type AlignAction =
     | typeof ACTION_NAME.ALIGN_LEFT
@@ -48,16 +49,16 @@ export function doAlign(editor: Editor, action: AlignAction): { success: boolean
         return { success: false, message: canvasOnly ? "请选择元素" : "请至少选择两个元素" };
     }
     try {
-        // Convert the visible canvas rectangle into world coordinates so
+        // Convert the visible canvas rectangle into page coordinates so
         // "relative to canvas" alignment works at any zoom/pan position.
         const bounds = editor.app.canvas.bounds;
-        const tree = editor.app.tree;
-        const scale = tree.scaleX || 1;
+        const from = worldToPagePoint(editor.app, { x: bounds.x, y: bounds.y });
+        const to = worldToPagePoint(editor.app, { x: bounds.x + bounds.width, y: bounds.y + bounds.height });
         const canvasBounds = {
-            x: (bounds.x - (tree.x ?? 0)) / scale,
-            y: (bounds.y - (tree.y ?? 0)) / scale,
-            width: bounds.width / scale,
-            height: bounds.height / scale,
+            x: from.x,
+            y: from.y,
+            width: to.x - from.x,
+            height: to.y - from.y,
         };
         const count = editor.documentCommands.alignElements(
             getSelectedDocumentIds(editor),

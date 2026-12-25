@@ -2,6 +2,7 @@ import type { IUI } from "leafer";
 import type Editor from "../editor";
 import type { LayerOrderAction } from "../document/element-operations";
 import { getSelectedDocumentIds } from "./do-delete";
+import { clientToPagePoint, collectSelectableItems } from "../utils/selection";
 
 export function doLayer(
   editor: Editor,
@@ -66,10 +67,12 @@ export function doUnlockAtCursor(
   y: number,
 ): { success: boolean; message: string } {
   const tree = editor.app.tree;
+  // 右键菜单传入浏览器 client 坐标，与 page 空间的渲染包围盒比较前先做换算。
+  const pagePoint = clientToPagePoint(editor.app, x, y);
 
   // 递归查找锁定的元素
   function findLockedAtPoint(items: IUI[]): IUI | null {
-    for (const item of items) {
+    for (const item of collectSelectableItems(items)) {
       // 先检查子元素（后添加的在上面）
       const childChildren = (item as unknown as { children?: IUI[] }).children;
       if (childChildren?.length) {
@@ -81,12 +84,11 @@ export function doUnlockAtCursor(
 
       // 检查点是否在元素范围内
       try {
-        const worldBounds = item.getBounds("box", "world");
-        const wx = worldBounds.x;
-        const wy = worldBounds.y;
-        const ww = worldBounds.width;
-        const wh = worldBounds.height;
-        if (x >= wx && x <= wx + ww && y >= wy && y <= wy + wh) {
+        const bounds = item.getBounds("box", "page");
+        if (
+          pagePoint.x >= bounds.x && pagePoint.x <= bounds.x + bounds.width
+          && pagePoint.y >= bounds.y && pagePoint.y <= bounds.y + bounds.height
+        ) {
           return item;
         }
       } catch {

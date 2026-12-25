@@ -29,6 +29,13 @@ Object.defineProperty(SHARED_DEPS, './core/ui-transitions', {
     return uiTransitionsModule;
   },
 });
+let selectionModule = null;
+Object.defineProperty(SHARED_DEPS, '../utils/selection', {
+  get() {
+    if (!selectionModule) selectionModule = loadModule('packages/core/src/utils/selection.ts');
+    return selectionModule;
+  },
+});
 let persistentModule = null;
 Object.defineProperty(SHARED_DEPS, './persistent', {
   get() {
@@ -326,7 +333,9 @@ function createNodeProjection() {
     editor: { list: [], cancel() { this.list = []; }, select(nodes) { this.list = Array.isArray(nodes) ? nodes : [nodes]; } },
   };
   const imageFilters = loadModule('packages/core/src/document/image-filters.ts');
+  const selection = loadModule('packages/core/src/utils/selection.ts');
   const { LeaferDocumentAdapter } = loadModule('packages/core/src/document/leafer-document-adapter.ts', {
+    '../utils/selection': selection,
     '../core/connector': { Connector, createConnector: () => new Connector() },
     '../constants': { CUSTOM_DATA_PROP: '__flowCustomData' },
     '../core/group-selection': { normalizeAtomicGroups() { } },

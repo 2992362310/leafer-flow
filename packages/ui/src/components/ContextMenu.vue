@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { IUI } from "leafer";
 import type { Editor } from "@leafer-flow/core";
 import type { MenuGroupContribution } from "@leafer-flow/core/api/menu";
+import { clientToPagePoint, collectSelectableItems } from "@leafer-flow/core/utils/selection";
 
 const props = defineProps<{
   editor: Editor | undefined;
@@ -38,11 +39,11 @@ function handleContextMenu(e: MouseEvent) {
 
 function findLockedAtPoint(screenX: number, screenY: number): IUI | null {
   if (!props.editor?.app) return null;
-  const tree = props.editor.app.tree;
-  const children = tree.children as IUI[];
+  const app = props.editor.app;
+  const pagePoint = clientToPagePoint(app, screenX, screenY);
 
   function search(items: IUI[]): IUI | null {
-    for (const item of items) {
+    for (const item of collectSelectableItems(items)) {
       const childChildren = (item as unknown as { children?: IUI[] }).children;
       if (childChildren?.length) {
         const found = search(childChildren as IUI[]);
@@ -50,12 +51,12 @@ function findLockedAtPoint(screenX: number, screenY: number): IUI | null {
       }
       if (!item.locked) continue;
       try {
-        const bounds = item.getBounds("box", "world");
+        const bounds = item.getBounds("box", "page");
         if (
-          screenX >= bounds.x &&
-          screenX <= bounds.x + bounds.width &&
-          screenY >= bounds.y &&
-          screenY <= bounds.y + bounds.height
+          pagePoint.x >= bounds.x &&
+          pagePoint.x <= bounds.x + bounds.width &&
+          pagePoint.y >= bounds.y &&
+          pagePoint.y <= bounds.y + bounds.height
         ) {
           return item;
         }
@@ -66,7 +67,7 @@ function findLockedAtPoint(screenX: number, screenY: number): IUI | null {
     return null;
   }
 
-  return search(children);
+  return search(app.tree.children as IUI[]);
 }
 
 function getElementLabel(el: IUI): string {

@@ -1,6 +1,7 @@
 import type { IUI } from "leafer";
 import type Editor from "../editor";
 import { findSelectedConnector } from "../core/connector-labels";
+import { worldToPagePoint } from "../utils/selection";
 
 export function doAddConnectorWaypoint(
   editor: Editor,
@@ -12,9 +13,7 @@ export function doAddConnectorWaypoint(
     return { success: false, message: "请先选择一条连接线" };
   }
 
-  const tree = editor.app.tree;
-  const scale = tree.scaleX || 1;
-  const point = { x: (x - (tree.x ?? 0)) / scale, y: (y - (tree.y ?? 0)) / scale };
+  const point = worldToPagePoint(editor.app, { x, y });
   editor.documentCommands.addConnectorWaypoint(editor.renderer.getId(connector), point);
   return { success: true, message: "已添加中间点" };
 }

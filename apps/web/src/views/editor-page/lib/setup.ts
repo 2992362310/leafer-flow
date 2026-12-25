@@ -59,7 +59,6 @@ export function usePageSetup(options: UsePageSetupOptions) {
 
   const { bind: bindShapeDrop } = useShapeDrop({
     editor: options.editor,
-    editorElement: options.editorElement,
     addCleanup: options.state.addCleanup,
     onCreated: () => {
       if (options.editor.value) options.state.refreshEditorStats(options.editor.value);

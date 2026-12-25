@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref, shallowRef } from "vue";
 import { LeaferEvent } from "leafer";
 import type Editor from "@leafer-flow/core/editor";
+import { pageToWorldPoint, worldToPagePoint } from "@leafer-flow/core/utils/selection";
 import { PanelShell } from "@leafer-flow/ui/components";
 
 interface Props {
@@ -156,14 +157,14 @@ function updateViewport() {
   if (!view) return;
 
   const rect = view.getBoundingClientRect();
-  const tree = app.tree;
-  const scale = tree.scaleX || 1;
 
-  // 计算视口在画布坐标系中的位置
-  const viewportX = -(tree.x ?? 0) / scale;
-  const viewportY = -(tree.y ?? 0) / scale;
-  const viewportWidth = rect.width / scale;
-  const viewportHeight = rect.height / scale;
+  // 计算视口在页面/文档坐标系中的位置
+  const from = worldToPagePoint(app, { x: 0, y: 0 });
+  const to = worldToPagePoint(app, { x: rect.width, y: rect.height });
+  const viewportX = from.x;
+  const viewportY = from.y;
+  const viewportWidth = to.x - from.x;
+  const viewportHeight = to.y - from.y;
 
   // 转换到缩略图坐标系
   const state = canvasState.value;
@@ -544,19 +545,15 @@ function navigateToPoint(mapX: number, mapY: number) {
   if (!view) return;
 
   const rect = view.getBoundingClientRect();
-  const scale = app.tree.scaleX || 1;
 
-  // 转换缩略图坐标到画布坐标
+  // 转换缩略图坐标到页面/文档坐标
   const canvasX = (mapX / MINIMAP_WIDTH) * state.width + state.x;
   const canvasY = (mapY / MINIMAP_HEIGHT) * state.height + state.y;
 
   // 计算新的视口位置（居中显示点击位置）
-  const newX = -(canvasX * scale - rect.width / 2);
-  const newY = -(canvasY * scale - rect.height / 2);
-
-  // 应用变换
-  app.tree.x = newX;
-  app.tree.y = newY;
+  const worldPoint = pageToWorldPoint(app, { x: canvasX, y: canvasY });
+  app.tree.x = (app.tree.x ?? 0) + rect.width / 2 - worldPoint.x;
+  app.tree.y = (app.tree.y ?? 0) + rect.height / 2 - worldPoint.y;
 
   updateViewport();
   renderMinimap();

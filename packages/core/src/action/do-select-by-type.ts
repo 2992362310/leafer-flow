@@ -1,5 +1,6 @@
 import type { IUI } from "leafer";
 import type Editor from "../editor";
+import { collectSelectableItems } from "../utils/selection";
 
 export function doSelectByType(editor: Editor): { success: boolean; message: string } {
   const selected = editor.app.editor.list as IUI[];
@@ -14,7 +15,7 @@ export function doSelectByType(editor: Editor): { success: boolean; message: str
   const matches: IUI[] = [];
 
   function walk(items: IUI[]) {
-    for (const item of items) {
+    for (const item of collectSelectableItems(items)) {
       if (item.tag === targetTag) {
         // 如果有名称，按名称匹配；否则按 tag 匹配
         if (targetName) {

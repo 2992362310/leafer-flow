@@ -661,6 +661,30 @@ test('selection-driven actions only receive stable document ids', () => {
   assert.equal(JSON.stringify(locked), JSON.stringify(['node-1']));
 });
 
+test('select all and select by type exclude Leafer internal multi-select helpers', () => {
+  const selection = loadModule('packages/core/src/utils/selection.ts');
+  const { doSelectAll } = loadModule('packages/core/src/action/do-select-all.ts', {
+    '../utils/selection': selection,
+  });
+  const { doSelectByType } = loadModule('packages/core/src/action/do-select-by-type.ts', {
+    '../utils/selection': selection,
+  });
+  const nodeA = { tag: 'Rect', name: '' };
+  const nodeB = { tag: 'Rect', name: '' };
+  const simulate = { tag: 'SimulateElement', skipJSON: true };
+  const editor = {
+    app: {
+      tree: { children: [nodeA, nodeB, simulate] },
+      editor: { list: [nodeA], select(items) { this.list = items; } },
+    },
+  };
+  assert.equal(JSON.stringify(selection.collectSelectableItems(editor.app.tree.children).map(item => item.tag)), JSON.stringify(['Rect', 'Rect']));
+  assert.equal(doSelectAll(editor).success, true);
+  assert.equal(editor.app.editor.list.length, 2);
+  assert.equal(doSelectByType(editor).success, true);
+  assert.equal(editor.app.editor.list.length, 2);
+});
+
 test('shortcut handler respects IME composition, key repeat and space normalization', () => {
   const { coreConstants, getShortcutConfig, useEditorShortcuts, keydown } = createShortcutHarness();
   assert.equal(getShortcutConfig().setShortcut(coreConstants.ACTION_NAME.DELETE, 'space'), true);
@@ -835,4 +859,140 @@ test('document commands validate ids and target types before mutating', () => {
   assert.equal(JSON.stringify(calls[0]), '["align",["group","child"]]');
   assert.equal(JSON.stringify(calls[1]), '["presentations",["group","edge"]]');
   assert.equal(JSON.stringify(calls[2]), '["resetPorts",["edge"]]');
+});
+
+test('command registry executes atomic batches and rolls back on failure', async () => {
+  const { CommandRegistry } = loadModule('packages/core/src/core/command-registry.ts');
+  const events = [];
+  const registry = new CommandRegistry({
+    beginTransaction() { events.push('begin'); },
+    endTransaction() { events.push('end'); },
+    rollbackTransaction() { events.push('rollback'); return true; },
+  });
+  registry.register({
+    id: 'batch.first', label: 'First',
+    run: (_editor, payload) => { events.push(`first:${payload?.value}`); return { success: true, message: 'first ok', refreshZoom: true }; },
+  });
+  registry.register({
+    id: 'batch.second', label: 'Second',
+    run: () => { events.push('second'); return { success: false, message: 'second failed' }; },
+  });
+  registry.register({
+    id: 'batch.third', label: 'Third',
+    run: () => { events.push('third'); return { success: true, message: 'third ok' }; },
+  });
+
+  const ok = await registry.executeBatch([{ id: 'batch.first', payload: { value: 7 } }, { id: 'batch.third' }]);
+  assert.equal(ok.success, true);
+  assert.equal(ok.refreshZoom, true);
+  assert.equal(ok.results.length, 2);
+  assert.equal(JSON.stringify(events), JSON.stringify(['begin', 'first:7', 'third', 'end']));
+
+  events.length = 0;
+  const failed = await registry.executeBatch([{ id: 'batch.first' }, { id: 'batch.second' }, { id: 'batch.third' }]);
+  assert.equal(failed.success, false);
+  assert.equal(failed.rolledBack, true);
+  assert.match(failed.message, /second failed/);
+  assert.equal(failed.results.length, 2, ' stopOnError stops before the third command');
+  assert.equal(failed.results[0].reverted, true, ' committed entries are marked reverted after rollback');
+  assert.match(failed.message, /第 2 项\(batch\.second\)/);
+  assert.equal(JSON.stringify(events), JSON.stringify(['begin', 'first:undefined', 'second', 'rollback']));
+
+  events.length = 0;
+  const partial = await registry.executeBatch(
+    [{ id: 'batch.first' }, { id: 'batch.second' }, { id: 'batch.third' }],
+    { atomic: false, stopOnError: false },
+  );
+  assert.equal(partial.success, false);
+  assert.equal(partial.rolledBack, undefined);
+  assert.equal(partial.results.length, 3);
+  assert.equal(JSON.stringify(events), JSON.stringify(['first:undefined', 'second', 'third']));
+});
+
+test('unlock at cursor maps client coordinates into page space under zoom', () => {
+  const { doUnlockAtCursor } = loadModule('packages/core/src/action/do-layer.ts', {
+    './do-delete': loadModule('packages/core/src/action/do-delete.ts'),
+  });
+  const locked = { tag: 'Rect', locked: true, getBounds: () => ({ x: 20, y: 20, width: 80, height: 40 }) };
+  let stateCall;
+  const editor = {
+    app: {
+      tree: {
+        scaleX: 2, scaleY: 2, x: 100, y: 50,
+        getPagePointByClient: ({ clientX, clientY }) => ({ x: (clientX - 100) / 2, y: (clientY - 50) / 2 }),
+        children: [locked],
+      },
+      editor: { select() { } },
+    },
+    renderer: { getId: () => 'node-lock', getNode: () => locked },
+    documentCommands: { setElementState(ids, patch) { stateCall = { ids, patch }; } },
+  };
+  // client (200,120) -> page (50,35), inside locked bounds 20..100 x 20..60
+  assert.equal(doUnlockAtCursor(editor, 200, 120).success, true);
+  assert.equal(JSON.stringify(stateCall.ids), JSON.stringify(['node-lock']));
+  assert.equal(stateCall.patch.locked, false);
+  assert.equal(doUnlockAtCursor(editor, 600, 400).success, false);
+});
+
+test('command batch converts thrown command errors and reports rollback failures', async () => {
+  const { CommandRegistry } = loadModule('packages/core/src/core/command-registry.ts');
+  const events = [];
+  let rollbackResult = true;
+  let rollbackThrows = false;
+  const registry = new CommandRegistry({
+    beginTransaction() { events.push('begin'); },
+    endTransaction() { events.push('end'); },
+    rollbackTransaction() {
+      events.push('rollback');
+      if (rollbackThrows) throw new Error('rollback crashed');
+      return rollbackResult;
+    },
+  });
+  registry.register({
+    id: 'batch.ok', label: 'Ok',
+    run: () => ({ success: true, message: 'ok' }),
+  });
+  registry.register({
+    id: 'batch.throws', label: 'Throws',
+    run: () => { throw new Error('command crashed'); },
+  });
+
+  const thrown = await registry.executeBatch([{ id: 'batch.ok' }, { id: 'batch.throws' }]);
+  assert.equal(thrown.success, false);
+  assert.equal(thrown.rolledBack, true);
+  assert.match(thrown.results[1].message, /command crashed/);
+  assert.equal(thrown.results[0].reverted, true);
+
+  rollbackResult = false;
+  const noRollback = await registry.executeBatch([{ id: 'batch.ok' }, { id: 'batch.throws' }]);
+  assert.equal(noRollback.rollbackFailed, true);
+  assert.equal(noRollback.rolledBack, false);
+  assert.match(noRollback.message, /回滚失败/);
+  assert.equal(noRollback.warning, true);
+
+  rollbackThrows = true;
+  const rollbackError = await registry.executeBatch([{ id: 'batch.ok' }, { id: 'batch.throws' }]);
+  assert.equal(rollbackError.rollbackFailed, true);
+  assert.equal(rollbackError.success, false);
+  assert.match(rollbackError.message, /回滚失败/);
+});
+
+test('command batch leaves an outer transaction to its caller', async () => {
+  const { CommandRegistry } = loadModule('packages/core/src/core/command-registry.ts');
+  const events = [];
+  const registry = new CommandRegistry({
+    isInTransaction: true,
+    beginTransaction() { events.push('begin'); },
+    endTransaction() { events.push('end'); },
+    rollbackTransaction() { events.push('rollback'); return true; },
+  });
+  registry.register({
+    id: 'batch.fail', label: 'Fail',
+    run: () => ({ success: false, message: 'failed inside outer transaction' }),
+  });
+  const result = await registry.executeBatch([{ id: 'batch.fail' }, { id: 'batch.fail' }]);
+  assert.equal(result.success, false);
+  assert.equal(result.rolledBack, false);
+  assert.match(result.message, /外层事务接管/);
+  assert.equal(JSON.stringify(events), JSON.stringify([]));
 });

@@ -668,11 +668,11 @@ const AGENT_TOOLS: AgentTool[] = [
         },
         x: {
           type: "number",
-          description: "X 坐标位置",
+          description: "X 坐标位置（文档逻辑坐标，与缩放无关）",
         },
         y: {
           type: "number",
-          description: "Y 坐标位置",
+          description: "Y 坐标位置（文档逻辑坐标，与缩放无关）",
         },
         width: {
           type: "number",
@@ -796,7 +796,7 @@ const AGENT_TOOLS: AgentTool[] = [
     name: "get_canvas_info",
     category: "canvas",
     mcp: { readOnly: true },
-    description: "获取有限量的画布逻辑节点、文字、坐标、连线端点及当前选区，绘制或验证前使用。大画布结果会截断，可继续按关键词搜索具体节点。",
+    description: "获取有限量的画布逻辑节点、文字、文档坐标、连线端点及当前选区，绘制或验证前使用。坐标不受视图缩放影响；大画布结果会截断，可继续按关键词搜索具体节点。",
     parameters: {
       type: "object",
       properties: {

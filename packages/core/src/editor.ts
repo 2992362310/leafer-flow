@@ -351,6 +351,10 @@ export default class Editor {
     }
   }
 
+  get isInTransaction() {
+    return this.history.isInTransaction;
+  }
+
   /** 开始事务：事务期间的 commitMutation 不会产生新的历史记录 */
   beginTransaction() {
     if (this.disposed) return;

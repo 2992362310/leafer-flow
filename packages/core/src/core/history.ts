@@ -157,6 +157,10 @@ export class HistoryManager {
     }
   }
 
+  public get isInTransaction(): boolean {
+    return this.transactionDepth > 0;
+  }
+
   public beginTransaction() {
     if (this.transactionDepth === 0) this.transactionStart = this.document.snapshot();
     this.transactionDepth++;

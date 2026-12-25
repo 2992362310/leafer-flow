@@ -68,7 +68,9 @@ TypeScript 暂留 6.x 最新版 6.0.3：最新 `vue-tsc 3.3.13` 仍依赖 TypeSc
 
 连接工具只接受文档 ID，查询不暴露内部渲染子元素。工具失败统一抛错，由服务转为结构化结果。协议历史是唯一存储来源，显示消息从它派生。每个工具独立记录撤销，事务不得跨模型请求。修改后优先运行 `pnpm test` 和插件包类型检查。
 
-画布内容的唯一真相是 `DocumentStore`；对话历史按 `document.id` 隔离持久化，只保存意图、决策、工具事实与文档锚点，不保存画布副本。每轮模型请求都会从 `snapshot()` 即时派生一份带 `documentId` / `revision` 的实时快照；工具结果在执行后记录同一锚点，精炼摘要保留最后一次同步锚点。画布相对上次对话锚点发生外部变化时注入轻量提示，模型按需调用 `get_canvas_info` / `search_elements`，不再逐轮强制复查。token 预算按每轮实际注入的画布快照累加计算，避免自动精炼触发过晚。
+画布内容的唯一真相是 `DocumentStore`；对话历史按 `document.id` 隔离持久化，只保存意图、决策、工具事实与文档锚点，不保存画布副本。每轮模型请求都会从 `snapshot()` 即时派生一份带 `documentId` / `revision` 的实时快照；工具结果在执行后记录同一锚点，精炼摘要保留最后一次同步锚点。画布相对上次对话锚点发生外部变化时注入轻量提示，模型按需调用 `get_canvas_info` / `search_elements`，不再逐轮强制复查。token 预算按每轮实际注入的画布快照累加计算，避免自动精炼触发过晚。工具参数中的坐标一律是 `DocumentStore` 的文档逻辑坐标，与视图缩放和平移无关。
+
+命令集合通过 `CommandRegistry.executeBatch()`（及 `batch.execute` 命令）提供原子批处理：按序执行、失败回滚到批前快照并汇总逐条结果与 `rolledBack` / `rollbackFailed` 状态；Agent/MCP 仍保持「每工具独立事务、已提交工具不跨模型请求回滚」，`Editor.isInTransaction` 保证嵌套批处理不会破坏外层事务。
 
 ### MCP
 
@@ -131,7 +133,7 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 
 `connector-panel` 是默认值与批量操作面板，不承载绘制入口：工具栏「连接线」只激活工具。面板顶部说明用法，线型与端点网格是文档级默认；`setConnectorRouteType`、`setConnectorPortGridStep` 命令只写 `document.settings`，Editor 的文档订阅再回灌绘图模块缓存，并以 `leafer-flow:connector-port-grid-changed` 事件同步 UI。加载、撤销/重做与自动恢复走同一条回灌路径。选择态一律来自 `useSelectionInspector()`：中间点操作要求单选连线，动画「仅选中」要求至少一条选中连线；`connectorsToFront` 是全局命令，不受单选态限制。流动动画区只在插件注册对应命令时显示，未启用时显示空状态；动画开关/速度/范围/方向同样属于 `document.settings.connectorFlowAnimation`，旧插件 localStorage 只做一次性迁移读取。
 
-绘制工具统一使用 page/doc 坐标：`PointerEvent.getPagePoint()` 已是该坐标系，不要再次转成 viewport/world；只有 `app.pick()` 需要经 `pageToWorld()` 得到 viewport 坐标。节点边界统一相对 `app.tree` 获取，吸附距离按 `tree.scaleX` 从屏幕距离换算，因此缩放和平移后仍能按鼠标位置命中目标。
+坐标换算统一收敛在 `packages/core/src/utils/selection.ts`：`clientToPagePoint` / `worldToPagePoint` / `pageToWorldPoint` 是唯一入口，禁止在 UI 或插件中手写 `(point - tree.x) / scale`，也不要把浏览器 client 坐标直接与 `getBounds("box", "world")` 比较。绘制工具统一使用 page/doc 坐标：`PointerEvent.getPagePoint()` 已是该坐标系，不要再次转成 viewport/world；只有 `app.pick()` 需要经 `pageToWorld()` 得到 viewport 坐标。节点边界与选区命中统一相对 `app.tree` 在 page 空间获取，并经 `collectSelectableItems()` 过滤 Leafer 的 `SimulateElement` 内部辅助元素；吸附距离按 `tree.scaleX` 从屏幕距离换算，因此缩放和平移后仍能按鼠标位置命中目标。
 
 
 ## 跨包接口

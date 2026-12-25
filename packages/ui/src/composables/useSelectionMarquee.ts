@@ -2,7 +2,7 @@ import { ref, type Ref } from "vue";
 import type { IUI } from "leafer";
 import type { Editor } from "@leafer-flow/core";
 import { TOOL_NAME } from "@leafer-flow/core/constants";
-import { collectSelectableItems } from "@leafer-flow/core/utils/selection";
+import { clientToPagePoint, collectSelectableItems } from "@leafer-flow/core/utils/selection";
 
 const MARQUEE_MIN_SIZE = 6;
 
@@ -34,7 +34,7 @@ export function useSelectionMarquee({
   onLog,
 }: UseSelectionMarqueeOptions) {
   const marquee = externalMarquee ?? ref<MarqueeState>({ active: false, x: 0, y: 0, width: 0, height: 0 });
-  let marqueeStart = { x: 0, y: 0 };
+  let marqueeStart: CanvasPoint = { x: 0, y: 0, clientX: 0, clientY: 0 };
   let marqueeDragging = false;
 
   function bind(currentEditor: Editor) {
@@ -55,9 +55,21 @@ export function useSelectionMarquee({
     });
   }
 
-  function getCanvasPoint(evt: PointerEvent, container: HTMLElement) {
+  interface CanvasPoint {
+    x: number;
+    y: number;
+    clientX: number;
+    clientY: number;
+  }
+
+  function getCanvasPoint(evt: PointerEvent, container: HTMLElement): CanvasPoint {
     const rect = container.getBoundingClientRect();
-    return { x: evt.clientX - rect.left, y: evt.clientY - rect.top };
+    return {
+      x: evt.clientX - rect.left,
+      y: evt.clientY - rect.top,
+      clientX: evt.clientX,
+      clientY: evt.clientY,
+    };
   }
 
   function handleMarqueeDown(evt: PointerEvent, container: HTMLElement) {
@@ -98,24 +110,14 @@ export function useSelectionMarquee({
     selectWithinBounds(viewportRectToPageBounds(editor.value, marqueeStart, point), editor.value);
   }
 
-  /** Viewport CSS pixels -> Leafer page/doc space, cancelling zoom and pan. */
-  function toPagePoint(currentEditor: Editor, point: { x: number; y: number }) {
-    const tree = currentEditor.app.tree as (typeof currentEditor.app.tree & {
-      getPagePoint?: (world: { x: number; y: number }) => { x: number; y: number };
-    });
-    if (tree?.getPagePoint) return tree.getPagePoint(point);
-    const scaleX = tree?.scaleX || 1;
-    const scaleY = tree?.scaleY || scaleX;
-    return {
-      x: (point.x - (tree?.x ?? 0)) / scaleX,
-      y: (point.y - (tree?.y ?? 0)) / scaleY,
-    };
+  function toPagePoint(currentEditor: Editor, point: CanvasPoint) {
+    return clientToPagePoint(currentEditor.app, point.clientX, point.clientY);
   }
 
   function viewportRectToPageBounds(
     currentEditor: Editor,
-    start: { x: number; y: number },
-    end: { x: number; y: number },
+    start: CanvasPoint,
+    end: CanvasPoint,
   ) {
     const from = toPagePoint(currentEditor, start);
     const to = toPagePoint(currentEditor, end);
@@ -127,7 +129,7 @@ export function useSelectionMarquee({
     };
   }
 
-  function isPointOnSelectableItem(point: { x: number; y: number }, currentEditor: Editor) {
+  function isPointOnSelectableItem(point: CanvasPoint, currentEditor: Editor) {
     const pagePoint = toPagePoint(currentEditor, point);
     const items = collectSelectableItems((currentEditor.app.tree.children || []) as IUI[]);
     return items.some((item) => {

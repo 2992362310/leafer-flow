@@ -306,10 +306,11 @@ test('shortcut catalog covers every default shortcut action', () => {
 const marqueeWindowListeners = [];
 
 test('selection marquee converts viewport coordinates to page space under zoom and pan', () => {
+    const selectionUtils = loadModule('packages/core/src/utils/selection.ts');
     const { useSelectionMarquee } = loadModule('packages/ui/src/composables/useSelectionMarquee.ts', {
         vue: uiVue,
         '@leafer-flow/core/constants': { TOOL_NAME: { SELECT: 'select' } },
-        '@leafer-flow/core/utils/selection': { collectSelectableItems: items => items },
+        '@leafer-flow/core/utils/selection': selectionUtils,
     }, {
         window: {
             addEventListener(name, handler) { marqueeWindowListeners.push({ name, handler }); },
@@ -329,14 +330,20 @@ test('selection marquee converts viewport coordinates to page space under zoom a
     });
     const nodeA = makeNode('a', 20, 20, 80, 40);
     const nodeB = makeNode('b', 200, 0, 100, 60);
+    // Leafer injects SimulateElement into the zoom layer during multi-selection.
+    const simulate = { id: 'simulate', tag: 'SimulateElement', skipJSON: true, getBounds: () => ({ x: -1000, y: -1000, width: 5000, height: 5000 }) };
     let selected = [];
+    let clientConversions = 0;
     const editor = {
         app: {
             view: container,
             tree: {
                 scaleX: 2, scaleY: 2, x: 100, y: 50,
-                getPagePoint: point => ({ x: (point.x - 100) / 2, y: (point.y - 50) / 2 }),
-                children: [nodeA, nodeB],
+                getPagePointByClient: ({ clientX, clientY }) => {
+                    clientConversions++;
+                    return { x: (clientX - 100) / 2, y: (clientY - 50) / 2 };
+                },
+                children: [nodeA, nodeB, simulate],
             },
             editor: { select(items) { selected = items; } },
         },
@@ -353,14 +360,72 @@ test('selection marquee converts viewport coordinates to page space under zoom a
     const onUp = windowListeners.find(entry => entry.name === 'pointerup')?.handler;
     assert.ok(onMove && onUp);
 
-    // 起点落在节点 A 的视口区域时不应启动框选（命中测试也在 page 空间）。
+    // 起点落在节点 A 的视口区域时不应启动框选（命中测试也在 page 空间），
+    // SimulateElement 的巨大包围盒也不能挡住框选起点。
     onDown({ button: 0, target: container, clientX: 200, clientY: 120 });
     assert.equal(selected.length, 0);
 
-    // 视口矩形 110..350 对应 page 5..125，只应命中节点 A，不应带出节点 B。
+    // 视口矩形 110..350 对应 page 5..125，只应命中节点 A，不应带出节点 B 或内部辅助元素。
     onDown({ button: 0, target: container, clientX: 110, clientY: 60 });
     onMove({ clientX: 350, clientY: 180 });
     onUp({ clientX: 350, clientY: 180 });
     assert.deepEqual(selected.map(item => item.id), ['a']);
+    assert.ok(clientConversions >= 3);
+    cleanups.forEach(cleanup => cleanup());
+});
+
+test('canvas coordinate helpers convert client, world and page spaces consistently', () => {
+    const { clientToPagePoint, worldToPagePoint, pageToWorldPoint } = loadModule('packages/core/src/utils/selection.ts');
+    const app = {
+        tree: {
+            scaleX: 2, scaleY: 2, x: 100, y: 50,
+            getPagePointByClient: ({ clientX, clientY }) => ({ x: (clientX - 100) / 2, y: (clientY - 50) / 2 }),
+            getPagePoint: point => ({ x: (point.x - 100) / 2, y: (point.y - 50) / 2 }),
+            getWorldPointByPage: point => ({ x: point.x * 2 + 100, y: point.y * 2 + 50 }),
+        },
+    };
+    assert.deepEqual(clientToPagePoint(app, 500, 250), { x: 200, y: 100 });
+    assert.deepEqual(worldToPagePoint(app, { x: 500, y: 250 }), { x: 200, y: 100 });
+    assert.deepEqual(pageToWorldPoint(app, { x: 200, y: 100 }), { x: 500, y: 250 });
+});
+
+test('shape drop places new shapes at page coordinates under zoom and pan', () => {
+    const selectionUtils = loadModule('packages/core/src/utils/selection.ts');
+    const { useShapeDrop } = loadModule('packages/ui/src/composables/useShapeDrop.ts', {
+        '@leafer-flow/core/shape-library': { SHAPE_DROP_MIME: 'application/x-leafer-shape' },
+        '@leafer-flow/core/utils/selection': selectionUtils,
+    });
+    const listeners = {};
+    const container = {
+        addEventListener(name, handler) { listeners[name] = handler; },
+        removeEventListener() { },
+    };
+    let created;
+    const editor = {
+        app: {
+            view: container,
+            tree: {
+                scaleX: 2, scaleY: 2, x: 100, y: 50,
+                getPagePointByClient: ({ clientX, clientY }) => ({ x: (clientX - 100) / 2, y: (clientY - 50) / 2 }),
+            },
+        },
+        createShape(spec) { created = spec; return {}; },
+    };
+    const cleanups = [];
+    useShapeDrop({
+        editor: uiVue.ref(editor),
+        addCleanup: cleanup => cleanups.push(cleanup),
+    }).bind(editor);
+    listeners.drop({
+        clientX: 500,
+        clientY: 250,
+        preventDefault() { },
+        dataTransfer: {
+            getData: () => JSON.stringify({ tool: 'rect', label: 'Rect', width: 120, height: 72 }),
+        },
+    });
+    // client (500,250) -> page (200,100), centered 120x72 -> (140,64)
+    assert.equal(created.x, 140);
+    assert.equal(created.y, 64);
     cleanups.forEach(cleanup => cleanup());
 });

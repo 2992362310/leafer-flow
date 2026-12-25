@@ -305,6 +305,14 @@ function createConnectorRuntime() {
   };
   currentApp = app;
   app.tree.app = app;
+  app.tree.getWorldPointByPage = (point) => ({
+    x: point.x * (app.tree.scaleX || 1) + (app.tree.x || 0),
+    y: point.y * (app.tree.scaleY || app.tree.scaleX || 1) + (app.tree.y || 0),
+  });
+  app.tree.getPagePoint = (point) => ({
+    x: (point.x - (app.tree.x || 0)) / (app.tree.scaleX || 1),
+    y: (point.y - (app.tree.y || 0)) / (app.tree.scaleY || app.tree.scaleX || 1),
+  });
 
   const routing = loadModule('packages/core/src/core/connector-routing.ts');
   const modules = {
@@ -321,6 +329,7 @@ function createConnectorRuntime() {
     './connector-ports': modules.ports,
     './connector-routing': modules.routing,
     './connector-paths': modules.paths,
+    '../utils/selection': loadModule('packages/core/src/utils/selection.ts'),
   }, { requestAnimationFrame: callback => callback(), structuredClone });
 
   const makeNode = (id, x, y, width = 100, height = 100) => new StubUI({
@@ -612,19 +621,10 @@ test('pageToWorld follows the tree transform', () => {
   tree.scaleY = 0.7;
   tree.x = 192;
   tree.y = 120;
-  tree.getWorldPointByPage = point => ({
-    x: point.x * tree.scaleX + tree.x,
-    y: point.y * tree.scaleY + tree.y,
-  });
-
   const world = pageToWorld(app, { x: 290, y: 255 });
   assert.ok(Math.abs(world.x - 395) < 1e-6);
   assert.ok(Math.abs(world.y - 298.5) < 1e-6);
-
-  const fallbackApp = { tree: { scaleX: 2, scaleY: 2, x: 10, y: 20 } };
-  const fallbackWorld = pageToWorld(fallbackApp, { x: 5, y: 5 });
-  assert.equal(fallbackWorld.x, 20);
-  assert.equal(fallbackWorld.y, 30);
+  assert.equal(JSON.stringify(pageToWorld(undefined, { x: 1, y: 2 })), JSON.stringify({ x: 0, y: 0 }));
 });
 
 test('manual connector drawing picks nodes at the pointer after canvas zoom', () => {

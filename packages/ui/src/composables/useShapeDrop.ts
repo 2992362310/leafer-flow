@@ -2,12 +2,12 @@ import type { Ref } from "vue";
 import type { Editor } from "@leafer-flow/core";
 import type { ShapeLibraryItem } from "@leafer-flow/core/shape-library";
 import { SHAPE_DROP_MIME } from "@leafer-flow/core/shape-library";
+import { clientToPagePoint } from "@leafer-flow/core/utils/selection";
 
 type ShapeDropLogLevel = "info" | "success" | "warning" | "error";
 
 interface UseShapeDropOptions {
   editor: Ref<Editor | undefined>;
-  editorElement: Ref<HTMLElement | null>;
   addCleanup: (cleanup: () => void) => void;
   onCreated?: () => void;
   onLog?: (message: string, level: ShapeDropLogLevel) => void;
@@ -15,7 +15,6 @@ interface UseShapeDropOptions {
 
 export function useShapeDrop({
   editor,
-  editorElement,
   addCleanup,
   onCreated,
   onLog,
@@ -53,24 +52,14 @@ export function useShapeDrop({
   }
 
   function createShapeAtPointer(item: ShapeLibraryItem, evt: DragEvent) {
-    if (!editor.value || !editorElement.value) return;
+    if (!editor.value) return;
 
-    const rect = editorElement.value.getBoundingClientRect();
     const width = item.width ?? 120;
     const height = item.height ?? 72;
-    const tree = editor.value.app.tree as typeof editor.value.app.tree & {
-      getWorldPointByPage?: (point: { x: number; y: number }) => { x: number; y: number };
-    };
-    const pageCenter = {
-      x: evt.clientX - rect.left,
-      y: evt.clientY - rect.top,
-    };
-    const worldCenter = tree.getWorldPointByPage
-      ? tree.getWorldPointByPage(pageCenter)
-      : pageCenter;
+    const pageCenter = clientToPagePoint(editor.value.app, evt.clientX, evt.clientY);
     const startPoint = {
-      x: worldCenter.x - width / 2,
-      y: worldCenter.y - height / 2,
+      x: pageCenter.x - width / 2,
+      y: pageCenter.y - height / 2,
     };
 
     const element = editor.value.createShape({

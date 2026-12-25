@@ -1,4 +1,5 @@
 import { ACTION_NAME, BUILTIN_PLUGIN_ID } from "@leafer-flow/core/constants";
+import { clientToPagePoint } from "@leafer-flow/core/utils/selection";
 import type { CommandContribution } from "@leafer-flow/core/api/command";
 import type Editor from "@leafer-flow/core/editor";
 import { type IUI } from "leafer";
@@ -140,14 +141,9 @@ const CORE_COMMANDS: CommandContribution[] = [
     run: (currentEditor, payload) => {
       const point = payload as { x: number; y: number } | undefined;
       if (!point) return { success: false, message: "无效的粘贴位置" };
-      // Context menu supplies screen coordinates; convert to world coordinates.
-      const tree = currentEditor.app.tree;
-      const scale = tree.scaleX || 1;
-      return doPasteAt(
-        currentEditor,
-        (point.x - (tree.x ?? 0)) / scale,
-        (point.y - (tree.y ?? 0)) / scale,
-      );
+      // Context menu supplies browser client coordinates; convert to page/document coordinates.
+      const target = clientToPagePoint(currentEditor.app, point.x, point.y);
+      return doPasteAt(currentEditor, target.x, target.y);
     },
   },
   { id: ACTION_NAME.DUPLICATE, label: "原位复制", pluginId: BUILTIN_PLUGIN_ID, run: doDuplicate },
@@ -508,6 +504,25 @@ export function registerDefaultCommands(editor: Editor) {
     pluginId: BUILTIN_PLUGIN_ID,
     match: parseNudgeAction,
     run: (currentEditor, payload) => doNudge(currentEditor, payload?.x ?? 0, payload?.y ?? 0),
+  });
+
+  editor.commands.register<{
+    commands: Array<{ id: string; payload?: unknown }>;
+    atomic?: boolean;
+    stopOnError?: boolean;
+  }>({
+    id: "batch.execute",
+    label: "批量执行命令",
+    pluginId: BUILTIN_PLUGIN_ID,
+    run: (currentEditor, payload) => {
+      if (!payload || !Array.isArray(payload.commands)) {
+        return { success: false, message: "无效的批处理命令" };
+      }
+      return currentEditor.commands.executeBatch(payload.commands, {
+        atomic: payload.atomic,
+        stopOnError: payload.stopOnError,
+      });
+    },
   });
 }
 

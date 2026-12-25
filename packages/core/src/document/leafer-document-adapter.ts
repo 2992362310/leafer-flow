@@ -2,6 +2,7 @@ import type { App, IUI } from "leafer";
 import { Connector, createConnector } from "../core/connector";
 import { CUSTOM_DATA_PROP } from "../constants";
 import { normalizeAtomicGroups } from "../core/group-selection";
+import { INTERNAL_SIMULATE_TAG, isInternalEditorElement } from "../utils/selection";
 import {
     bindConnectorLabel,
     persistConnectorLabel,
@@ -17,20 +18,6 @@ import type { ResourceService } from "./resources";
 import { fromLeaferImageFilters } from "./image-filters";
 
 const TRANSFORM_KEYS = ["x", "y", "width", "height", "rotation", "scaleX", "scaleY", "skewX", "skewY", "opacity"] as const;
-
-/** Tag of the editor's internal multi-select helper element. */
-const INTERNAL_SIMULATE_TAG = "SimulateElement";
-
-/**
- * The leafer editor adds its multi-select helper (SimulateElement) into the
- * zoom layer whenever several elements are selected. Those runtime helpers
- * must never enter (or stay in) the document — otherwise they come back as
- * giant placeholder boxes after the next full render.
- */
-function isInternalEditorElement(node: IUI): boolean {
-    return node.tag === INTERNAL_SIMULATE_TAG
-        || (node as IUI & { skipJSON?: boolean }).skipJSON === true;
-}
 
 function findDocumentNode(nodes: DocumentNode[], id: string): DocumentNode | undefined {
     for (const node of nodes) {

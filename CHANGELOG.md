@@ -4,11 +4,14 @@
 
 ### Added
 
+- **命令集合批处理入口**：`CommandRegistry.executeBatch()` 与 `batch.execute` 命令支持把一组命令作为单个历史事务顺序执行，失败自动回滚到批前快照并汇总逐条结果、失败位置与 `rolledBack` / `rollbackFailed`；回滚失败会明确提示画布可能保留部分修改。
 - **泳道（真泳道容器）**：工具面板"布局"组新增"泳道"绘制工具——拖出的泳道带外框、表头带与泳道标题（默认 3 条，标题为文档 Text 节点可持久化）；泳道随容器缩放自动重新均分（画布拖拽缩放实时重排），区别于流程图组里原有的"泳道(图形)"扁平形状。
 - **统一元素集合面板**：原"图层树"面板重构为"元素"集合面板——树状展示画布全部元素（容器可展开），支持搜索过滤（按名称/类型，命中自动展开）、双击重命名、单行删除，保留原有的选择、锁定、隐藏、层级调整与拖拽排序；内容变化（含撤回/粘贴）通过 watch.data 实时刷新。
 
 ### Fixed
 
+- **坐标换算统一与缩放下右键操作错位**：`clientToPagePoint` / `worldToPagePoint` / `pageToWorldPoint` 收敛为 core 唯一坐标边界，消除 UI 里各自手写的逆变换与探测兜底；修复拖拽创建、画布搜索、缩略图、`pasteAtCursor`、`unlockAtCursor` 及右键检测锁定元素在缩放/平移下把 client 坐标当 world 坐标的问题。
+- **多选辅助元素不再污染选区**：框选、全选、按类型选择与右键锁定命中统一过滤 Leafer 注入的 `SimulateElement`，不再因辅助元素包围盒挡住框选或被一起选中而导致批量拖动/缩放异常。
 - **短面板可拖到视口底部**：`useDraggable` 原先只按静态 `snapHeight` 计算底边，状态信息等实际高度远小于估算值的面板离底部还有一大截就被 clamp；现由 `PanelShell` 通过 `getPanelSize` 实时读取 DOM 尺寸，折叠/展开时也会重新校正边界。
 - **框选后恢复批量拖动**：`Editor` 构造函数对 `editor` 配置做浅合并，`apps/web/src/editor/index.ts` 传入的 `hideOnMove: true` 覆盖了 `INIT_CONFIG.editor.skipNested: true`，导致框选同时选中容器与其子孙、批量拖动时父子重复位移；现改为深合并 `editor` 配置。
 - **浮动面板释放后不再有吸附感**：`useDraggable` 新增 `rightInset`，`PanelShell` 传入右侧停靠栏预留宽度 `DOCK_RAIL_INSET`；面板初始化与 `rail → float` 释放时各校正一次位置，避免浮动面板右边缘压到 `z-40` 停靠栏下方、拖动松手又被 clamp 回右边缘而看起来像吸回停靠栏。

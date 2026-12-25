@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch, nextTick } from "vue";
 import type { IUI } from "leafer";
 import type { Editor } from "@leafer-flow/core";
 import { Text } from "leafer";
+import { pageToWorldPoint } from "@leafer-flow/core/utils/selection";
 import { usePanelController } from "../composables/usePanelController";
 import PanelShell from "./PanelShell.vue";
 
@@ -104,15 +105,18 @@ function selectResult(index: number) {
 
   props.editor.app.editor.select(el);
 
-  const bounds = el.getBounds("box", "world");
+  const bounds = el.getBounds("box", "page");
   if (bounds) {
     const app = props.editor.app;
     const viewWidth = (app.view as HTMLElement)?.clientWidth || 800;
     const viewHeight = (app.view as HTMLElement)?.clientHeight || 600;
-    const scale = app.tree.scaleX || 1;
+    const worldCenter = pageToWorldPoint(app, {
+      x: bounds.x + bounds.width / 2,
+      y: bounds.y + bounds.height / 2,
+    });
 
-    app.tree.x = viewWidth / 2 - (bounds.x + bounds.width / 2) * scale;
-    app.tree.y = viewHeight / 2 - (bounds.y + bounds.height / 2) * scale;
+    app.tree.x = (app.tree.x ?? 0) + viewWidth / 2 - worldCenter.x;
+    app.tree.y = (app.tree.y ?? 0) + viewHeight / 2 - worldCenter.y;
   }
 }
 

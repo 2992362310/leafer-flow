@@ -9,6 +9,7 @@ import {
   type IUI,
 } from "leafer";
 import { Linker } from "@leafer-in/linker";
+import { pageToWorldPoint } from "../utils/selection";
 import { FLOW_BOX_SIZE_PROP, getFlowShapeKind } from "./flow-node-shape";
 import {
   chooseAutoPort,
@@ -222,14 +223,7 @@ function boundsOfPoints(points: IPointData[]): RoutingBounds {
 
 /** Convert a page-space pointer point into the tree's world space. */
 export function pageToWorld(app: App | undefined, point: IPointData): IPointData {
-  const tree = app?.tree as (IUI & { getWorldPointByPage?: (point: IPointData) => IPointData }) | undefined;
-  if (tree?.getWorldPointByPage) return tree.getWorldPointByPage(point);
-  const scaleX = tree?.scaleX || 1;
-  const scaleY = tree?.scaleY || scaleX;
-  return {
-    x: point.x * scaleX + (tree?.x ?? 0),
-    y: point.y * scaleY + (tree?.y ?? 0),
-  };
+  return app ? pageToWorldPoint(app, point) : { x: 0, y: 0 };
 }
 
 let routingBatch: { app: App; data: SharedRoutingData } | undefined;
