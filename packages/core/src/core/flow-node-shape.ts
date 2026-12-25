@@ -65,6 +65,16 @@ export interface FlowNodeShapeStyle {
   cornerRadius?: number;
 }
 
+/**
+ * Store an explicit box size on a composite Group without assigning `width`/`height`.
+ * Leafer's Group width/height setter scales all children (including Text offsets and
+ * font size), which breaks manual drawing alignment; `__flowBoxSize` is read by
+ * connectors and document projection instead.
+ */
+export function setFlowBoxSize(group: IUI, width: number, height: number): void {
+  (group as unknown as Record<string, unknown>)[FLOW_BOX_SIZE_PROP] = { width, height };
+}
+
 /** Read the stored FlowNodeKind from an inner shape element. */
 export function getFlowShapeKind(shape: IUI): FlowNodeKind | undefined {
   return (shape as unknown as Record<string, unknown>)[FLOW_SHAPE_KIND_PROP] as

@@ -1,6 +1,7 @@
 import { Ellipse, Group, Text, type IPointData, type IUI } from "leafer";
 import type { IDrawOptions, IDrawResult, TCallback } from "../types";
 import { makeGroupSelectionAtomic } from "../core/group-selection";
+import { setFlowBoxSize } from "../core/flow-node-shape";
 import { DrawBase } from "./draw-base";
 
 export class DrawCircle extends DrawBase {
@@ -62,8 +63,7 @@ export class DrawCircle extends DrawBase {
 
     group.x = bounds.x;
     group.y = bounds.y;
-    group.width = bounds.width;
-    group.height = bounds.height;
+    setFlowBoxSize(group, bounds.width, bounds.height);
 
     const circle = children[0] as Ellipse;
     circle.x = 0;
@@ -77,6 +77,10 @@ export class DrawCircle extends DrawBase {
     text.width = Math.max(bounds.width - 20, 0);
     text.height = Math.max(bounds.height - 20, 0);
     text.visible = bounds.width > 40 && bounds.height > 30;
+  }
+
+  protected applyDefaultSizeOnClick(): boolean {
+    return true;
   }
 
   protected getResult(): IDrawResult {

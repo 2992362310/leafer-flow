@@ -62,6 +62,8 @@ TypeScript 暂留 6.x 最新版 6.0.3：最新 `vue-tsc 3.3.13` 仍依赖 TypeSc
 
 基础绘图实现目前保留在引擎的 `tools/`；具体工具贡献和启用策略归插件包。单个功能不需要单独创建 workspace 包，独立发布或复用时再拆。
 
+复合绘制工具（`draw-rect` / `draw-circle` / `draw-diamond` / `draw-flow-node`）只更新 `Group` 的 `x/y` 与子元素几何，并通过 `setFlowBoxSize()` 写入 `__flowBoxSize` 供连线端点读取；**不要给 `Group` 设置 `width`/`height`**，否则 Leafer 的 `Group` 自动布局会缩放全部子元素，造成文本偏移与图形被缩放。点击无拖动时由 `DrawBase.applyDefaultSizeOnClick()` 应用默认尺寸。图形库提供「连续绘制」开关（默认开启），`useEditorCommands.executeCallback` 在单次绘制完成后重新激活当前工具，按 `Esc` / `V` 返回选择工具；`Editor.runTool` 切回选择模式时会清除强制光标。
+
 ### AI Agent
 
 内置 Agent 位于 `packages/builtin-plugins/src/builtin/plugins/agent/`：`agent-tools.ts` 是工具名称、分类、Schema 与执行逻辑的唯一来源；`agent-client.ts` 负责 HTTP、SSE、超时和取消；`agent-service.ts` 编排对话及工具调用；`useAgentChat.ts` 管理界面状态和持久化。Vue 面板只负责布局与交互。

@@ -1,6 +1,7 @@
 import { Group, Rect, Text, type IPointData, type IUI } from "leafer";
 import type { IDrawOptions, IDrawResult, TCallback } from "../types";
 import { makeGroupSelectionAtomic } from "../core/group-selection";
+import { setFlowBoxSize } from "../core/flow-node-shape";
 import { DrawBase } from "./draw-base";
 
 export class DrawRect extends DrawBase {
@@ -48,8 +49,7 @@ export class DrawRect extends DrawBase {
     const bounds = this.calculateRectBounds(startPoint, endPoint);
     group.x = bounds.x;
     group.y = bounds.y;
-    group.width = bounds.width;
-    group.height = bounds.height;
+    setFlowBoxSize(group, bounds.width, bounds.height);
 
     const children = group.children;
     if (!children || children.length < 2) return;
@@ -58,6 +58,10 @@ export class DrawRect extends DrawBase {
     rect.width = bounds.width;
     rect.height = bounds.height;
     this.updateTextBox(children[1] as Text, bounds.width, bounds.height);
+  }
+
+  protected applyDefaultSizeOnClick(): boolean {
+    return true;
   }
 
   protected getResult(): IDrawResult {
@@ -95,11 +99,14 @@ export class DrawRect extends DrawBase {
   }
 
   private calculateRectBounds(startPoint: IPointData, endPoint: IPointData) {
+    const rawWidth = Math.abs(endPoint.x - startPoint.x);
+    const rawHeight = Math.abs(endPoint.y - startPoint.y);
+    const isClick = rawWidth < 1 && rawHeight < 1;
     return {
       x: Math.min(startPoint.x, endPoint.x),
       y: Math.min(startPoint.y, endPoint.y),
-      width: Math.abs(endPoint.x - startPoint.x),
-      height: Math.abs(endPoint.y - startPoint.y),
+      width: isClick ? 120 : rawWidth,
+      height: isClick ? 72 : rawHeight,
     };
   }
 }

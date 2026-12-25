@@ -4,6 +4,7 @@
 
 ### Added
 
+- **连续绘制与图形库交互优化**：图形库新增「连续绘制」开关（默认开启，状态持久化），从图形库选好工具后可连续绘制同类图形，不必每画一个就回图形库重选；按 `Esc` / `V` 返回选择工具，切回选择模式时清除强制光标。
 - **Agent 截图自校验**：新增只读工具 `screenshot_check`，截取画布可见区域 PNG 并在面板展示/下载（base64 不进入模型上下文），同时采样截图像素判断空白画面、基于渲染包围盒检查节点重叠与异常坐标，返回结构化问题报告；`SYSTEM_PROMPT` 与 `create_flowchart` / `layout_diagram` / `large_canvas` 技能指导按报告中的文档 ID 修复并复查（最多两轮）。
 - **复杂画布下的 Agent 查询与定位**：每轮注入的画布概览改为层级优先（广度优先）遍历，新增 `nodeKinds` / `groupCount` / `groups` 规模与结构概览；`get_canvas_info` 支持 `offset_nodes` / `offset_edges` 分页、`query` / `ids` 过滤与 `related_node_ids` 查关联连线，`search_elements` 支持省略关键词分页遍历与 `kind` 过滤；新增 `large_canvas` 工作流技能，并在长轮次中按单次请求实际 token 判断是否需要精炼，避免复杂画布下重复无效精炼。
 - **Agent 长任务能力增强**：单轮工具调用上限与工具请求轮次上限可在设置中调整（默认 100 次 / 40 轮，最高 300 次 / 120 轮）；触顶暂停时给出成功/失败计数，发送“继续”会注入续跑引导并以最新画布快照接着补做未完成步骤；单轮内按 token 预算自动精炼历史，并对较早的工具结果做有界压缩（保持 tool_call_id 配对，最近 24 条不压缩），避免长轮次撑爆上下文。
@@ -13,6 +14,7 @@
 
 ### Fixed
 
+- **手动绘制图形不再被缩放、文本不再偏移**：矩形、圆形、菱形与流程节点绘制工具原先给 `Group` 设置 `width`/`height`，触发 Leafer `Group` 自动缩放全部子元素，导致画布缩放下文本相对图形错位、图形尺寸被缩放；现改为只更新 `Group` 位置与子元素几何，并通过 `setFlowBoxSize()` 记录显式盒尺寸供连线端点读取。点击无拖动也会按默认尺寸创建可见图形，不再生成 1×1 或空几何。
 - **Agent 异常后画布不再永久失效**：投影渲染失败时 `LeaferDocumentAdapter` 立即作废 `lastRendered` 基准，使 `DocumentStore` 回滚到上一快照与 `Editor.commitInteraction` 的恢复渲染都能全量重建画布；`AgentService` 异常出口也补了一次当前文档快照的恢复渲染，不再需要刷新页面才能继续编辑。
 - **坐标换算统一与缩放下右键操作错位**：`clientToPagePoint` / `worldToPagePoint` / `pageToWorldPoint` 收敛为 core 唯一坐标边界，消除 UI 里各自手写的逆变换与探测兜底；修复拖拽创建、画布搜索、缩略图、`pasteAtCursor`、`unlockAtCursor` 及右键检测锁定元素在缩放/平移下把 client 坐标当 world 坐标的问题。
 - **多选辅助元素不再污染选区**：框选、全选、按类型选择与右键锁定命中统一过滤 Leafer 注入的 `SimulateElement`，不再因辅助元素包围盒挡住框选或被一起选中而导致批量拖动/缩放异常。

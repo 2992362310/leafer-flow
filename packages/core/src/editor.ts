@@ -466,6 +466,7 @@ export default class Editor {
     // 情况 A: 切换回选择模式 (Select) 或未知工具
     if (!tool) {
       app.editor.config.selector = true;
+      this.clearCursor();
       return;
     }
 

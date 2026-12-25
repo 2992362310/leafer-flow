@@ -1,4 +1,4 @@
-import type { Ref } from "vue";
+import { ref, type Ref } from "vue";
 import type { Editor } from "@leafer-flow/core";
 import { useEditorShortcuts } from "../shortcuts";
 import { TOOL_NAME } from "@leafer-flow/core/constants";
@@ -6,6 +6,28 @@ import type { CommandResult } from "@leafer-flow/core/api/command";
 import type { IExecuteArg, IExecuteCommand } from "@leafer-flow/core/types";
 
 type LogLevel = "info" | "success" | "warning" | "error";
+
+const CONTINUOUS_DRAW_KEY = "leafer-flow-continuous-draw";
+
+function readContinuousDraw(): boolean {
+  try {
+    return localStorage.getItem(CONTINUOUS_DRAW_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+/** Keep the active drawing tool armed after each shape so repeated drawing skips the library. */
+export const continuousDrawEnabled = ref(readContinuousDraw());
+
+export function setContinuousDrawEnabled(value: boolean): void {
+  continuousDrawEnabled.value = value;
+  try {
+    localStorage.setItem(CONTINUOUS_DRAW_KEY, value ? "1" : "0");
+  } catch {
+    // Storage may be unavailable in private mode; the in-memory toggle still works.
+  }
+}
 
 interface EditorLogRef {
   addLog(options: { message: string; level?: LogLevel; command?: string; panelId?: string }): void;
@@ -56,7 +78,24 @@ export function useEditorCommands({
       level: next ? "error" : "success",
     });
 
-    setCurrentTool(next ?? TOOL_NAME.SELECT);
+    if (next) {
+      setCurrentTool(next);
+      return;
+    }
+    if (continuousDrawEnabled.value && tool && tool !== TOOL_NAME.SELECT) {
+      setCurrentTool(tool);
+      const currentEditor = editor.value;
+      if (currentEditor && !currentEditor.isDisposed) {
+        // Defer until DrawBase.onUp has unbound the finished tool's pointer listeners.
+        queueMicrotask(() => {
+          if (continuousDrawEnabled.value && editor.value === currentEditor && !currentEditor.isDisposed) {
+            currentEditor.execute({ command: tool, pre: TOOL_NAME.SELECT }, executeCallback);
+          }
+        });
+      }
+      return;
+    }
+    setCurrentTool(TOOL_NAME.SELECT);
   }
 
   function handleTool(evt: IExecuteCommand) {

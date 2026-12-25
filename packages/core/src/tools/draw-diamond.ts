@@ -1,6 +1,7 @@
 import { Group, Path, Text, type IPointData, type IUI } from "leafer";
 import type { IDrawOptions, IDrawResult, TCallback } from "../types";
 import { makeGroupSelectionAtomic } from "../core/group-selection";
+import { setFlowBoxSize } from "../core/flow-node-shape";
 import { DrawBase } from "./draw-base";
 
 export class DrawDiamond extends DrawBase {
@@ -62,8 +63,7 @@ export class DrawDiamond extends DrawBase {
 
     group.x = bounds.x;
     group.y = bounds.y;
-    group.width = bounds.width;
-    group.height = bounds.height;
+    setFlowBoxSize(group, bounds.width, bounds.height);
 
     const diamond = children[0] as Path;
     diamond.path = `M ${bounds.width / 2} 0 L ${bounds.width} ${bounds.height / 2} L ${bounds.width / 2} ${bounds.height} L 0 ${bounds.height / 2} Z`;
@@ -74,6 +74,10 @@ export class DrawDiamond extends DrawBase {
     text.width = Math.max(bounds.width - 20, 0);
     text.height = Math.max(bounds.height - 20, 0);
     text.visible = bounds.width > 40 && bounds.height > 30;
+  }
+
+  protected applyDefaultSizeOnClick(): boolean {
+    return true;
   }
 
   protected getResult(): IDrawResult {
@@ -88,11 +92,14 @@ export class DrawDiamond extends DrawBase {
   }
 
   private calculateDiamondBounds(startPoint: IPointData, endPoint: IPointData) {
+    const rawWidth = Math.abs(endPoint.x - startPoint.x);
+    const rawHeight = Math.abs(endPoint.y - startPoint.y);
+    const isClick = rawWidth < 1 && rawHeight < 1;
     return {
       x: Math.min(startPoint.x, endPoint.x),
       y: Math.min(startPoint.y, endPoint.y),
-      width: Math.abs(endPoint.x - startPoint.x),
-      height: Math.abs(endPoint.y - startPoint.y),
+      width: isClick ? 120 : rawWidth,
+      height: isClick ? 72 : rawHeight,
     };
   }
 }

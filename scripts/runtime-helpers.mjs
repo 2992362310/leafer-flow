@@ -9,6 +9,7 @@ const coreRequire = createRequire(new URL('../packages/core/package.json', impor
 
 /** Bare modules that tested source files may import; keep values in sync with packages/core/src/constants.ts. */
 const SHARED_DEPS = {
+  vue: uiVue,
   '@leafer-flow/core/constants': {
     ACTION_NAME: {
       VIEW_FIT: 'viewFit',

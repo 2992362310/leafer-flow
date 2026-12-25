@@ -4,6 +4,7 @@ import type { ShapeLibraryGroup, ShapeLibraryItem } from "@leafer-flow/core/shap
 import { getShapeLibrarySearchText, SHAPE_DROP_MIME } from "@leafer-flow/core/shape-library";
 import ShapeLibraryItemView from "./ShapeLibraryItem.vue";
 import PanelShell from "./PanelShell.vue";
+import { continuousDrawEnabled, setContinuousDrawEnabled } from "../composables/useEditorCommands";
 
 const props = defineProps<{
   activeTool?: string;
@@ -127,8 +128,14 @@ onMounted(() => {
   <PanelShell panel-id="shape-library" title="图形库" icon="shapes"
     :sizing="{ flyoutWidth: 352, floatWidth: 256, floatMaxHeight: 'calc(100vh - 12rem)', snapHeight: 520 }"
     :initial-position="{ x: 12, y: 96 }" collapsible :collapsed-width="112" :scrollable="false">
-    <div class="shrink-0 px-3 pb-2 pt-3">
+    <div class="shrink-0 px-3 pb-2 pt-3 space-y-2">
       <input v-model="query" type="search" placeholder="搜索图形" class="input input-bordered input-sm w-full" />
+      <label class="flex items-center gap-1.5 text-xs text-base-content/70 cursor-pointer select-none"
+        title="开启后从图形库选择工具可连续绘制，按 Esc 或 V 返回选择工具">
+        <input type="checkbox" class="checkbox checkbox-xs"
+          :checked="continuousDrawEnabled" @change="setContinuousDrawEnabled(($event.target as HTMLInputElement).checked)" />
+        <span>连续绘制</span>
+      </label>
     </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-3">

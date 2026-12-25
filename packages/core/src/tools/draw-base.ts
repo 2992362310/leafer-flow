@@ -90,10 +90,19 @@ export abstract class DrawBase {
   }
 
   protected onUp(_evt: PointerEvent | null) {
+    // A click without MOVE never reaches updateElement; shape tools with a default
+    // click size apply it here so the element is visible on pointer-up.
+    if (this.element && this.isDrawing && this.points.length === 1 && this.applyDefaultSizeOnClick()) {
+      this.updateElement(this.element, this.points[0])
+    }
     const params = this.getResult()
     this.callback?.(params)
 
     this.unBindEvents()
+  }
+
+  protected applyDefaultSizeOnClick(): boolean {
+    return false
   }
 
   /** `PointerEvent.getPagePoint()` already returns page/doc space coordinates. */

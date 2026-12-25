@@ -1,7 +1,7 @@
 ﻿import { Group, Text, type IPointData, type IUI } from "leafer";
 import type { IDrawOptions, IDrawResult } from "../types";
 import { makeGroupSelectionAtomic } from "../core/group-selection";
-import { createFlowNodeShape, updateFlowNodeShape, type FlowNodeKind } from "../core/flow-node-shape";
+import { createFlowNodeShape, setFlowBoxSize, updateFlowNodeShape, type FlowNodeKind } from "../core/flow-node-shape";
 import { DrawBase } from "./draw-base";
 
 export type { FlowNodeKind };
@@ -71,8 +71,7 @@ export class DrawFlowNode extends DrawBase {
     const bounds = this.calculateBounds(startPoint, endPoint);
     group.x = bounds.x;
     group.y = bounds.y;
-    group.width = bounds.width;
-    group.height = bounds.height;
+    setFlowBoxSize(group, bounds.width, bounds.height);
 
     const children = group.children;
     if (!children || children.length < 2) return;
@@ -87,6 +86,10 @@ export class DrawFlowNode extends DrawBase {
     text.visible = bounds.width > 52 && bounds.height > 34;
   }
 
+  protected applyDefaultSizeOnClick(): boolean {
+    return true;
+  }
+
   protected getResult(): IDrawResult {
     return {
       action: this.options.kind,
@@ -95,11 +98,14 @@ export class DrawFlowNode extends DrawBase {
   }
 
   private calculateBounds(startPoint: IPointData, endPoint: IPointData) {
+    const rawWidth = Math.abs(endPoint.x - startPoint.x);
+    const rawHeight = Math.abs(endPoint.y - startPoint.y);
+    const isClick = rawWidth < 1 && rawHeight < 1;
     return {
       x: Math.min(startPoint.x, endPoint.x),
       y: Math.min(startPoint.y, endPoint.y),
-      width: Math.abs(endPoint.x - startPoint.x),
-      height: Math.abs(endPoint.y - startPoint.y),
+      width: isClick ? 120 : rawWidth,
+      height: isClick ? 72 : rawHeight,
     };
   }
 }

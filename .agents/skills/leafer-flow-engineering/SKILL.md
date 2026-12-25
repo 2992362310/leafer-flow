@@ -129,6 +129,7 @@ When using repository tests:
 2. Check whether the tool is defined in both registration and shape library metadata.
 3. Prefer consolidating metadata instead of adding another duplicated entry.
 4. Verify creation works from both toolbar/library paths if both exist.
+5. For composite drawn shapes, never assign `Group.width`/`height` (Leafer scales children and shifts `Text`); use `setFlowBoxSize()` from `core/flow-node-shape.ts` and update child geometry in absolute group-local coordinates. Enable click-without-move creation via `DrawBase.applyDefaultSizeOnClick()`.
 
 ### Pattern: editing a mutating action
 
