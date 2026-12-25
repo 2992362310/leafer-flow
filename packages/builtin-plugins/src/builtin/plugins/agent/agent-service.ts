@@ -156,6 +156,7 @@ export interface StreamCallbacks {
   onToolResult?: (result: ToolCallResult) => void;
   onHistoryUpdate?: (messages: ChatMessage[]) => void;
   onQuestion?: (question: UserQuestion, signal: AbortSignal) => Promise<UserAnswer>;
+  onScreenshot?: (capture: { dataUrl: string; width: number; height: number; inkRatio?: number }) => void;
 }
 
 const SYSTEM_PROMPT = `你是 Leafer Flow 编辑器的 AI 助手，使用工具完成用户的画布编辑需求，用简洁中文报告实际结果。
@@ -178,7 +179,7 @@ const SYSTEM_PROMPT = `你是 Leafer Flow 编辑器的 AI 助手，使用工具�
 - 关键内容（业务步骤、分支条件或绘制范围）缺失时，先 ask_user 确认；需求已明确时直接执行，不要为了配色等次要细节反复提问。
 - 模板不是默认绘制方式。仅在用户明确要求使用模板，或已确认预设模板的节点和关系符合需求时使用 insert_template；不能仅凭主题相近就套用，不要先插入无关模板再解释。
 - 定制流程按用户的实际步骤和分支组织节点；重复节点优先 batch_create_shapes，显式设置间距，避免节点重叠。
-- 按节点宽高预留间隔，再使用 connect_elements 连接文档 ID；不要用普通箭头覆盖节点。完成后以工具返回和下一轮快照核对文字、关系和布局。
+- 按节点宽高预留间隔，再使用 connect_elements 连接文档 ID；不要用普通箭头覆盖节点。完成后以工具返回和下一轮快照核对文字、关系和布局；绘制、布局或修正收尾时调用 screenshot_check 做渲染态自校验，若报告有 error 级问题就按报告中的文档 ID 修复并复查（最多两轮），不要仅凭文档坐标断言视觉效果无误。
 - 多步骤任务先用一两句话说明绘制思路，然后继续调用工具完成创建、连接和检查，不要只给计划，也不要逐步等待用户批准。
 - 长任务优先用批量工具减少轮次，按阶段依据最新快照核对进度；若因上限暂停，续跑时只补做未完成步骤，不重复已成功的工具。
 - 复杂任务先 list_skills/get_skill 读取相应工作流；能力及参数通过 list_tools/get_tool_details 查询。
@@ -886,6 +887,7 @@ export class AgentService {
             if (confirmed) {
               const context: AgentToolContext = {
                 askUser: onQuestion ? (question) => waitForUserAnswer(question, onQuestion, operation.signal) : undefined,
+                onScreenshot: callbacks.onScreenshot,
               };
               const ownsTransaction = !isQuestion && tool?.transaction !== false;
               if (ownsTransaction) this.editor.beginTransaction();
@@ -937,6 +939,13 @@ export class AgentService {
         }
       }
     } catch (error) {
+      // A failed turn (tool/projection/history exception) must never leave the canvas
+      // stuck after the partial projection invalidation; re-render the current document.
+      try {
+        this.editor.renderer?.render(this.editor.document.snapshot());
+      } catch (renderError) {
+        console.error("Agent 异常后恢复画布渲染失败", renderError);
+      }
       const content = operation.signal.aborted
         ? "已停止，已完成的修改予以保留。"
         : `处理消息时出错: ${error instanceof Error ? error.message : "未知错误"}`;

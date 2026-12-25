@@ -180,6 +180,7 @@ When modifying `packages/builtin-plugins/src/builtin/plugins/agent/agent-tools.t
 - tool enum incomplete (shape_type enum mismatch with TOOL_NAME constants) → runtime error
 - missing `beginTransaction()/endTransaction()` around an Agent mutation batch
 - mixing browser client coordinates with `getBounds("box", "world")` under zoom (convert through `clientToPagePoint` first), or letting `SimulateElement` into a selection list
+- leaving `LeaferDocumentAdapter.lastRendered` unchanged after a failed projection → rollback render is short-circuited by `previous === document` and the canvas stays half-cleared until refresh
 - silently accepting translated or unknown parameter names instead of guiding schema-correct retries
 - treating a plain text reply as proof of Function Calling support
 - allowing a cancelled question or late answer to resume editing
@@ -193,6 +194,8 @@ When modifying `packages/builtin-plugins/src/builtin/plugins/agent/agent-tools.t
 - `scripts/editor.test.mjs`：插件生命周期、Editor 生命周期、Autosave、动画清理和页面初始化
 - `scripts/agent.test.mjs`：Agent/MCP 工具协议、连接、批量创建、流式响应和画布执行
 - `scripts/agent-context.test.mjs`：上下文压缩、对话恢复、文档 ID 核对和语义校验
+- `scripts/agent-screenshot.test.mjs`：画布截图采集、像素采样与渲染态自校验
+- `scripts/projection-recovery.test.mjs`：投影失败后的快照回滚重建与画布自愈
 - `packages/mcp/test/mcp.test.mjs`：官方 MCP 协议、鉴权、会话和 stdio 入口
 
 根 `pnpm test` 自动发现 `scripts/*.test.mjs` 和 `packages/mcp/test/*.test.mjs`，不要维护固定测试文件清单。新增测试放入对应所有权文件；新增独立领域时新增一个 `*.test.mjs`。
@@ -293,5 +296,6 @@ When authoring or reviewing Agent capabilities:
 6. keep conversation history anchored by `documentId` and `revision` from tool results and refinement summaries; never cache canvas copies in the Agent layer, and count every injected snapshot round in the context token budget
 7. bound long single turns with configurable `maxToolCalls` / `maxToolRounds`, in-loop token-budget refinement (based on a single request's tokens, not cumulative snapshot rounds) and compaction of older tool results (never drop `tool_call_id` pairing); on pause report success/failure counts and guide the next turn with a resume hint based on the latest snapshot
 8. for complex canvases, prefer breadth-first bounded snapshots plus `get_canvas_info` pagination (`offset_nodes` / `offset_edges`, `query` / `ids`, `related_node_ids`) and paginated `search_elements` over assuming the truncated snapshot shows the whole document
+9. for rendered visual self-checks, use `screenshot_check` (`screenshot-check.ts`): keep PNG base64 out of tool results and chat history by emitting it through `onScreenshot`, and return only pixel ink ratio plus rendered-geometry issues with stable document IDs
 
 The catalog is runtime-owned and may grow independently of this skill.

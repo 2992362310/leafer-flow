@@ -87,6 +87,7 @@ export function useAgentChat(editor: Editor) {
   const activeTool = ref("");
   const error = ref("");
   const refinementReport = ref<RefinementReport | null>(service.getLastRefinement() ?? null);
+  const lastScreenshot = ref<{ dataUrl: string; width: number; height: number; inkRatio?: number } | null>(null);
   const pendingQuestion = shallowRef<UserQuestion>();
   let resolveQuestion: ((answer: UserAnswer) => void) | undefined;
   const history = shallowRef<ChatMessage[]>([]);
@@ -227,6 +228,9 @@ export function useAgentChat(editor: Editor) {
           if (!result.success) error.value = `工具 ${result.name} 执行失败：${result.result}`;
           activeTool.value = "";
         },
+        onScreenshot(capture) {
+          if (!disposed) lastScreenshot.value = capture;
+        },
       });
       if (!disposed && result.warning) error.value = result.warning;
     } catch (cause) {
@@ -270,6 +274,7 @@ export function useAgentChat(editor: Editor) {
     service.clearHistory();
     hasRestoredHistory.value = false;
     refinementReport.value = null;
+    lastScreenshot.value = null;
     error.value = "";
     sync();
     persist();
@@ -310,6 +315,7 @@ export function useAgentChat(editor: Editor) {
     pendingQuestion,
     hasRestoredHistory,
     refinementReport,
+    lastScreenshot,
     dismissRefinementReport,
     answerQuestion,
     error,

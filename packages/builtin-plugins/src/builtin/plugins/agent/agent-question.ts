@@ -11,6 +11,7 @@ export interface UserAnswer {
 
 export interface AgentToolContext {
     askUser?: (question: UserQuestion) => Promise<UserAnswer>;
+    onScreenshot?: (capture: { dataUrl: string; width: number; height: number; inkRatio?: number }) => void;
 }
 
 export async function waitForUserAnswer(

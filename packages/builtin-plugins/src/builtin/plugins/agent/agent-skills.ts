@@ -2,14 +2,14 @@ const AGENT_SKILLS = [
     {
         name: "create_flowchart",
         description: "创建流程图、审批流程、BPMN 或架构图",
-        tools: ["get_canvas_info", "ask_user", "insert_template", "batch_create_shapes", "connect_elements", "zoom_fit"],
+        tools: ["get_canvas_info", "ask_user", "insert_template", "batch_create_shapes", "connect_elements", "screenshot_check", "zoom_fit"],
         steps: [
             "基于本轮附带的实时快照理解已有内容与用户的业务步骤、分支和绘制范围；快照标记 truncated 或信息不足时再查询画布。关键内容缺失时单独调用 ask_user 确认，等待回答，不要立即绘制通用模板。",
             "明确需求后简短说明节点、关系和布局思路并继续执行；不要为非关键细节反复询问。",
             "默认按用户的实际内容定制流程；仅在用户明确要求模板，或已确认预设节点和关系符合需求时使用 insert_template，不要凭主题相近套用模板或编造模板名。",
             "同类节点优先 batch_create_shapes；按宽高留出间距，竖排设置 columns=1。",
             "只用创建结果中的文档 ID 调用 connect_elements，不要用名称、序号或普通箭头替代连接；工具结果会返回实际采用的 routeType。",
-            "以工具返回与下一轮快照核对节点、连线和端点，最后 zoom_fit；只在结果异常或快照 truncated 时再查询，且只报告工具实际完成的内容。",
+            "以工具返回与下一轮快照核对节点、连线和端点，调用 screenshot_check 做截图自校验；若报告存在空白、重叠或异常坐标，按报告中的文档 ID 修复后复查，最多两轮，最后 zoom_fit，且只报告工具实际完成的内容。",
         ],
     },
     {
@@ -28,14 +28,14 @@ const AGENT_SKILLS = [
     {
         name: "layout_diagram",
         description: "检查重叠、整理布局和连接节点",
-        tools: ["get_canvas_info", "search_elements", "ask_user", "set_style", "align", "distribute", "connect_elements"],
+        tools: ["get_canvas_info", "search_elements", "ask_user", "set_style", "align", "distribute", "connect_elements", "screenshot_check"],
         steps: [
             "基于本轮快照中的位置与尺寸判断布局；快照 truncated 或需要精确坐标时再查询。布局方向不明确时 ask_user 提供横向、纵向等选项。",
             "使用宽高加间隔计算位置，不要将多个节点设置到同一坐标。",
             "set_style 的 x/y 是文档绝对坐标而非相对位移：批量平移时按每个目标的新坐标逐个设置，不要对多个 ids 传同一 x/y 造成重叠；只需对齐或等距分布时优先 align/distribute。",
             "align/distribute 操作当前选区，无法准确确定选区时不要调用。",
             "先移动节点再连接；connect_elements 自动计算最佳连接端点并沿用当前文档的默认 routeType，重叠报错时先修复位置。",
-            "连接不保证避开其他所有节点；复杂分支需预留分支通道、调整位置，结束前以快照核对，必要时查询，不要为简化布局改用不符合需求的模板。",
+            "连接不保证避开其他所有节点；复杂分支需预留分支通道、调整位置，结束前调用 screenshot_check 核对渲染态重叠与空白，必要时查询，不要为简化布局改用不符合需求的模板。",
         ],
     },
     {
@@ -52,13 +52,13 @@ const AGENT_SKILLS = [
     {
         name: "large_canvas",
         description: "节点或连线很多、快照被截断时的复杂画布定位与批量编辑",
-        tools: ["get_canvas_info", "search_elements", "get_selection_info", "select_elements", "set_style", "modify_text", "delete_elements", "connect_elements"],
+        tools: ["get_canvas_info", "search_elements", "get_selection_info", "select_elements", "set_style", "modify_text", "delete_elements", "connect_elements", "screenshot_check"],
         steps: [
             "先看本轮快照的 nodeCount / edgeCount / nodeKinds / groups 与 truncated，判断画布规模和层级，不要凭前 24 个节点推断全貌。",
             "按已知文字、名称或 kind 用 search_elements 定位（省略 query 可按 offset/limit 分页遍历，limit 最高 200）；要遍历全部节点或连线时用 get_canvas_info 的 offset_nodes / offset_edges 配合返回的 nextOffsetNodes / nextOffsetEdges 逐页推进，不重复拉同一页。",
             "核对某批节点的连线关系时用 get_canvas_info 的 related_node_ids；核对指定节点属性时用 ids 精确取回，避免拉全量。",
             "把分页/搜索所得稳定文档 ID 汇总后批量调用 set_style / modify_text / delete_elements / connect_elements，一次操作尽量覆盖全部目标，减少工具轮次。",
-            "修改后以工具返回与下一轮最新快照抽查结果，异常时再按 ID 定向核对，不重复执行已成功的工具。",
+            "修改后以工具返回与下一轮最新快照抽查结果，并调用 screenshot_check 做最终渲染态自校验；有 error 级问题按报告中的 ID 修复后复查（最多两轮），不重复执行已成功的工具。",
         ],
     },
     {

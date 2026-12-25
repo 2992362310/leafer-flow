@@ -66,11 +66,13 @@ TypeScript 暂留 6.x 最新版 6.0.3：最新 `vue-tsc 3.3.13` 仍依赖 TypeSc
 
 内置 Agent 位于 `packages/builtin-plugins/src/builtin/plugins/agent/`：`agent-tools.ts` 是工具名称、分类、Schema 与执行逻辑的唯一来源；`agent-client.ts` 负责 HTTP、SSE、超时和取消；`agent-service.ts` 编排对话及工具调用；`useAgentChat.ts` 管理界面状态和持久化。Vue 面板只负责布局与交互。
 
-连接工具只接受文档 ID，查询不暴露内部渲染子元素。工具失败统一抛错，由服务转为结构化结果。协议历史是唯一存储来源，显示消息从它派生。每个工具独立记录撤销，事务不得跨模型请求。修改后优先运行 `pnpm test` 和插件包类型检查。
+连接工具只接受文档 ID，查询不暴露内部渲染子元素。工具失败统一抛错，由服务转为结构化结果。协议历史是唯一存储来源，显示消息从它派生。每个工具独立记录撤销，事务不得跨模型请求。投影渲染失败时 `LeaferDocumentAdapter` 必须作废 `lastRendered` 基准，让 `DocumentStore` 的上一快照回滚与 `Editor.commitInteraction` 的恢复渲染能够全量重建，避免画布半清空且后续渲染被短路；`AgentService` 异常出口也会重新渲染当前文档快照。修改后优先运行 `pnpm test` 和插件包类型检查。
 
 画布内容的唯一真相是 `DocumentStore`；对话历史按 `document.id` 隔离持久化，只保存意图、决策、工具事实与文档锚点，不保存画布副本。每轮模型请求都会从 `snapshot()` 即时派生一份带 `documentId` / `revision` 的实时快照；工具结果在执行后记录同一锚点，精炼摘要保留最后一次同步锚点。画布相对上次对话锚点发生外部变化时注入轻量提示，模型按需调用 `get_canvas_info` / `search_elements`，不再逐轮强制复查。token 预算按每轮实际注入的画布快照累加计算，避免自动精炼触发过晚。工具参数中的坐标一律是 `DocumentStore` 的文档逻辑坐标，与视图缩放和平移无关。
 
 命令集合通过 `CommandRegistry.executeBatch()`（及 `batch.execute` 命令）提供原子批处理：按序执行、失败回滚到批前快照并汇总逐条结果与 `rolledBack` / `rollbackFailed` 状态；Agent/MCP 仍保持「每工具独立事务、已提交工具不跨模型请求回滚」，`Editor.isInTransaction` 保证嵌套批处理不会破坏外层事务。
+
+`agent-tools.ts` 另提供只读 `screenshot_check`：由 `screenshot-check.ts` 调用 `tree.export("png", { screenshot: true, scale: 0.5 })` 截取可见视口，用 `onCanvas` 采样像素判断空白截图，并基于 `collectSelectableItems()` 的渲染包围盒检查重叠与异常坐标；截图通过 `onScreenshot` 回调交给面板预览/下载，不把 base64 写入工具结果或对话历史。模型按结构化报告中的文档 ID 修复后复查，形成渲染态闭环。
 
 复杂画布下每轮快照按广度优先取前 24 个节点 / 32 条连线，并附 `nodeCount` / `edgeCount` / `nodeKinds` / `groupCount` / `groups` 概览；`get_canvas_info` 提供 `offset_nodes` / `offset_edges` 分页（返回 `nextOffsetNodes` / `nextOffsetEdges`）、`query` / `ids` 过滤与 `related_node_ids` 关联连线查询，`search_elements` 支持省略关键词分页与 `kind` 过滤。`agent-skills.ts` 的 `large_canvas` 技能指导模型先读结构概览再分页/过滤定位，避免凭截断快照推断全貌。
 

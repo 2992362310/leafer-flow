@@ -367,7 +367,11 @@ function loadAgentTools(actionNames = {}) {
   const toolDefinitions = loadModule('packages/core/src/tool-definitions.ts', {
     './constants': coreConstants,
   });
+  const screenshotCheck = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/screenshot-check.ts', {
+    '@leafer-flow/core/utils/selection': SHARED_DEPS['../utils/selection'],
+  });
   return loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-tools.ts', {
+    './screenshot-check': screenshotCheck,
     '@leafer-flow/core/constants': {
       ACTION_NAME: { ...coreConstants.ACTION_NAME, ...actionNames },
       TOOL_NAME: coreConstants.TOOL_NAME,

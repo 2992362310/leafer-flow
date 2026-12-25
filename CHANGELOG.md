@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Agent 截图自校验**：新增只读工具 `screenshot_check`，截取画布可见区域 PNG 并在面板展示/下载（base64 不进入模型上下文），同时采样截图像素判断空白画面、基于渲染包围盒检查节点重叠与异常坐标，返回结构化问题报告；`SYSTEM_PROMPT` 与 `create_flowchart` / `layout_diagram` / `large_canvas` 技能指导按报告中的文档 ID 修复并复查（最多两轮）。
 - **复杂画布下的 Agent 查询与定位**：每轮注入的画布概览改为层级优先（广度优先）遍历，新增 `nodeKinds` / `groupCount` / `groups` 规模与结构概览；`get_canvas_info` 支持 `offset_nodes` / `offset_edges` 分页、`query` / `ids` 过滤与 `related_node_ids` 查关联连线，`search_elements` 支持省略关键词分页遍历与 `kind` 过滤；新增 `large_canvas` 工作流技能，并在长轮次中按单次请求实际 token 判断是否需要精炼，避免复杂画布下重复无效精炼。
 - **Agent 长任务能力增强**：单轮工具调用上限与工具请求轮次上限可在设置中调整（默认 100 次 / 40 轮，最高 300 次 / 120 轮）；触顶暂停时给出成功/失败计数，发送“继续”会注入续跑引导并以最新画布快照接着补做未完成步骤；单轮内按 token 预算自动精炼历史，并对较早的工具结果做有界压缩（保持 tool_call_id 配对，最近 24 条不压缩），避免长轮次撑爆上下文。
 - **命令集合批处理入口**：`CommandRegistry.executeBatch()` 与 `batch.execute` 命令支持把一组命令作为单个历史事务顺序执行，失败自动回滚到批前快照并汇总逐条结果、失败位置与 `rolledBack` / `rollbackFailed`；回滚失败会明确提示画布可能保留部分修改。
@@ -12,6 +13,7 @@
 
 ### Fixed
 
+- **Agent 异常后画布不再永久失效**：投影渲染失败时 `LeaferDocumentAdapter` 立即作废 `lastRendered` 基准，使 `DocumentStore` 回滚到上一快照与 `Editor.commitInteraction` 的恢复渲染都能全量重建画布；`AgentService` 异常出口也补了一次当前文档快照的恢复渲染，不再需要刷新页面才能继续编辑。
 - **坐标换算统一与缩放下右键操作错位**：`clientToPagePoint` / `worldToPagePoint` / `pageToWorldPoint` 收敛为 core 唯一坐标边界，消除 UI 里各自手写的逆变换与探测兜底；修复拖拽创建、画布搜索、缩略图、`pasteAtCursor`、`unlockAtCursor` 及右键检测锁定元素在缩放/平移下把 client 坐标当 world 坐标的问题。
 - **多选辅助元素不再污染选区**：框选、全选、按类型选择与右键锁定命中统一过滤 Leafer 注入的 `SimulateElement`，不再因辅助元素包围盒挡住框选或被一起选中而导致批量拖动/缩放异常。
 - **短面板可拖到视口底部**：`useDraggable` 原先只按静态 `snapHeight` 计算底边，状态信息等实际高度远小于估算值的面板离底部还有一大截就被 clamp；现由 `PanelShell` 通过 `getPanelSize` 实时读取 DOM 尺寸，折叠/展开时也会重新校正边界。

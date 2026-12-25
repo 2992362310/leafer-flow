@@ -91,6 +91,7 @@ const {
   pendingQuestion,
   hasRestoredHistory,
   refinementReport,
+  lastScreenshot,
   dismissRefinementReport,
   answerQuestion,
   error,
@@ -120,6 +121,16 @@ const agentSubtitle = computed(() => {
   if (isReady.value) return `${providerName.value} · ${config.value.model}`;
   return "尚未连接模型";
 });
+function downloadScreenshot() {
+  const capture = lastScreenshot.value;
+  if (!capture) return;
+  const link = document.createElement("a");
+  link.href = capture.dataUrl;
+  link.download = `agent-canvas-check-${Date.now()}.png`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
 
 /** Canvas lock: active while the agent runs, unless disabled in settings or user-released. */
 watch(isBusy, (busy) => setAgentRunActive(busy), { immediate: true });
@@ -275,6 +286,14 @@ function handleKeydown(e: KeyboardEvent) {
               :phase="msg.phase"
               :is-streaming="Boolean(msg.isStreaming && !pendingQuestion)"
             />
+          </div>
+          <div v-if="lastScreenshot" class="agent-screenshot-preview" role="status">
+            <img :src="lastScreenshot.dataUrl" alt="画布自校验截图" @click="downloadScreenshot" />
+            <div class="agent-screenshot-meta">
+              <span>画布自校验截图 · {{ lastScreenshot.width }}×{{ lastScreenshot.height }}</span>
+              <button title="下载截图" @click="downloadScreenshot">下载</button>
+              <button title="关闭预览" aria-label="关闭预览" @click="lastScreenshot = null">×</button>
+            </div>
           </div>
           <div v-if="pendingQuestion" class="agent-question-area">
             <AgentQuestion :question="pendingQuestion" @answer="answerQuestion" @cancel="cancel" />
@@ -558,6 +577,48 @@ function handleKeydown(e: KeyboardEvent) {
   border-top: 1px solid var(--color-base-200);
   padding: 16px 20px;
   background: color-mix(in oklab, var(--color-base-200) 24%, var(--color-base-100));
+}
+
+.agent-screenshot-preview {
+  flex-shrink: 0;
+  border-top: 1px solid var(--color-base-200);
+  padding: 8px 14px;
+  background: color-mix(in oklab, var(--color-base-200) 24%, var(--color-base-100));
+}
+.agent-screenshot-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 120px;
+  object-fit: contain;
+  border: 1px solid var(--color-base-300);
+  border-radius: 6px;
+  background: #fff;
+  cursor: zoom-in;
+}
+.agent-screenshot-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--agent-muted);
+}
+.agent-screenshot-meta span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-screenshot-meta button {
+  border: 1px solid var(--color-base-300);
+  border-radius: 4px;
+  padding: 1px 6px;
+  color: var(--color-base-content);
+  background: var(--color-base-100);
+  cursor: pointer;
+}
+.agent-screenshot-meta button:hover {
+  border-color: var(--agent-accent);
 }
 
 .agent-composer-area {

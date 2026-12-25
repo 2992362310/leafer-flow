@@ -1081,6 +1081,31 @@ test('agent closes its history batch on success and on round limit', async () =>
   }
 });
 
+test('agent recovers canvas projection when a turn throws unexpectedly', async () => {
+  const rendered = [];
+  const { AgentService } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
+    './agent-config': { ...agentConfigLimits, isConfigValid: () => true },
+    './agent-tools': { getAgentTools: () => [] },
+    './agent-client': { requestChat: async () => ({ content: '', toolCalls: [{ id: 't', type: 'function', function: { name: 'broken', arguments: '{}' } }] }) },
+    './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+  }, { AbortController, structuredClone });
+  const snapshot = { id: 'doc-recover', nodes: [] };
+  const editor = {
+    beginTransaction() { }, endTransaction() { }, rollbackTransaction() { return true; },
+    autoSave: { async flush() { } },
+    document: { snapshot: () => snapshot },
+    renderer: { render: (doc) => rendered.push(doc) },
+  };
+  const service = new AgentService(editor, { maxHistoryMessages: 20 });
+  service.getCanvasContext = () => '';
+  service.executeToolCall = async () => { throw new Error('投影失败'); };
+  const reply = await service.processMessage('修复画布');
+  assert.match(reply.content, /处理消息时出错/);
+  assert.equal(rendered.length, 1);
+  assert.equal(rendered[0], snapshot);
+  assert.equal(editor.isInTransaction, undefined);
+});
+
 test('agent long tasks honor configured limits, compact old tool results and resume with a hint', async () => {
   const toolCalls = [{ id: 'tool-long', type: 'function', function: { name: 'test', arguments: '{}' } }];
   const prompts = [];

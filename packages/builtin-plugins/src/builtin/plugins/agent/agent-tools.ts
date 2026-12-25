@@ -8,6 +8,7 @@ import { insertTemplateFlow } from "../../../templates/insert";
 import { TemplateRegistry } from "../../templates/registry";
 import { getAgentSkills } from "./agent-skills";
 import { validateUserAnswer, type AgentToolContext } from "./agent-question";
+import { runScreenshotCheck } from "./screenshot-check";
 
 function shapeAlias(tool: string): string {
   if (tool.startsWith("draw_") || tool.startsWith("flow_") || tool.startsWith("bpmn_") || tool.startsWith("arch_")) {
@@ -963,6 +964,19 @@ const AGENT_TOOLS: AgentTool[] = [
         total: ids.length,
         truncated: ids.length > 50,
       });
+    },
+  },
+
+  {
+    name: "screenshot_check",
+    category: "canvas",
+    mcp: { readOnly: true },
+    description: "截取当前画布可见区域并做渲染态自校验：检查空白截图、节点重叠与异常坐标，返回结构化问题报告；截图在 AI 助手面板中展示，不修改画布。",
+    parameters: { type: "object", properties: {}, required: [] },
+    execute: async (editor, _args, context) => {
+      const { report, capture } = await runScreenshotCheck(editor);
+      if (capture) context?.onScreenshot?.(capture);
+      return JSON.stringify(report);
     },
   },
 

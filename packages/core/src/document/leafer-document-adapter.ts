@@ -279,20 +279,28 @@ export class LeaferDocumentAdapter {
         const previous = this.lastRendered;
         // 持久化内核让未变更的 state 保持引用相等；同一棵树无需任何投影工作。
         if (previous === document) return;
-        if (previous) {
-            const patch = this.transformPatch(previous, document);
-            if (patch) {
-                this.applyTransformPatch(patch, document);
-                return;
+        try {
+            if (previous) {
+                const patch = this.transformPatch(previous, document);
+                if (patch) {
+                    this.applyTransformPatch(patch, document);
+                    return;
+                }
+                try {
+                    if (this.keyedPatch(previous, document)) return;
+                } catch (error) {
+                    // A partial patch must never leave the canvas inconsistent with the document.
+                    console.error("Incremental document patch failed; rebuilding", error);
+                }
             }
-            try {
-                if (this.keyedPatch(previous, document)) return;
-            } catch (error) {
-                // A partial patch must never leave the canvas inconsistent with the document.
-                console.error("Incremental document patch failed; rebuilding", error);
-            }
+            this.renderFull(document);
+        } catch (error) {
+            // A failed projection may have partially cleared or mutated the Leafer tree.
+            // Invalidate the rendered baseline so DocumentStore's rollback to the previous
+            // snapshot (or Editor.commitInteraction's recovery) rebuilds instead of no-oping.
+            this.lastRendered = undefined;
+            throw error;
         }
-        this.renderFull(document);
     }
 
     /**
@@ -606,6 +614,8 @@ export class LeaferDocumentAdapter {
 
     private renderFull(document: EditorDocument) {
         this.projecting = true;
+        // Clearing the tree invalidates the previous rendered baseline before any rebuild work.
+        this.lastRendered = undefined;
         const selection = (this.app.editor?.list as IUI[] ?? []).map((node) => this.ids.get(node));
         try {
             this.app.editor?.cancel();
