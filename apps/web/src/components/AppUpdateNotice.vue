@@ -61,10 +61,11 @@ const {
   right: 1rem;
   bottom: 1rem;
   display: grid;
-  grid-template-columns: auto 1fr auto;
   gap: 0.75rem;
   align-items: start;
   width: min(26rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   padding: 0.9rem 1rem;
   border: 1px solid color-mix(in oklab, var(--color-primary, #087b6b) 28%, var(--color-base-200, #e5e7eb));
   border-radius: 0.9rem;
@@ -87,6 +88,10 @@ const {
 
 .update-notice__body {
   min-width: 0;
+  max-height: min(26rem, calc(100vh - 5rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .update-notice__body h2 {
@@ -158,7 +163,12 @@ const {
     left: 0.75rem;
     bottom: 0.75rem;
     width: auto;
-    grid-template-columns: auto 1fr;
+    max-height: calc(100vh - 1.5rem);
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .update-notice__body {
+    max-height: min(22rem, calc(100vh - 8rem));
   }
 
   .update-notice__actions {
