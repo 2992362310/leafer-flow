@@ -9,6 +9,8 @@ export interface DraggableOptions {
   boundary?: DragBoundaryMode;
   /** 右侧固定 UI（如停靠栏）预留宽度，避免浮动面板压到其下方。 */
   rightInset?: number;
+  /** 实时读取面板尺寸；缺省时使用 panelWidth / panelHeight。 */
+  getPanelSize?: () => { width: number; height: number };
   /** @deprecated 使用 `boundary: "snap"` 代替。 */
   snapToViewport?: boolean;
   snapThreshold?: number;
@@ -74,8 +76,9 @@ export function useDraggable(options: DraggableOptions = {}) {
   const clampToViewport = () => {
     if (boundary === "free") return;
 
-    const maxX = Math.max(margin, window.innerWidth - panelWidth - rightInset - margin);
-    const maxY = Math.max(margin, window.innerHeight - panelHeight - margin);
+    const size = options.getPanelSize?.() ?? { width: panelWidth, height: panelHeight };
+    const maxX = Math.max(margin, window.innerWidth - size.width - rightInset - margin);
+    const maxY = Math.max(margin, window.innerHeight - size.height - margin);
     let nextX = clampValue(position.value.x, margin, maxX);
     let nextY = clampValue(position.value.y, margin, maxY);
 

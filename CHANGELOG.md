@@ -9,6 +9,8 @@
 
 ### Fixed
 
+- **短面板可拖到视口底部**：`useDraggable` 原先只按静态 `snapHeight` 计算底边，状态信息等实际高度远小于估算值的面板离底部还有一大截就被 clamp；现由 `PanelShell` 通过 `getPanelSize` 实时读取 DOM 尺寸，折叠/展开时也会重新校正边界。
+- **框选后恢复批量拖动**：`Editor` 构造函数对 `editor` 配置做浅合并，`apps/web/src/editor/index.ts` 传入的 `hideOnMove: true` 覆盖了 `INIT_CONFIG.editor.skipNested: true`，导致框选同时选中容器与其子孙、批量拖动时父子重复位移；现改为深合并 `editor` 配置。
 - **浮动面板释放后不再有吸附感**：`useDraggable` 新增 `rightInset`，`PanelShell` 传入右侧停靠栏预留宽度 `DOCK_RAIL_INSET`；面板初始化与 `rail → float` 释放时各校正一次位置，避免浮动面板右边缘压到 `z-40` 停靠栏下方、拖动松手又被 clamp 回右边缘而看起来像吸回停靠栏。
 - **快捷键全链路加固**：`useEditorShortcuts` 与 `useEditorCommands.handleAction` 捕获同步及异步命令异常并写入事件日志；补齐 `space` 规范化、IME `isComposing` 与长按重复按键防护（方向键微移保留连发）；`ShortcutHelp` 捕获区按键不再冒泡到画布，同动作多键合并显示、Mac 显示 `⌘`；`ShortcutConfig.setShortcut` 新增绑定保留 action 类型。
 - **删除与选区操作边界统一**：`doDelete` 抽出 `getSelectedDocumentIds` / `tryClearEditorSelection`，选区清理失败不再把成功删除误报为「删除操作失败」，失败原因按 `message` 提取；剪贴板、对齐、翻转、格式刷、编组、层级、微移等选区驱动 action 全部只向文档命令传递真实文档 ID，内部运行时元素不再产生伪 ID。

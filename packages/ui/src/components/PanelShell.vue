@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { PanelId } from "@leafer-flow/core/api/panel";
 import type { IconName } from "../assets/icons";
 import { usePanelController } from "../composables/usePanelController";
@@ -76,12 +76,20 @@ const resolvedSizing = computed(() => {
   };
 });
 
+const rootRef = ref<HTMLElement | null>(null);
+
 const panel = usePanelController(props.panelId, {
   initialPosition: props.initialPosition,
   panelWidth: resolvedSizing.value.floatWidth,
-    panelHeight: resolvedSizing.value.snapHeight,
-    boundary: props.boundary,
-    rightInset: DOCK_RAIL_INSET,
+  panelHeight: resolvedSizing.value.snapHeight,
+  boundary: props.boundary,
+  rightInset: DOCK_RAIL_INSET,
+  // snapHeight is only a fallback; real panels (e.g. status bar) are much shorter
+  // and must be allowed down to the actual bottom of the viewport.
+  getPanelSize: () => ({
+    width: rootRef.value?.offsetWidth ?? resolvedSizing.value.floatWidth,
+    height: rootRef.value?.offsetHeight ?? resolvedSizing.value.snapHeight,
+  }),
 });
 
 const { mode, isFloat, isFlyout, isCollapsed, isDocked } = panel;
@@ -147,7 +155,7 @@ function closePanel() {
 </script>
 
 <template>
-  <section v-if="mode !== 'hidden'" :class="rootClass" :style="rootStyle" @click.stop>
+  <section v-if="mode !== 'hidden'" ref="rootRef" :class="rootClass" :style="rootStyle" @click.stop>
     <header
       class="flex shrink-0 select-none items-center justify-between border-b border-base-200/80 bg-base-200/40 px-3 py-2"
       :class="[draggable && isFloat ? 'cursor-move' : '', isCollapsed ? 'border-b-0' : '']"

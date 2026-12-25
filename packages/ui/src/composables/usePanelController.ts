@@ -13,6 +13,8 @@ export interface PanelControllerOptions {
   boundary?: DragBoundaryMode;
   /** 右侧固定 UI（停靠栏）预留宽度。 */
   rightInset?: number;
+  /** 实时读取面板尺寸，用于更准确的边界保护。 */
+  getPanelSize?: () => { width: number; height: number };
   /** @deprecated 使用 `boundary: "snap"` 代替。 */
   snapToViewport?: boolean;
 }
@@ -32,6 +34,7 @@ export function usePanelController(panelId: PanelId, options: PanelControllerOpt
     initialY: initial.y,
     boundary: options.boundary ?? (options.snapToViewport ? "snap" : "clamp"),
     rightInset: options.rightInset ?? 0,
+    getPanelSize: options.getPanelSize,
     snapThreshold: 16,
     panelWidth: options.panelWidth ?? 288,
     panelHeight: options.panelHeight ?? 360,
@@ -56,6 +59,9 @@ export function usePanelController(panelId: PanelId, options: PanelControllerOpt
 
   /** 折叠态（仅浮动态有意义）：标题栏保留、正文隐藏。 */
   const isCollapsed = computed(() => isFloat.value && dock.isCollapsed(panelId));
+
+  // 折叠/展开会改变实际尺寸，重新校正边界，避免展开后压到停靠栏或越界。
+  watch(isCollapsed, () => clampToViewport());
 
   /** 折叠切换；拖拽结束时的点击不应触发折叠。 */
   function toggleCollapse(wasDragged = false) {

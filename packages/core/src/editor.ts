@@ -86,6 +86,8 @@ export default class Editor {
     const appConfig: IAppConfig = {
       ...INIT_CONFIG,
       ...config,
+      // Caller editor overrides (e.g. hideOnMove) must not drop skipNested.
+      editor: { ...INIT_CONFIG.editor, ...config.editor },
       zoom: { ...ZOOM_LIMITS, ...config.zoom },
     };
     const app = new App(appConfig);

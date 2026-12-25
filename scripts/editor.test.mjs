@@ -78,6 +78,13 @@ test('autosave skips unchanged revisions and writes again after clear', async ()
   await state.autoSave.destroy();
 });
 
+test('caller editor config does not drop skipNested', () => {
+  const state = createEditor({ config: { editor: { hideOnMove: true }, tree: { type: 'design' } } });
+  assert.equal(state.app.config.editor.skipNested, true, ' nested container/descendant filtering stays enabled');
+  assert.equal(state.app.config.editor.hideOnMove, true, ' caller editor options are preserved');
+  assert.equal(state.app.config.tree.type, 'design');
+});
+
 test('editor commits canvas transforms on drag and gesture end, not during dragging', async () => {
   const state = createEditor();
   const commits = [];
@@ -367,6 +374,16 @@ test('draggable boundary modes clamp or snap only when configured', () => {
   inset.move(5000, 100);
   inset.release();
   assert.equal(inset.position.value.x, 1200 - 260 - 96 - 8, ' 右边界为停靠栏预留空间，不会压到栏下');
+
+  const measured = createRuntime({
+    initialX: 100,
+    initialY: 400,
+    getPanelSize: () => ({ width: 260, height: 110 }),
+  });
+  measured.press(100, 400);
+  measured.move(100, 5000);
+  measured.release();
+  assert.equal(measured.position.value.y, 800 - 110 - 8, ' 短面板按实际高度贴到视口底部，不被静态 snapHeight 卡住');
 });
 
 test('undocking a panel from the rail clears the dock rail instead of sticking to it', async () => {
