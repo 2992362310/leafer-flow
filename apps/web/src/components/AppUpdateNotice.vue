@@ -22,14 +22,16 @@ const {
       aria-live="polite"
       aria-label="发现新版本"
     >
-      <div class="update-notice__badge">新版本</div>
-      <div class="update-notice__body">
+      <div class="update-notice__header">
+        <div class="update-notice__badge">新版本</div>
         <h2>检测到新版本已发布</h2>
+      </div>
+      <div class="update-notice__body">
         <p>刷新页面即可使用最新功能；当前未保存的画布内容会先自动恢复。</p>
       </div>
       <div class="update-notice__actions">
-        <button type="button" class="update-notice__close" @click="reload">立即刷新</button>
         <button type="button" class="update-notice__postpone" @click="postponeUpdate">稍后</button>
+        <button type="button" class="update-notice__close" @click="reload">立即刷新</button>
       </div>
     </aside>
     <aside
@@ -39,17 +41,21 @@ const {
       aria-live="polite"
       aria-label="网站更新提醒"
     >
-      <div class="update-notice__badge">更新</div>
-      <div class="update-notice__body">
+      <div class="update-notice__header">
+        <div class="update-notice__badge">更新</div>
         <h2>{{ release.title }}</h2>
+      </div>
+      <div class="update-notice__body">
         <p>{{ release.summary }}</p>
         <ul>
           <li v-for="item in release.highlights" :key="item">{{ item }}</li>
         </ul>
       </div>
-      <button type="button" class="update-notice__close" aria-label="关闭更新提醒" @click="dismiss">
-        知道了
-      </button>
+      <div class="update-notice__actions">
+        <button type="button" class="update-notice__close" aria-label="关闭更新提醒" @click="dismiss">
+          知道了
+        </button>
+      </div>
     </aside>
   </Transition>
 </template>
@@ -60,13 +66,11 @@ const {
   z-index: 60;
   right: 1rem;
   bottom: 1rem;
-  display: grid;
-  gap: 0.75rem;
-  align-items: start;
+  display: flex;
+  flex-direction: column;
   width: min(26rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  padding: 0.9rem 1rem;
+  padding: 0.85rem 1rem 0.75rem;
   border: 1px solid color-mix(in oklab, var(--color-primary, #087b6b) 28%, var(--color-base-200, #e5e7eb));
   border-radius: 0.9rem;
   background: color-mix(in oklab, var(--color-base-100, #fff) 92%, transparent);
@@ -75,8 +79,16 @@ const {
   color: var(--color-base-content, #1f2937);
 }
 
+.update-notice__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.45rem;
+}
+
 .update-notice__badge {
-  margin-top: 0.15rem;
+  flex: none;
   padding: 0.15rem 0.45rem;
   border-radius: 999px;
   background: color-mix(in oklab, var(--color-primary, #087b6b) 16%, transparent);
@@ -86,22 +98,41 @@ const {
   letter-spacing: 0.04em;
 }
 
-.update-notice__body {
-  min-width: 0;
-  max-height: min(26rem, calc(100vh - 5rem));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-
-.update-notice__body h2 {
+.update-notice__header h2 {
   margin: 0;
+  min-width: 0;
   font-size: 0.92rem;
   font-weight: 700;
 }
 
+.update-notice__body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-base-300, #d1d5db) transparent;
+  padding-right: 0.25rem;
+}
+
+.update-notice__body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.update-notice__body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.update-notice__body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--color-base-300, #d1d5db);
+}
+
+.update-notice__body::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklab, var(--color-base-content, #1f2937) 30%, transparent);
+}
+
 .update-notice__body p {
-  margin: 0.3rem 0 0.45rem;
+  margin: 0 0 0.45rem;
   color: color-mix(in oklab, var(--color-base-content, #1f2937) 72%, transparent);
   font-size: 0.78rem;
   line-height: 1.5;
@@ -116,9 +147,14 @@ const {
 }
 
 .update-notice__actions {
-  display: grid;
-  gap: 0.35rem;
-  justify-items: stretch;
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.45rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid color-mix(in oklab, var(--color-base-content, #1f2937) 10%, transparent);
 }
 
 .update-notice__close {
@@ -164,17 +200,6 @@ const {
     bottom: 0.75rem;
     width: auto;
     max-height: calc(100vh - 1.5rem);
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .update-notice__body {
-    max-height: min(22rem, calc(100vh - 8rem));
-  }
-
-  .update-notice__actions {
-    grid-column: 1 / -1;
-    justify-self: end;
-    grid-auto-flow: column;
   }
 }
 </style>
