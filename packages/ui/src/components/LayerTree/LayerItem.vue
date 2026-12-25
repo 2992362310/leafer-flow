@@ -29,9 +29,7 @@ function toggleExpand() {
 
 // 计算子节点列表 (依赖 treeVersion，确保每次更新都重新获取)
 const childrenList = computed(() => {
-  // 显式依赖 version
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const _ = props.treeVersion;
+  void props.treeVersion;
   if (isGroup.value && props.node.children) {
     const children = [...props.node.children].reverse();
     if (props.filter) {
@@ -231,65 +229,34 @@ function onChildMoveBottom(node: IUI) {
         'border-t-primary/50!': isDragOver && dropPosition === 'top',
         'border-b-primary/50!': isDragOver && dropPosition === 'bottom',
         'bg-primary/5 ring-1 ring-inset ring-primary/50': isDragOver && dropPosition === 'inside',
-      }"
-      :style="{ paddingLeft: `${depth * 16 + 8}px` }"
-      @click="handleSelect"
-      draggable="true"
-      @dragstart="handleDragStart"
-      @dragover="handleDragOver"
-      @dragleave="handleDragLeave"
-      @drop="handleDrop"
-    >
+      }" :style="{ paddingLeft: `${depth * 16 + 8}px` }" @click="handleSelect" draggable="true"
+      @dragstart="handleDragStart" @dragover="handleDragOver" @dragleave="handleDragLeave" @drop="handleDrop">
       <!-- 展开/折叠箭头 -->
       <span
         class="w-4 h-4 flex items-center justify-center opacity-50 hover:bg-base-300 rounded mr-0.5 transition-colors"
-        @click.stop="toggleExpand"
-      >
-        <Icon
-          v-if="isGroup && node.children && node.children.length"
-          name="arrow-down"
-          class="w-3 h-3 transition-transform duration-200"
-          :class="{ '-rotate-90': !isExpanded }"
-        />
+        @click.stop="toggleExpand">
+        <Icon v-if="isGroup && node.children && node.children.length" name="arrow-down"
+          class="w-3 h-3 transition-transform duration-200" :class="{ '-rotate-90': !isExpanded }" />
       </span>
 
       <!-- 类型图标 -->
       <Icon :name="iconName" class="w-4 h-4 mx-1 opacity-70" />
 
       <!-- 节点名称（双击重命名） -->
-      <input
-        v-if="isRenaming"
-        v-model="renamingValue"
-        class="input input-xs input-bordered flex-1 min-w-0 h-5 min-h-0 text-xs"
-        spellcheck="false"
-        @click.stop
-        @blur="commitRename"
-        @keydown.enter="commitRename"
-        @keydown.escape="cancelRename"
-        :ref="(el) => { if (el) (el as HTMLInputElement).focus(); }"
-      />
-      <span
-        v-else
-        class="flex-1 truncate text-xs"
-        :title="`${node.name || node.tag || '未命名'}（双击重命名）`"
-        @dblclick.stop="startRename"
-      >
+      <input v-if="isRenaming" v-model="renamingValue"
+        class="input input-xs input-bordered flex-1 min-w-0 h-5 min-h-0 text-xs" spellcheck="false" @click.stop
+        @blur="commitRename" @keydown.enter="commitRename" @keydown.escape="cancelRename"
+        :ref="(el) => { if (el) (el as HTMLInputElement).focus(); }" />
+      <span v-else class="flex-1 truncate text-xs" :title="`${node.name || node.tag || '未命名'}（双击重命名）`"
+        @dblclick.stop="startRename">
         {{ node.name || node.tag || "未命名" }}
-        <span class="opacity-40 ml-1 text-[10px]" v-if="isGroup"
-          >({{ node.children?.length || 0 }})</span
-        >
+        <span class="opacity-40 ml-1 text-[10px]" v-if="isGroup">({{ node.children?.length || 0 }})</span>
       </span>
 
       <!-- 状态按钮 (hover 显示或是 locked/hidden 状态一直显示) -->
-      <div
-        class="flex gap-1 items-center opacity-0 group-hover:opacity-100 transition-opacity"
-        :class="{ 'opacity-100!': node.locked || !node.visible }"
-      >
-        <button
-          @click.stop="handleRemove"
-          class="p-0.5 hover:bg-base-300 rounded text-error"
-          title="删除"
-        >
+      <div class="flex gap-1 items-center opacity-0 group-hover:opacity-100 transition-opacity"
+        :class="{ 'opacity-100!': node.locked || !node.visible }">
+        <button @click.stop="handleRemove" class="p-0.5 hover:bg-base-300 rounded text-error" title="删除">
           <span class="text-[10px] leading-none">×</span>
         </button>
         <button @click="handleMoveTop" class="p-0.5 hover:bg-base-300 rounded" title="置于顶层">
@@ -303,11 +270,7 @@ function onChildMoveBottom(node: IUI) {
         </button>
 
         <button @click="handleToggleVisible" class="p-0.5 hover:bg-base-300 rounded" title="显示/隐藏">
-          <Icon
-            :name="visibleIcon"
-            class="w-3 h-3"
-            :class="{ 'text-base-content/30': !node.visible }"
-          />
+          <Icon :name="visibleIcon" class="w-3 h-3" :class="{ 'text-base-content/30': !node.visible }" />
         </button>
         <button @click="handleMoveDown" class="p-0.5 hover:bg-base-300 rounded" title="下移一层">
           <Icon name="arrow-down" class="w-3 h-3" />
@@ -320,22 +283,10 @@ function onChildMoveBottom(node: IUI) {
 
     <!-- 子节点递归 (倒序渲染，因为图层面板上方通常是 Z-index 高的，即数组末尾) -->
     <div v-if="isGroup" v-show="isExpanded">
-      <LayerItem
-        v-for="child in childrenList"
-        :key="child.innerId"
-        :node="child"
-        :depth="depth + 1"
-        :selectedIds="selectedIds"
-        :treeVersion="treeVersion"
-        :filter="filter"
-        @select="onChildSelect"
-        @toggleLock="onChildToggleLock"
-        @toggleVisible="onChildToggleVisible"
-        @moveUp="onChildMoveUp"
-        @moveDown="onChildMoveDown"
-        @moveTop="onChildMoveTop"
-        @moveBottom="onChildMoveBottom"
-      />
+      <LayerItem v-for="child in childrenList" :key="child.innerId" :node="child" :depth="depth + 1"
+        :selectedIds="selectedIds" :treeVersion="treeVersion" :filter="filter" @select="onChildSelect"
+        @toggleLock="onChildToggleLock" @toggleVisible="onChildToggleVisible" @moveUp="onChildMoveUp"
+        @moveDown="onChildMoveDown" @moveTop="onChildMoveTop" @moveBottom="onChildMoveBottom" />
     </div>
   </div>
 </template>

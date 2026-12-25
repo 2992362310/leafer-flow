@@ -50,6 +50,18 @@ const AGENT_SKILLS = [
         ],
     },
     {
+        name: "large_canvas",
+        description: "节点或连线很多、快照被截断时的复杂画布定位与批量编辑",
+        tools: ["get_canvas_info", "search_elements", "get_selection_info", "select_elements", "set_style", "modify_text", "delete_elements", "connect_elements"],
+        steps: [
+            "先看本轮快照的 nodeCount / edgeCount / nodeKinds / groups 与 truncated，判断画布规模和层级，不要凭前 24 个节点推断全貌。",
+            "按已知文字、名称或 kind 用 search_elements 定位（省略 query 可按 offset/limit 分页遍历，limit 最高 200）；要遍历全部节点或连线时用 get_canvas_info 的 offset_nodes / offset_edges 配合返回的 nextOffsetNodes / nextOffsetEdges 逐页推进，不重复拉同一页。",
+            "核对某批节点的连线关系时用 get_canvas_info 的 related_node_ids；核对指定节点属性时用 ids 精确取回，避免拉全量。",
+            "把分页/搜索所得稳定文档 ID 汇总后批量调用 set_style / modify_text / delete_elements / connect_elements，一次操作尽量覆盖全部目标，减少工具轮次。",
+            "修改后以工具返回与下一轮最新快照抽查结果，异常时再按 ID 定向核对，不重复执行已成功的工具。",
+        ],
+    },
+    {
         name: "safe_changes",
         description: "清空、删除、加载等高影响操作前的确认",
         tools: ["get_canvas_info", "get_selection_info", "ask_user", "delete", "delete_elements", "clear_canvas", "load_file", "undo"],

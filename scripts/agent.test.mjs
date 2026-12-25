@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadModule, uiVue, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient, withTimeout } from './runtime-helpers.mjs';
+import { loadModule, uiVue, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient, withTimeout, agentConfigLimits } from './runtime-helpers.mjs';
 
 test('MCP browser derives granted tools and target requirements from Agent metadata', async () => {
   const { getMcpToolDescriptors, executeMcpRequest } = loadMcpBrowser();
@@ -324,7 +324,7 @@ test('agent panel validates answers, settles once and clears pending questions o
     let saved;
     const { useAgentChat } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/useAgentChat.ts', {
       vue: { ...uiVue, onUnmounted() { } },
-      './agent-config': { loadAgentConfig: () => ({ maxHistoryMessages: 20 }), isConfigValid: () => true },
+      './agent-config': { ...agentConfigLimits, loadAgentConfig: () => ({ maxHistoryMessages: 20 }), isConfigValid: () => true },
       './agent-service': { AgentService: function AgentService() { return service; }, parseToolResult: content => service.parseToolResult(content) },
       './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
     }, { localStorage: { getItem: () => null, setItem(_key, value) { writes++; saved = JSON.parse(value); } } });
@@ -532,7 +532,8 @@ test('agent catalog shares shape enums and exposes categories from the actual to
   const mediaDetails = JSON.parse(tools.find(tool => tool.name === 'get_tool_details').execute({}, { tool_name: 'insert_image' }));
   assert.equal(mediaDetails.requires_confirmation, true);
   const skills = JSON.parse(tools.find(tool => tool.name === 'list_skills').execute({}, {}));
-  assert.equal(skills.length, 7);
+  assert.equal(skills.length, 8);
+  assert.ok(skills.some(entry => entry.name === 'large_canvas'));
   const skill = JSON.parse(tools.find(tool => tool.name === 'get_skill').execute({}, { name: 'create_flowchart' }));
   assert.ok(skill.tools.includes('batch_create_shapes'));
   assert.ok(skill.steps.length > 0);
@@ -729,6 +730,17 @@ test('agent configuration accepts only the current complete format and bounded s
   stored = undefined;
   sessionKey = undefined;
   assert.equal(configModule.loadAgentConfig().rememberApiKey, false);
+  assert.equal(configModule.loadAgentConfig().maxToolCalls, 100);
+  assert.equal(configModule.loadAgentConfig().maxToolRounds, 40);
+  stored = JSON.stringify({ ...config, maxToolCalls: 240, maxToolRounds: 90 });
+  assert.equal(configModule.loadAgentConfig().maxToolCalls, 240);
+  assert.equal(configModule.loadAgentConfig().maxToolRounds, 90);
+  assert.equal(configModule.isConfigValid({ ...config, maxToolCalls: 10 }), false);
+  assert.equal(configModule.isConfigValid({ ...config, maxToolRounds: 200 }), false);
+  configModule.saveAgentConfig({ ...config, maxToolCalls: 999, maxToolRounds: 1 });
+  assert.equal(JSON.parse(stored).maxToolCalls, 300);
+  assert.equal(JSON.parse(stored).maxToolRounds, 10);
+  stored = undefined;
   assert.throws(() => configModule.saveAgentConfig({ ...config, maxHistoryMessages: -1 }));
   stored = JSON.stringify({ ...config, contextTokenBudget: undefined });
   assert.equal(configModule.loadAgentConfig().contextTokenBudget, 12000);
@@ -782,6 +794,85 @@ test('agent canvas info returns bounded logical nodes, text, connections and tru
   assert.equal(large.nodeCount, 130);
   assert.equal(large.nodes.length, 80);
   assert.equal(large.truncated, true);
+  assert.equal(large.nextOffsetNodes, 80);
+});
+
+test('agent canvas info paginates and filters complex canvases without losing structure', () => {
+  const tool = loadAgentTools().getAgentTools().find(candidate => candidate.name === 'get_canvas_info');
+  const container = {
+    id: 'group-1', type: 'Group', version: 1, data: { name: '阶段一', x: 0, y: 0 }, children: [
+      { id: 'child-1', type: 'Task', version: 1, data: { kind: 'flow_process', text: '审批', x: 10, y: 10 }, children: [] },
+      { id: 'child-2', type: 'Task', version: 1, data: { kind: 'flow_decision', text: '驳回', x: 10, y: 100 }, children: [] },
+    ],
+  };
+  const root = {
+    id: 'root-1', type: 'Task', version: 1, data: { kind: 'flow_process', text: '开始', x: 200, y: 0 }, children: [],
+  };
+  const makeEdge = (id, from, to) => ({ id, parentId: null, from: { nodeId: from }, to: { nodeId: to }, data: {} });
+  const document = {
+    nodes: [container, root],
+    edges: [makeEdge('e-1', 'root-1', 'child-1'), makeEdge('e-2', 'child-1', 'child-2'), makeEdge('e-3', 'root-1', 'child-2')],
+    settings: { connectorRouteType: 'orthogonal' },
+  };
+  const editor = {
+    document: { snapshot: () => document },
+    app: { tree: { scaleX: 1 }, editor: { list: [] } },
+    renderer: { getId: element => element.id },
+  };
+  const first = JSON.parse(tool.execute(editor, { max_nodes: 2, max_edges: 1 }));
+  assert.equal(first.nodeCount, 4);
+  assert.deepEqual(first.nodes.map(node => node.id), ['group-1', 'root-1']);
+  assert.equal(first.nodes[0].childCount, undefined);
+  assert.equal(first.groups.length, 1);
+  assert.equal(first.groups[0].id, 'group-1');
+  assert.equal(first.groups[0].childCount, 2);
+  assert.equal(first.nodeKinds.flow_process, 2);
+  assert.equal(first.nodeKinds.flow_decision, 1);
+  assert.equal(first.nextOffsetNodes, 2);
+  assert.equal(first.nextOffsetEdges, 1);
+  assert.equal(first.truncated, true);
+
+  const second = JSON.parse(tool.execute(editor, { max_nodes: 2, offset_nodes: 2 }));
+  assert.deepEqual(second.nodes.map(node => node.id), ['child-1', 'child-2']);
+  assert.equal(second.nodes[0].parentId, 'group-1');
+  assert.equal(second.nextOffsetNodes, undefined);
+
+  const filtered = JSON.parse(tool.execute(editor, { query: '审批', max_nodes: 10 }));
+  assert.equal(filtered.nodeCount, 1);
+  assert.equal(filtered.nodes[0].id, 'child-1');
+
+  const exact = JSON.parse(tool.execute(editor, { ids: ['root-1', 'child-2'] }));
+  assert.deepEqual(exact.nodes.map(node => node.id), ['root-1', 'child-2']);
+
+  const related = JSON.parse(tool.execute(editor, { related_node_ids: ['child-2'] }));
+  assert.equal(related.matchedEdgeCount, 2);
+  assert.deepEqual(related.edges.map(edge => edge.id), ['e-2', 'e-3']);
+  const relatedPage = JSON.parse(tool.execute(editor, { related_node_ids: ['child-2'], max_edges: 1, offset_edges: 1 }));
+  assert.deepEqual(relatedPage.edges.map(edge => edge.id), ['e-3']);
+  assert.equal(relatedPage.nextOffsetEdges, undefined);
+});
+
+test('agent search paginates large canvases and filters by kind', () => {
+  const search = loadAgentTools().getAgentTools().find(candidate => candidate.name === 'search_elements');
+  const nodes = Array.from({ length: 150 }, (_, index) => ({
+    id: `node-${index}`, type: 'Task', version: 1,
+    data: { kind: index % 2 ? 'flow_decision' : 'flow_process', text: `步骤 ${index}` },
+    children: [],
+  }));
+  const editor = { document: { snapshot: () => ({ nodes, edges: [] }) } };
+  const first = JSON.parse(search.execute(editor, { limit: 100 }));
+  assert.equal(first.total, 150);
+  assert.equal(first.matches.length, 100);
+  assert.equal(first.truncated, true);
+  assert.equal(first.nextOffset, 100);
+  const rest = JSON.parse(search.execute(editor, { offset: 100, limit: 100 }));
+  assert.equal(rest.matches.length, 50);
+  assert.equal(rest.truncated, false);
+  assert.equal(rest.matches[0].id, 'node-100');
+  const decisions = JSON.parse(search.execute(editor, { kind: 'flow_decision', limit: 5 }));
+  assert.equal(decisions.total, 75);
+  assert.equal(decisions.matches[0].id, 'node-1');
+  assert.equal(decisions.nextOffset, 5);
 });
 
 test('agent search returns document ids and style/text tools target them without changing selection', async () => {
@@ -949,7 +1040,7 @@ test('agent clears selection and fits the view after a drawing turn', async () =
 test('agent closes its history batch on success and on round limit', async () => {
   for (const [mode, outcome] of [['standard', 'success'], ['stream', 'limit']]) {
     const { AgentService } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
-      './agent-config': { isConfigValid: () => true },
+      './agent-config': { ...agentConfigLimits, isConfigValid: () => true },
       './agent-tools': { getAgentTools: () => [] },
       './agent-client': { requestChat: () => response() },
       './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
@@ -988,4 +1079,59 @@ test('agent closes its history batch on success and on round limit', async () =>
       }
     }
   }
+});
+
+test('agent long tasks honor configured limits, compact old tool results and resume with a hint', async () => {
+  const toolCalls = [{ id: 'tool-long', type: 'function', function: { name: 'test', arguments: '{}' } }];
+  const prompts = [];
+  let refineRequests = 0;
+  let longTurn = false;
+  const { AgentService } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
+    './agent-config': { ...agentConfigLimits, isConfigValid: () => true },
+    './agent-tools': { getAgentTools: () => [] },
+    './agent-client': {
+      requestChat: async (_config, messages) => {
+        const system = messages[0].content;
+        prompts.push(system);
+        if (system.includes('把旧对话精炼成结构化上下文')) {
+          refineRequests++;
+          return { content: JSON.stringify({ goals: ['完成长任务'], decisions: [], entities: ['node-1'], pending: ['剩余步骤'], failures: [], notes: [] }), toolCalls: [] };
+        }
+        return longTurn
+          ? { content: '', toolCalls }
+          : { content: '已了解任务', toolCalls: [] };
+      },
+    },
+    './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+  }, { AbortController, structuredClone });
+  const service = new AgentService({ beginTransaction() { }, endTransaction() { }, autoSave: { async flush() { } } }, {
+    maxHistoryMessages: 40,
+    contextTokenBudget: 4000,
+    maxToolCalls: 25,
+    maxToolRounds: 26,
+  });
+  service.getCanvasContext = () => '';
+  service.executeToolCall = async () => ({ name: 'test', arguments: {}, success: true, result: 'x'.repeat(1000) });
+  await service.processMessage('先确认需求');
+  longTurn = true;
+  const reply = await service.processMessage('执行长任务');
+  assert.match(reply.content, /达到安全上限.*成功 25 项，失败 0 项/);
+  assert.ok(refineRequests >= 1, 'in-turn budget overrun should trigger automatic refinement');
+  const history = service.getHistory();
+  const toolMessages = history.filter(message => message.role === 'tool');
+  assert.equal(toolMessages.length, 25);
+  assert.ok(JSON.parse(toolMessages[0].content).result.length < 200);
+  assert.match(JSON.parse(toolMessages[0].content).result, /结果已压缩/);
+  assert.equal(JSON.parse(toolMessages[toolMessages.length - 1].content).result, 'x'.repeat(1000));
+  for (const [index, message] of history.entries()) {
+    for (const call of message.tool_calls ?? []) {
+      assert.ok(history.slice(index + 1).some(result => result.role === 'tool' && result.tool_call_id === call.id));
+    }
+  }
+  longTurn = false;
+  const promptCount = prompts.length;
+  const resumed = await service.processMessage('继续');
+  assert.equal(resumed.toolCalls.length, 0);
+  assert.ok(prompts[promptCount].includes('[任务续跑]'));
+  assert.equal(service.getHistory().some(message => message.content.includes('[任务续跑]')), false);
 });

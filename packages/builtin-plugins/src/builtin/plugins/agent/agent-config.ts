@@ -13,6 +13,9 @@ export const AGENT_PROVIDERS = [
 
 export type AgentProvider = (typeof AGENT_PROVIDERS)[number]["id"];
 
+export const DEFAULT_MAX_TOOL_CALLS = 100;
+export const DEFAULT_MAX_TOOL_ROUNDS = 40;
+
 export interface AgentConfig {
   provider: AgentProvider;
   apiUrl: string;
@@ -22,6 +25,10 @@ export interface AgentConfig {
   maxHistoryMessages: number;
   /** Approximate token budget for system prompt + history before auto refinement. */
   contextTokenBudget: number;
+  /** Maximum tool calls in one model turn; raise for long tasks. */
+  maxToolCalls?: number;
+  /** Maximum tool-request rounds in one model turn; raise for long tasks. */
+  maxToolRounds?: number;
   /** Persist API Key in localStorage across tabs/reloads. */
   rememberApiKey: boolean;
   /** Block canvas pointer/keyboard edits while the agent is running. */
@@ -36,6 +43,8 @@ const DEFAULT_CONFIG: AgentConfig = {
   temperature: 0.7,
   maxHistoryMessages: 40,
   contextTokenBudget: 12000,
+  maxToolCalls: DEFAULT_MAX_TOOL_CALLS,
+  maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS,
   rememberApiKey: false,
   lockCanvasDuringRun: true,
 };
@@ -82,6 +91,16 @@ function isStoredConfig(value: unknown): value is AgentConfig {
         Number.isFinite(config.contextTokenBudget) &&
         config.contextTokenBudget >= 4000 &&
         config.contextTokenBudget <= 60000)) &&
+    (config.maxToolCalls === undefined ||
+      (typeof config.maxToolCalls === "number" &&
+        Number.isInteger(config.maxToolCalls) &&
+        config.maxToolCalls >= 20 &&
+        config.maxToolCalls <= 300)) &&
+    (config.maxToolRounds === undefined ||
+      (typeof config.maxToolRounds === "number" &&
+        Number.isInteger(config.maxToolRounds) &&
+        config.maxToolRounds >= 10 &&
+        config.maxToolRounds <= 120)) &&
     (config.rememberApiKey === undefined || typeof config.rememberApiKey === "boolean") &&
     (config.lockCanvasDuringRun === undefined || typeof config.lockCanvasDuringRun === "boolean")
   );
@@ -89,11 +108,19 @@ function isStoredConfig(value: unknown): value is AgentConfig {
 
 function normalizeConfig(config: AgentConfig): AgentConfig {
   const budget = config.contextTokenBudget;
+  const maxToolCalls = config.maxToolCalls;
+  const maxToolRounds = config.maxToolRounds;
   return {
     ...config,
     contextTokenBudget: typeof budget === "number" && Number.isFinite(budget)
       ? Math.min(60000, Math.max(4000, Math.round(budget)))
       : DEFAULT_CONFIG.contextTokenBudget,
+    maxToolCalls: typeof maxToolCalls === "number" && Number.isFinite(maxToolCalls)
+      ? Math.min(300, Math.max(20, Math.round(maxToolCalls)))
+      : DEFAULT_MAX_TOOL_CALLS,
+    maxToolRounds: typeof maxToolRounds === "number" && Number.isFinite(maxToolRounds)
+      ? Math.min(120, Math.max(10, Math.round(maxToolRounds)))
+      : DEFAULT_MAX_TOOL_ROUNDS,
     rememberApiKey: config.rememberApiKey === true,
     lockCanvasDuringRun: config.lockCanvasDuringRun !== false,
   };

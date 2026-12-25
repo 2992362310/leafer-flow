@@ -72,6 +72,10 @@ TypeScript 暂留 6.x 最新版 6.0.3：最新 `vue-tsc 3.3.13` 仍依赖 TypeSc
 
 命令集合通过 `CommandRegistry.executeBatch()`（及 `batch.execute` 命令）提供原子批处理：按序执行、失败回滚到批前快照并汇总逐条结果与 `rolledBack` / `rollbackFailed` 状态；Agent/MCP 仍保持「每工具独立事务、已提交工具不跨模型请求回滚」，`Editor.isInTransaction` 保证嵌套批处理不会破坏外层事务。
 
+复杂画布下每轮快照按广度优先取前 24 个节点 / 32 条连线，并附 `nodeCount` / `edgeCount` / `nodeKinds` / `groupCount` / `groups` 概览；`get_canvas_info` 提供 `offset_nodes` / `offset_edges` 分页（返回 `nextOffsetNodes` / `nextOffsetEdges`）、`query` / `ids` 过滤与 `related_node_ids` 关联连线查询，`search_elements` 支持省略关键词分页与 `kind` 过滤。`agent-skills.ts` 的 `large_canvas` 技能指导模型先读结构概览再分页/过滤定位，避免凭截断快照推断全貌。
+
+长任务边界由 `AgentConfig.maxToolCalls`（默认 100，20–300）和 `maxToolRounds`（默认 40，10–120）控制，任一触顶即暂停并保留已完成修改，暂停消息给出成功/失败计数，发送「继续」时注入续跑提示并以最新画布快照接着做。单轮工具循环内按单次请求的 token 估算判断是否需要精炼历史（最多 2 次），并对较早的工具结果做有界压缩（保留消息顺序与 `tool_call_id`，最近 24 条保持原文），避免长轮次或复杂画布触发重复无效精炼。`getContextUsage()` 仍按累计注入的画布快照轮次展示总用量。
+
 ### MCP
 
 `packages/mcp/src/bridge.ts` 管理回环 WebSocket 鉴权、会话目录和超时/取消；`server.ts` 使用官方 SDK 发布工具与资源；`index.ts` 负责 stdio 和本机令牌文件。`protocol.ts` 是浏览器与服务共享的动态工具描述符和消息契约。

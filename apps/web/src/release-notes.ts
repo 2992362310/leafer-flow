@@ -1,9 +1,12 @@
 /** Bump `id` whenever a user-facing update ships. */
 export const APP_RELEASE = {
-  id: "2026-12-25.3",
-  title: "坐标边界统一与批处理完善",
-  summary: "统一缩放下的坐标换算与选区过滤，补齐事务化批处理命令并同步 Agent 提示词与技能。",
+  id: "2026-12-25.4",
+  title: "Agent 长任务与复杂画布能力增强",
+  summary: "补齐 Agent 长轮次上限、续跑与上下文有界能力，并让复杂画布可分页、可过滤、可定位。",
   highlights: [
+    "Agent 单轮工具调用上限与工具请求轮次上限可在设置中调整（默认 100 次 / 40 轮，最高 300 次 / 120 轮）；触顶暂停时给出成功与失败计数，发送“继续”会按最新画布快照补做未完成步骤",
+    "复杂画布下 Agent 每轮快照改为层级优先遍历并附节点类型、分组与规模概览；get_canvas_info 支持分页、关键词/ID 过滤与按节点查关联连线，search_elements 支持分页与 kind 过滤，新增 large_canvas 工作流技能",
+    "长轮次内按单次请求实际 token 判断自动精炼，并对较早的工具结果做有界压缩（保留 tool_call_id 配对），避免复杂画布与长任务撑爆模型上下文",
     "命令集合新增事务化批处理入口 batch.execute：一组命令作为单个历史事务执行，失败自动回滚到批前快照并给出逐条结果与回滚状态",
     "框选、全选、按类型选择与右键命中统一过滤 Leafer 多选辅助元素 SimulateElement，缩放下批量选中、拖动与编辑大小不再互相干扰",
     "坐标换算统一收敛到 core 的 clientToPagePoint / worldToPagePoint / pageToWorldPoint，修复缩放下拖拽创建、画布搜索、缩略图、右键粘贴与解锁的错位",

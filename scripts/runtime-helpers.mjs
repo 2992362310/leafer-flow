@@ -43,6 +43,17 @@ Object.defineProperty(SHARED_DEPS, './persistent', {
     return persistentModule;
   },
 });
+let agentConfigModule = null;
+const agentConfigLimits = {
+  get DEFAULT_MAX_TOOL_CALLS() {
+    if (!agentConfigModule) agentConfigModule = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-config.ts');
+    return agentConfigModule.DEFAULT_MAX_TOOL_CALLS;
+  },
+  get DEFAULT_MAX_TOOL_ROUNDS() {
+    if (!agentConfigModule) agentConfigModule = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-config.ts');
+    return agentConfigModule.DEFAULT_MAX_TOOL_ROUNDS;
+  },
+};
 
 /**
  * Transpiled output + V8 code cache are persisted per source file so that each
@@ -386,7 +397,7 @@ function loadMcpBrowser(globals = {}, toolModule = loadAgentTools()) {
 
 function createAgentService(globals = {}, toolModule = { getAgentTools: () => [] }) {
   const { AgentService, parseToolResult } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
-    './agent-config': { isConfigValid: () => true, getApiEndpoint: () => 'https://example.test/chat/completions' },
+    './agent-config': { ...agentConfigLimits, isConfigValid: () => true, getApiEndpoint: () => 'https://example.test/chat/completions' },
     './agent-tools': toolModule,
     './agent-client': { requestChat: (...args) => service.requestChat(...args) },
     './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
@@ -559,4 +570,4 @@ function withTimeout(promise, ms, label) {
   return Promise.race([promise, guard]).finally(() => clearTimeout(timer));
 }
 
-export { loadModule, uiVue, builtinRequire, coreRequire, createHistory, createDocumentRuntime, createNodeProjection, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient, createPluginManager, createEmitter, createAutoSave, createEditor, withTimeout, transpiledSource, detectInstantiatedClasses, createPanelRegistry };
+export { loadModule, uiVue, builtinRequire, coreRequire, createHistory, createDocumentRuntime, createNodeProjection, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient, createPluginManager, createEmitter, createAutoSave, createEditor, withTimeout, transpiledSource, detectInstantiatedClasses, createPanelRegistry, agentConfigLimits };

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onUnmounted, ref, watch } from "vue";
-import { AGENT_PROVIDERS, type AgentConfig, isConfigValid } from "./agent-config";
+import { AGENT_PROVIDERS, DEFAULT_MAX_TOOL_CALLS, DEFAULT_MAX_TOOL_ROUNDS, type AgentConfig, isConfigValid } from "./agent-config";
 import { testToolCalling } from "./agent-client";
 
 interface Props {
@@ -114,36 +114,19 @@ async function handleTest() {
     </label>
 
     <!-- API Key -->
-    <label class="form-control w-full">
+    <div class="form-control w-full">
       <div class="label p-1">
         <span class="label-text text-xs">API Key{{ localConfig.provider === 'ollama' ? '（可选）' : '' }}</span>
       </div>
       <div class="settings-key">
-        <input
-          v-model="localConfig.apiKey"
-          :type="showApiKey ? 'text' : 'password'"
-          placeholder="粘贴 sk-... 后保存即可"
-          autocomplete="off"
-          spellcheck="false"
-          class="input input-bordered input-xs w-full"
-        />
-        <button
-          v-if="localConfig.apiKey"
-          type="button"
-          class="settings-key-clear"
-          title="清除密钥"
-          aria-label="清除密钥"
-          @click="clearApiKey"
-        >
+        <input v-model="localConfig.apiKey" :type="showApiKey ? 'text' : 'password'" placeholder="粘贴 sk-... 后保存即可"
+          autocomplete="off" spellcheck="false" class="input input-bordered input-xs w-full" />
+        <button v-if="localConfig.apiKey" type="button" class="settings-key-clear" title="清除密钥" aria-label="清除密钥"
+          @click="clearApiKey">
           <Icon name="clear" class="h-3.5 w-3.5" aria-hidden="true" />
         </button>
-        <button
-          type="button"
-          class="settings-key-toggle"
-          :title="showApiKey ? '隐藏密钥' : '显示密钥'"
-          :aria-label="showApiKey ? '隐藏密钥' : '显示密钥'"
-          @click="showApiKey = !showApiKey"
-        >
+        <button type="button" class="settings-key-toggle" :title="showApiKey ? '隐藏密钥' : '显示密钥'"
+          :aria-label="showApiKey ? '隐藏密钥' : '显示密钥'" @click="showApiKey = !showApiKey">
           <Icon :name="showApiKey ? 'hidden' : 'visible'" class="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
@@ -160,7 +143,7 @@ async function handleTest() {
           }}
         </span>
       </div>
-    </label>
+    </div>
 
     <!-- 模型 -->
     <label class="form-control w-full">
@@ -209,6 +192,32 @@ async function handleTest() {
         class="range range-xs" />
       <div class="label p-1">
         <span class="label-text-alt text-[10px] opacity-50">超过预算自动精炼旧对话，建议 8000-20000</span>
+      </div>
+    </label>
+
+    <!-- 单轮工具调用上限 -->
+    <label class="form-control w-full">
+      <div class="label p-1">
+        <span class="label-text text-xs">单轮工具调用上限</span>
+        <span class="label-text-alt text-xs">{{ localConfig.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS }}</span>
+      </div>
+      <input v-model.number="localConfig.maxToolCalls" type="range" min="20" max="300" step="10"
+        class="range range-xs" />
+      <div class="label p-1">
+        <span class="label-text-alt text-[10px] opacity-50">长任务可调高，达到上限会暂停并保留已完成修改，发送“继续”接着执行</span>
+      </div>
+    </label>
+
+    <!-- 单轮工具请求轮次上限 -->
+    <label class="form-control w-full">
+      <div class="label p-1">
+        <span class="label-text text-xs">单轮工具请求轮次上限</span>
+        <span class="label-text-alt text-xs">{{ localConfig.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS }}</span>
+      </div>
+      <input v-model.number="localConfig.maxToolRounds" type="range" min="10" max="120" step="5"
+        class="range range-xs" />
+      <div class="label p-1">
+        <span class="label-text-alt text-[10px] opacity-50">与调用次数上限任一触顶即暂停，避免长任务失控</span>
       </div>
     </label>
 

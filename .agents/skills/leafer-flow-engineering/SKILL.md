@@ -291,5 +291,7 @@ When authoring or reviewing Agent capabilities:
 4. rely on the per-round live snapshot derived from `DocumentStore.snapshot()`; use `get_canvas_info`, `get_selection_info`, and `search_elements` only for on-demand details (truncated summaries, exact endpoints, or external-change notices)
 5. use stable document IDs in later Agent turns; never rely on array positions or names as selectors
 6. keep conversation history anchored by `documentId` and `revision` from tool results and refinement summaries; never cache canvas copies in the Agent layer, and count every injected snapshot round in the context token budget
+7. bound long single turns with configurable `maxToolCalls` / `maxToolRounds`, in-loop token-budget refinement (based on a single request's tokens, not cumulative snapshot rounds) and compaction of older tool results (never drop `tool_call_id` pairing); on pause report success/failure counts and guide the next turn with a resume hint based on the latest snapshot
+8. for complex canvases, prefer breadth-first bounded snapshots plus `get_canvas_info` pagination (`offset_nodes` / `offset_edges`, `query` / `ids`, `related_node_ids`) and paginated `search_elements` over assuming the truncated snapshot shows the whole document
 
 The catalog is runtime-owned and may grow independently of this skill.

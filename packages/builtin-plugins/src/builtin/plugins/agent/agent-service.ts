@@ -1,6 +1,6 @@
 import type Editor from "@leafer-flow/core/editor";
 import { ACTION_NAME } from "@leafer-flow/core/constants";
-import { type AgentConfig, isConfigValid } from "./agent-config";
+import { DEFAULT_MAX_TOOL_CALLS, DEFAULT_MAX_TOOL_ROUNDS, type AgentConfig, isConfigValid } from "./agent-config";
 import { getAgentTools, validateToolArguments } from "./agent-tools";
 import { requestChat, type ChatMessage, type ToolCall } from "./agent-client";
 import { validateUserAnswer, waitForUserAnswer, type AgentToolContext, type UserAnswer, type UserQuestion } from "./agent-question";
@@ -173,13 +173,14 @@ const SYSTEM_PROMPT = `你是 Leafer Flow 编辑器的 AI 助手，使用工具�
 - 只有真实工具调用能修改画布，不得用文字模拟“工具执行”或声称未调用工具的操作成功。
 - 参数名必须逐字使用 Schema 中的键，不要翻译或添加参数；校验失败后按错误提示修正，不要原样重复。
 - 画布真相只有一份：每轮请求都会自动附带一份带 documentId 和 revision 的实时画布快照，工具结果也带有执行后的 documentId 和 revision。不要为了“了解画布”或“复查刚做的操作”重复调用 get_canvas_info；工具成功后的下一轮快照就是最新结果。
-- 只在以下情况按需查询：快照标记 truncated 时按关键词用 search_elements 定位具体目标；需要精确核对未列出的节点、选区或端点时用 get_canvas_info 或 get_selection_info；工具失败、部分成功，或收到“画布状态已变化”提示时再核对。不得把截断摘要未列出当作目标不存在。
+- 只在以下情况按需查询：快照标记 truncated 时按关键词或 kind 用 search_elements 定位具体目标，或用 get_canvas_info 的 offset_nodes/offset_edges 逐页遍历、related_node_ids 查关联连线、ids 精确取节点；复杂画布先用快照里的 nodeKinds/groups 判断规模与层级，再分页或过滤查询，不要凭前 24 条推断全貌或重复拉取同一页。需要精确核对未列出的节点、选区或端点时用 get_canvas_info 或 get_selection_info；工具失败、部分成功，或收到“画布状态已变化”提示时再核对。不得把截断摘要未列出当作目标不存在。
 - 若出现“画布状态已变化”提示，说明画布曾被本轮对话之外的操作修改；以随请求附带的当前快照为准，只修复差异，不要重复执行整批操作或已成功的工具。
 - 关键内容（业务步骤、分支条件或绘制范围）缺失时，先 ask_user 确认；需求已明确时直接执行，不要为了配色等次要细节反复提问。
 - 模板不是默认绘制方式。仅在用户明确要求使用模板，或已确认预设模板的节点和关系符合需求时使用 insert_template；不能仅凭主题相近就套用，不要先插入无关模板再解释。
 - 定制流程按用户的实际步骤和分支组织节点；重复节点优先 batch_create_shapes，显式设置间距，避免节点重叠。
 - 按节点宽高预留间隔，再使用 connect_elements 连接文档 ID；不要用普通箭头覆盖节点。完成后以工具返回和下一轮快照核对文字、关系和布局。
 - 多步骤任务先用一两句话说明绘制思路，然后继续调用工具完成创建、连接和检查，不要只给计划，也不要逐步等待用户批准。
+- 长任务优先用批量工具减少轮次，按阶段依据最新快照核对进度；若因上限暂停，续跑时只补做未完成步骤，不重复已成功的工具。
 - 复杂任务先 list_skills/get_skill 读取相应工作流；能力及参数通过 list_tools/get_tool_details 查询。
 - 关键需求不明确时调用 ask_user，提供简短问题和 2-6 个选项，允许用户补充文字；multiple=true 支持多选。
 - ask_user 必须单独调用，等待真实用户回答后再继续，不得代替用户回答或与画布修改放在同一批。
@@ -210,11 +211,27 @@ const VERIFY_PROMPT = `核对上下文精炼是否忠实于原始对话。只输
 - 措辞简化、细节省略不算问题；不要要求摘要复述工具调用过程。
 - issues 最多 5 条，每条不超过 60 字，合计不超过 300 字；没有问题就给 "issues": []。`;
 
-const MAX_TOOL_CALLS = 100;
-const MAX_TOOL_ROUNDS = 40;
+function getToolCallLimit(config?: { maxToolCalls?: number }): number {
+  const value = config?.maxToolCalls;
+  return typeof value === "number" && Number.isInteger(value) && value >= 20 && value <= 300
+    ? value
+    : DEFAULT_MAX_TOOL_CALLS;
+}
+
+function getToolRoundLimit(config?: { maxToolRounds?: number }): number {
+  const value = config?.maxToolRounds;
+  return typeof value === "number" && Number.isInteger(value) && value >= 10 && value <= 120
+    ? value
+    : DEFAULT_MAX_TOOL_ROUNDS;
+}
 const SUMMARY_PREFIX = "[上下文精炼]";
 const MAX_DIGEST_CHARS = 1800;
 const DEFAULT_CONTEXT_TOKEN_BUDGET = 12000;
+const LIMIT_PAUSE_MARKER = "达到安全上限";
+const MAX_VERBOSE_TOOL_RESULTS = 24;
+const MAX_TOOL_RESULT_CHARS = 800;
+const MAX_COMPACTED_RESULT_CHARS = 160;
+const COMPACTED_RESULT_SUFFIX = "…（结果已压缩）";
 
 function shortenText(text: string, limit: number): string {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -527,6 +544,27 @@ export class AgentService {
     }
   }
 
+  /**
+   * Bound older tool-result payloads inside a long single turn. Message order and
+   * tool_call_id stay intact so OpenAI/Anthropic tool-call pairing remains valid,
+   * while the model still sees the most recent results verbatim.
+   */
+  private compactTurnToolResults() {
+    let recent = 0;
+    for (let index = this.history.length - 1; index >= 0; index--) {
+      const message = this.history[index];
+      if (message.role !== "tool") continue;
+      recent++;
+      if (recent <= MAX_VERBOSE_TOOL_RESULTS) continue;
+      const parsed = parseToolResult(message.content);
+      if (parsed.result.length <= MAX_TOOL_RESULT_CHARS || parsed.result.endsWith(COMPACTED_RESULT_SUFFIX)) continue;
+      message.content = JSON.stringify({
+        ...parsed,
+        result: `${parsed.result.slice(0, MAX_COMPACTED_RESULT_CHARS)}${COMPACTED_RESULT_SUFFIX}`,
+      });
+    }
+  }
+
   private startOperation() {
     if (this.operation) throw new Error("已有请求正在执行");
     this.operation = new AbortController();
@@ -589,6 +627,13 @@ export class AgentService {
     };
   }
 
+  private getCurrentRequestTokens(): number {
+    return estimateTokens(SYSTEM_PROMPT)
+      + estimateTokens(this.getCanvasContext())
+      + estimateTokens(JSON.stringify(this.toolsSchema))
+      + estimateMessagesTokens(this.history);
+  }
+
   private async refineHistory(signal: AbortSignal, force = false, verify = false): Promise<CompressResult> {
     if (this.history.length < 2) return { success: true, message: "上下文较短，无需精炼" };
 
@@ -606,7 +651,7 @@ export class AgentService {
       }
     } else {
       const reserve = estimateTokens(SYSTEM_PROMPT)
-        + estimateTokens(this.getCanvasContext()) * Math.max(1, this.requestRounds)
+        + estimateTokens(this.getCanvasContext())
         + estimateTokens(JSON.stringify(this.toolsSchema))
         + 1500;
       const limit = Math.max(1000, getContextTokenBudget(this.config) - reserve);
@@ -695,13 +740,21 @@ export class AgentService {
       throw new Error("请先在设置中配置厂商、API 地址、模型及所需密钥。");
     }
     const operation = this.startOperation();
+    const lastAssistant = [...this.history].reverse().find((message) => message.role === "assistant");
+    const resumeHint = lastAssistant?.content.includes(LIMIT_PAUSE_MARKER)
+      && /^\s*(继续|continue|接着|续做|接着做)/i.test(userMessage)
+      ? "\n[任务续跑] 上轮因安全上限暂停，已完成的修改均已保留；以随附的最新画布快照为准，只补做未完成的步骤，不要重复已成功的工具。"
+      : "";
     this.history.push({ role: "user", content: userMessage });
     this.trimHistory();
     const checkpointHistory = () => callbacks.onHistoryUpdate?.(this.getHistory());
     checkpointHistory();
+    const maxToolCalls = getToolCallLimit(this.config);
+    const maxToolRounds = getToolRoundLimit(this.config);
     const allToolCalls: ToolCallResult[] = [];
     let toolCallCount = 0;
     let toolRoundCount = 0;
+    let autoRefinements = 0;
     let mutatedCanvas = false;
 
     try {
@@ -726,7 +779,7 @@ export class AgentService {
         // so the same notice is not repeated on every tool round.
         if (changeNotice) this.acknowledgedAnchor = currentAnchor;
         const messages: ChatMessage[] = [
-          { role: "system", content: SYSTEM_PROMPT + canvasContext + (changeNotice ? `\n${changeNotice}` : "") },
+          { role: "system", content: SYSTEM_PROMPT + canvasContext + resumeHint + (changeNotice ? `\n${changeNotice}` : "") },
           ...this.history,
         ];
         const { content, toolCalls } = await requestChat(this.config, messages, {
@@ -770,7 +823,7 @@ export class AgentService {
             success: false,
             result: "操作未执行。",
           };
-          if (toolCallCount >= MAX_TOOL_CALLS) {
+          if (toolCallCount >= maxToolCalls) {
             result = {
               name: preview.name,
               arguments: preview.arguments,
@@ -861,12 +914,25 @@ export class AgentService {
             tool_call_id: toolCall.id,
             content: JSON.stringify(result),
           });
+          this.compactTurnToolResults();
           checkpointHistory();
           callbacks.onToolResult?.(result);
         }
-        if (toolCallCount >= MAX_TOOL_CALLS || toolRoundCount >= MAX_TOOL_ROUNDS) {
-          const limitMessage = `本轮已执行 ${toolCallCount} 次工具调用、${toolRoundCount} 轮工具请求，达到安全上限，已暂停。已完成的修改予以保留，可发送“继续”完成剩余任务。`;
+        // Long single turns accumulate tool results inside this turn as well;
+        // refine before the next model request so the context stays bounded.
+        if (this.getCurrentRequestTokens() > getContextTokenBudget(this.config) && autoRefinements < 2) {
+          autoRefinements++;
+          // Sequential refinement must finish before the next model request in this tool loop.
+          // eslint-disable-next-line no-await-in-loop
+          const refined = await this.refineHistory(operation.signal);
+          if (refined.success && refined.summary) checkpointHistory();
+        }
+        if (toolCallCount >= maxToolCalls || toolRoundCount >= maxToolRounds) {
+          const succeeded = allToolCalls.filter((call) => call.success).length;
+          const failed = allToolCalls.length - succeeded;
+          const limitMessage = `本轮已执行 ${toolCallCount} 次工具调用、${toolRoundCount} 轮工具请求，${LIMIT_PAUSE_MARKER}，已暂停（成功 ${succeeded} 项，失败 ${failed} 项）。已完成的修改予以保留，可发送“继续”从最新画布快照接着完成剩余步骤，不要重复已成功的工具。`;
           this.history.push({ role: "assistant", content: limitMessage });
+          checkpointHistory();
           return { content: limitMessage, toolCalls: allToolCalls, warning: limitMessage };
         }
       }

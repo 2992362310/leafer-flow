@@ -34,6 +34,8 @@ const REQUIRED_TARGET_IDS_PARAMETER: ToolParameter = {
 
 const MAX_CANVAS_INFO_NODES = 80;
 const MAX_CANVAS_INFO_EDGES = 100;
+const MAX_OFFSET = 2000;
+const MAX_SEARCH_LIMIT = 200;
 
 function findNodeText(node: DocumentNode): string {
   if (typeof node.data.text === "string") return node.data.text;
@@ -44,37 +46,86 @@ function findNodeText(node: DocumentNode): string {
   return "";
 }
 
-function summarizeCanvasNodes(nodes: DocumentNode[], limit = MAX_CANVAS_INFO_NODES) {
+function getDirectNodeText(node: DocumentNode): string {
+  if (typeof node.data.text === "string") return node.data.text;
+  return String(node.children.find((child) => child.type === "Text")?.data.text ?? "");
+}
+
+function matchesNodeQuery(node: DocumentNode, query: string): boolean {
+  if (!query) return true;
+  const name = String(node.data.name ?? "");
+  return [node.type, String(node.data.kind ?? ""), name, getDirectNodeText(node)].some((value) =>
+    String(value ?? "").toLowerCase().includes(query),
+  );
+}
+
+interface CanvasNodeQuery {
+  limit?: number;
+  offset?: number;
+  query?: string;
+  ids?: string[];
+}
+
+function normalizeOffset(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(MAX_OFFSET, Math.max(0, Math.floor(value)))
+    : 0;
+}
+
+/**
+ * Breadth-first summary so a bounded snapshot reveals root structure before
+ * deeply nested children; all matching nodes are counted for overview/pagination.
+ */
+function summarizeCanvasNodes(nodes: DocumentNode[], options: CanvasNodeQuery | number = {}) {
+  const query = typeof options === "number" ? {} : options;
+  const limit = query.limit ?? (typeof options === "number" ? options : MAX_CANVAS_INFO_NODES);
+  const offset = normalizeOffset(query.offset);
+  const keyword = String(query.query ?? "").trim().toLowerCase();
+  const wantedIds = query.ids ? new Set(query.ids) : undefined;
   const summaries: Array<Record<string, unknown>> = [];
   let total = 0;
+  let matched = 0;
   const labels = new Map<string, string>();
-  const visit = (items: DocumentNode[], parentId: string | null) => {
-    for (const node of items) {
+  const kinds: Record<string, number> = {};
+  const groups: Array<{ id: string; name?: string; childCount: number }> = [];
+  let groupCount = 0;
+  const queue: Array<{ node: DocumentNode; parentId: string | null }> = nodes.map((node) => ({ node, parentId: null }));
+  for (let index = 0; index < queue.length; index++) {
+    const { node, parentId } = queue[index];
+    if (node.label) {
+      const label = findNodeText(node);
+      if (label) labels.set(node.label.edgeId, label.slice(0, 100));
+    }
+    if ((!wantedIds || wantedIds.has(node.id)) && matchesNodeQuery(node, keyword)) {
       total++;
-      if (node.label) {
-        const label = findNodeText(node);
-        if (label) labels.set(node.label.edgeId, label.slice(0, 100));
+      const key = String(node.data.kind ?? node.type);
+      kinds[key] = (kinds[key] ?? 0) + 1;
+      if (node.children.length) {
+        groupCount++;
+        const name = String(node.data.name ?? "");
+        if (groups.length < 20) groups.push({ id: node.id, ...(name ? { name } : {}), childCount: node.children.length });
       }
-      if (summaries.length < limit) {
+      if (matched >= offset && summaries.length < limit) {
         const { x, y, width, height, kind, name } = node.data;
+        const text = findNodeText(node);
         summaries.push({
           id: node.id,
           parentId,
           type: node.type,
           ...(typeof kind === "string" ? { kind } : {}),
           ...(typeof name === "string" ? { name } : {}),
-          ...(findNodeText(node) ? { text: findNodeText(node).slice(0, 160) } : {}),
+          ...(text ? { text: text.slice(0, 160) } : {}),
           ...(typeof x === "number" ? { x } : {}),
           ...(typeof y === "number" ? { y } : {}),
           ...(typeof width === "number" ? { width } : {}),
           ...(typeof height === "number" ? { height } : {}),
         });
       }
-      visit(node.children, node.id);
+      matched++;
     }
-  };
-  visit(nodes, null);
-  return { summaries, total, labels };
+    for (const child of node.children) queue.push({ node: child, parentId: node.id });
+  }
+  return { summaries, total, labels, kinds, groups, groupCount };
 }
 
 function getTargetIds(editor: Editor, args: Record<string, unknown>): string[] {
@@ -796,12 +847,17 @@ const AGENT_TOOLS: AgentTool[] = [
     name: "get_canvas_info",
     category: "canvas",
     mcp: { readOnly: true },
-    description: "获取有限量的画布逻辑节点、文字、文档坐标、连线端点及当前选区，绘制或验证前使用。坐标不受视图缩放影响；大画布结果会截断，可继续按关键词搜索具体节点。",
+    description: "获取画布逻辑节点、文字、文档坐标、连线端点及当前选区，绘制或验证前使用。坐标不受视图缩放影响；支持按关键词/文档 ID/分页查询节点与连线，大画布用 offset_nodes/offset_edges 逐页遍历，用 related_node_ids 查指定节点的关联连线。",
     parameters: {
       type: "object",
       properties: {
         max_nodes: { type: "integer", minimum: 1, maximum: MAX_CANVAS_INFO_NODES, description: "最多返回多少节点，默认 80" },
         max_edges: { type: "integer", minimum: 1, maximum: MAX_CANVAS_INFO_EDGES, description: "最多返回多少连线，默认 100" },
+        offset_nodes: { type: "integer", minimum: 0, maximum: MAX_OFFSET, description: "节点分页起点，默认 0" },
+        offset_edges: { type: "integer", minimum: 0, maximum: MAX_OFFSET, description: "连线分页起点，默认 0" },
+        query: { type: "string", description: "按文字、name、kind 或类型过滤节点" },
+        ids: { type: "array", items: { type: "string" }, description: "只返回指定稳定文档 ID 的节点" },
+        related_node_ids: { type: "array", items: { type: "string" }, description: "只返回端点连到这些节点 ID 的连接线" },
       },
       required: [],
     },
@@ -809,11 +865,28 @@ const AGENT_TOOLS: AgentTool[] = [
       const document = editor.document.snapshot();
       const maxNodes = typeof args.max_nodes === "number" ? args.max_nodes : MAX_CANVAS_INFO_NODES;
       const maxEdges = typeof args.max_edges === "number" ? args.max_edges : MAX_CANVAS_INFO_EDGES;
-      const { summaries: nodes, total: nodeCount, labels } = summarizeCanvasNodes(document.nodes, maxNodes);
+      const offsetNodes = normalizeOffset(args.offset_nodes);
+      const offsetEdges = normalizeOffset(args.offset_edges);
+      const { summaries: nodes, total: nodeCount, labels, kinds, groups, groupCount } = summarizeCanvasNodes(document.nodes, {
+        limit: maxNodes,
+        offset: offsetNodes,
+        query: typeof args.query === "string" ? args.query : undefined,
+        ids: Array.isArray(args.ids) ? args.ids.filter((id): id is string => typeof id === "string") : undefined,
+      });
       const scale = editor.app.tree.scaleX || 1;
       const zoomPercent = Math.round(scale * 100);
       const selectedIds = [...new Set((editor.app.editor.list ?? []).map((element) => editor.renderer.getId(element)))];
-      const edges = document.edges.slice(0, maxEdges).map((edge) => ({
+      const relatedIds = Array.isArray(args.related_node_ids)
+        ? new Set(args.related_node_ids.filter((id): id is string => typeof id === "string"))
+        : undefined;
+      const endpointId = (endpoint: unknown): string =>
+        endpoint && typeof endpoint === "object" && "nodeId" in endpoint && typeof endpoint.nodeId === "string"
+          ? endpoint.nodeId
+          : "";
+      const matchingEdges = relatedIds
+        ? document.edges.filter((edge) => relatedIds.has(endpointId(edge.from)) || relatedIds.has(endpointId(edge.to)))
+        : document.edges;
+      const edges = matchingEdges.slice(offsetEdges, offsetEdges + maxEdges).map((edge) => ({
         id: edge.id,
         parentId: edge.parentId,
         from: edge.from,
@@ -821,16 +894,24 @@ const AGENT_TOOLS: AgentTool[] = [
         routeType: edge.data.routeType ?? document.settings.connectorRouteType ?? "orthogonal",
         ...(labels.has(edge.id) ? { label: labels.get(edge.id) } : {}),
       }));
+      const truncatedNodes = nodeCount > offsetNodes + nodes.length;
+      const truncatedEdges = matchingEdges.length > offsetEdges + edges.length;
       return JSON.stringify({
         documentId: document.id,
         rootNodeCount: document.nodes.length,
         nodeCount,
         edgeCount: document.edges.length,
+        matchedEdgeCount: matchingEdges.length,
         zoomPercent,
         selectedIds,
+        nodeKinds: kinds,
+        groupCount,
+        groups,
         nodes,
         edges,
-        truncated: nodeCount > nodes.length || document.edges.length > edges.length,
+        ...(truncatedNodes ? { nextOffsetNodes: offsetNodes + nodes.length } : {}),
+        ...(truncatedEdges ? { nextOffsetEdges: offsetEdges + edges.length } : {}),
+        truncated: truncatedNodes || truncatedEdges,
       });
     },
   },
@@ -891,54 +972,65 @@ const AGENT_TOOLS: AgentTool[] = [
     category: "canvas",
     mcp: { readOnly: true },
     description:
-      "按文字、节点类型、kind 或名称搜索文档逻辑节点，返回可用于修改和连接的稳定文档 ID。最多返回 100 个结果。",
+      "按文字、节点类型、kind 或名称搜索文档逻辑节点，返回可用于修改和连接的稳定文档 ID；省略 query 时可按 offset/limit 分页遍历，支持 kind 过滤。",
     parameters: {
       type: "object",
       properties: {
         query: {
           type: "string",
-          description: "搜索关键词，匹配元素的文字内容、name 或 tag",
+          description: "搜索关键词，匹配元素的文字内容、name、kind 或类型；省略时匹配全部节点",
         },
+        kind: { type: "string", description: "按节点 kind 精确过滤" },
+        offset: { type: "integer", minimum: 0, maximum: MAX_OFFSET, description: "分页起点，默认 0" },
+        limit: { type: "integer", minimum: 1, maximum: MAX_SEARCH_LIMIT, description: "最多返回多少结果，默认 100" },
       },
-      required: ["query"],
+      required: [],
     },
     execute: (editor, args) => {
-      const query = String(args.query || "").toLowerCase();
-      if (!query) throw new Error("请提供搜索关键词");
-
+      const query = String(args.query ?? "").trim().toLowerCase();
+      const kind = String(args.kind ?? "").trim().toLowerCase();
+      const offset = normalizeOffset(args.offset);
+      const limit = typeof args.limit === "number" && Number.isFinite(args.limit)
+        ? Math.min(MAX_SEARCH_LIMIT, Math.max(1, Math.floor(args.limit)))
+        : 100;
       const matches: Array<Record<string, unknown>> = [];
       let total = 0;
-      const visit = (nodes: DocumentNode[]) => {
-        for (const node of nodes) {
-          const text = String(
-            node.data.text ?? node.children.find((child) => child.type === "Text")?.data.text ?? "",
-          );
+      let seen = 0;
+      const queue: Array<{ node: DocumentNode; parentId: string | null }> =
+        editor.document.snapshot().nodes.map((node) => ({ node, parentId: null }));
+      for (let index = 0; index < queue.length; index++) {
+        const { node, parentId } = queue[index];
+        if (
+          (!kind || String(node.data.kind ?? "").toLowerCase() === kind) &&
+          matchesNodeQuery(node, query)
+        ) {
+          const text = getDirectNodeText(node);
           const name = String(node.data.name ?? "");
-          if (
-            [node.type, node.data.kind, name, text].some((value) =>
-              String(value ?? "")
-                .toLowerCase()
-                .includes(query),
-            )
-          ) {
-            total++;
-            if (matches.length < 100)
-              matches.push({
-                id: node.id,
-                type: node.type,
-                name,
-                text: text.slice(0, 100),
-                x: node.data.x ?? 0,
-                y: node.data.y ?? 0,
-                width: node.data.width,
-                height: node.data.height,
-              });
+          if (seen >= offset && matches.length < limit) {
+            matches.push({
+              id: node.id,
+              parentId,
+              type: node.type,
+              name,
+              text: text.slice(0, 100),
+              x: node.data.x ?? 0,
+              y: node.data.y ?? 0,
+              width: node.data.width,
+              height: node.data.height,
+            });
           }
-          visit(node.children);
+          seen++;
+          total++;
         }
-      };
-      visit(editor.document.snapshot().nodes);
-      return JSON.stringify({ matches, total, truncated: total > matches.length });
+        for (const child of node.children) queue.push({ node: child, parentId: node.id });
+      }
+      const truncated = total > offset + matches.length;
+      return JSON.stringify({
+        matches,
+        total,
+        truncated,
+        ...(truncated ? { nextOffset: offset + matches.length } : {}),
+      });
     },
   },
   {

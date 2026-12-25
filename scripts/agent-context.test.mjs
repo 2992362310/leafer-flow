@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadModule, uiVue, createAgentService } from './runtime-helpers.mjs';
+import { loadModule, uiVue, createAgentService, agentConfigLimits } from './runtime-helpers.mjs';
 
 test('agent trims complete turns, repairs pending calls and refines a valid transcript', async () => {
   const service = createAgentService();
@@ -43,7 +43,7 @@ test('agent panel restores the current per-document history format', () => {
   const storage = new Map([['leafer-flow.plugin.agent.history.doc-1', raw]]);
   const { useAgentChat } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/useAgentChat.ts', {
     vue: { ...uiVue, onUnmounted() { } },
-    './agent-config': { loadAgentConfig: () => ({ maxHistoryMessages: 20 }), isConfigValid: () => true },
+    './agent-config': { ...agentConfigLimits, loadAgentConfig: () => ({ maxHistoryMessages: 20 }), isConfigValid: () => true },
     './agent-service': { AgentService: function AgentService() { return service; }, parseToolResult: content => service.parseToolResult(content) },
     './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
   }, {
@@ -61,7 +61,7 @@ test('agent panel restores the current per-document history format', () => {
 
 test('agent token estimator and local refinement keep decisions and unfinished work', () => {
   const module = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
-    './agent-config': { isConfigValid: () => true },
+    './agent-config': { ...agentConfigLimits, isConfigValid: () => true },
     './agent-tools': { getAgentTools: () => [], validateToolArguments() { } },
     './agent-client': { requestChat: async () => ({ content: '', toolCalls: [] }) },
     './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
@@ -180,7 +180,7 @@ function createAnchoredAgentService(document, tools = [], requestChat = async ()
     autoSave: { async flush() { } },
   };
   const module = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
-    './agent-config': { isConfigValid: () => true },
+    './agent-config': { ...agentConfigLimits, isConfigValid: () => true },
     './agent-tools': { getAgentTools: () => tools, validateToolArguments() { } },
     './agent-client': { requestChat: (...args) => requestChat(...args) },
     './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
@@ -260,6 +260,30 @@ test('agent context usage counts every injected canvas snapshot round', () => {
   service.requestRounds = 4;
   const rounds = service.getContextUsage();
   assert.equal(rounds.tokens - usage.tokens, 3 * module.estimateTokens(canvasContext));
+});
+
+test('agent does not waste refinement calls when only cumulative canvas rounds exceed the budget', async () => {
+  const requests = [];
+  let refineCalls = 0;
+  const service = createAgentService();
+  service.updateConfig({ ...service.config, contextTokenBudget: 12000, maxToolCalls: 12, maxToolRounds: 12 });
+  service.getCanvasContext = () => '画布节点摘要'.repeat(600);
+  service.requestChat = async (_config, messages) => {
+    const system = messages[0].content;
+    requests.push(system);
+    if (system.includes('把旧对话精炼成结构化上下文')) {
+      refineCalls++;
+      return { content: '{}', toolCalls: [] };
+    }
+    return {
+      content: '',
+      toolCalls: [{ id: `call-${requests.length}`, type: 'function', function: { name: 'test', arguments: '{}' } }],
+    };
+  };
+  service.executeToolCall = async () => ({ name: 'test', arguments: {}, success: true, result: 'ok' });
+  await service.processMessage('处理复杂画布');
+  assert.equal(refineCalls, 0);
+  assert.ok(service.getContextUsage().tokens > 12000, 'cumulative canvas rounds still exceed the budget');
 });
 
 test('agent refinement preserves the last document anchor in its summary', async () => {
