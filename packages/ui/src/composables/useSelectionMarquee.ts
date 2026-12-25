@@ -61,12 +61,13 @@ export function useSelectionMarquee({
   }
 
   function handleMarqueeDown(evt: PointerEvent, container: HTMLElement) {
-    if (!editor.value || evt.button !== 0) return;
+    const currentEditor = editor.value;
+    if (!currentEditor || evt.button !== 0) return;
     if (selectedTool.value && selectedTool.value !== TOOL_NAME.SELECT) return;
     if (evt.target !== container) return;
 
     const point = getCanvasPoint(evt, container);
-    if (isPointOnSelectableItem(point)) return;
+    if (isPointOnSelectableItem(point, currentEditor)) return;
 
     marqueeStart = point;
     marqueeDragging = true;
@@ -88,34 +89,63 @@ export function useSelectionMarquee({
     marqueeDragging = false;
 
     const point = getCanvasPoint(evt, container);
-    const x = Math.min(marqueeStart.x, point.x);
-    const y = Math.min(marqueeStart.y, point.y);
     const width = Math.abs(point.x - marqueeStart.x);
     const height = Math.abs(point.y - marqueeStart.y);
     marquee.value.active = false;
 
     if (width < MARQUEE_MIN_SIZE && height < MARQUEE_MIN_SIZE) return;
-    selectWithinBounds({ x, y, width, height });
+    // The visual overlay uses viewport pixels; hit testing uses page/document space.
+    selectWithinBounds(viewportRectToPageBounds(editor.value, marqueeStart, point), editor.value);
   }
 
-  function isPointOnSelectableItem(point: { x: number; y: number }) {
-    if (!editor.value) return false;
+  /** Viewport CSS pixels -> Leafer page/doc space, cancelling zoom and pan. */
+  function toPagePoint(currentEditor: Editor, point: { x: number; y: number }) {
+    const tree = currentEditor.app.tree as (typeof currentEditor.app.tree & {
+      getPagePoint?: (world: { x: number; y: number }) => { x: number; y: number };
+    });
+    if (tree?.getPagePoint) return tree.getPagePoint(point);
+    const scaleX = tree?.scaleX || 1;
+    const scaleY = tree?.scaleY || scaleX;
+    return {
+      x: (point.x - (tree?.x ?? 0)) / scaleX,
+      y: (point.y - (tree?.y ?? 0)) / scaleY,
+    };
+  }
 
-    const items = collectSelectableItems((editor.value.app.tree.children || []) as IUI[]);
+  function viewportRectToPageBounds(
+    currentEditor: Editor,
+    start: { x: number; y: number },
+    end: { x: number; y: number },
+  ) {
+    const from = toPagePoint(currentEditor, start);
+    const to = toPagePoint(currentEditor, end);
+    return {
+      x: Math.min(from.x, to.x),
+      y: Math.min(from.y, to.y),
+      width: Math.abs(to.x - from.x),
+      height: Math.abs(to.y - from.y),
+    };
+  }
+
+  function isPointOnSelectableItem(point: { x: number; y: number }, currentEditor: Editor) {
+    const pagePoint = toPagePoint(currentEditor, point);
+    const items = collectSelectableItems((currentEditor.app.tree.children || []) as IUI[]);
     return items.some((item) => {
       const box = item.getBounds("box", "page");
       return (
-        point.x >= box.x &&
-        point.x <= box.x + box.width &&
-        point.y >= box.y &&
-        point.y <= box.y + box.height
+        pagePoint.x >= box.x &&
+        pagePoint.x <= box.x + box.width &&
+        pagePoint.y >= box.y &&
+        pagePoint.y <= box.y + box.height
       );
     });
   }
 
-  function selectWithinBounds(bounds: { x: number; y: number; width: number; height: number }) {
-    if (!editor.value) return;
-    const items = collectSelectableItems((editor.value.app.tree.children || []) as IUI[]);
+  function selectWithinBounds(
+    bounds: { x: number; y: number; width: number; height: number },
+    currentEditor: Editor,
+  ) {
+    const items = collectSelectableItems((currentEditor.app.tree.children || []) as IUI[]);
     const selected = items.filter((item) => {
       const box = item.getBounds("box", "page");
       return (
@@ -127,7 +157,7 @@ export function useSelectionMarquee({
     });
 
     if (!selected.length) return;
-    editor.value.app.editor.select(selected);
+    currentEditor.app.editor.select(selected);
     onLog?.(`框选 ${selected.length} 个元素`, "info");
   }
 

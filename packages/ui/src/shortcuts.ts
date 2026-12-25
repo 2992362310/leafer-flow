@@ -4,7 +4,7 @@ import { TOOL_NAME } from "@leafer-flow/core/constants";
 import { getShortcutConfig } from "@leafer-flow/core/core/shortcut-config";
 
 type ToolHandler = (cmd: IExecuteCommand) => void;
-type ActionHandler = (action: string) => void;
+type ActionHandler = (action: string) => void | Promise<void>;
 type ToolShortcutResolver = (key: string) => string | undefined;
 
 interface ShortcutOptions {
@@ -19,9 +19,20 @@ export function useEditorShortcuts(options: ShortcutOptions) {
   const config = getShortcutConfig();
   let currentTool: string = TOOL_NAME.SELECT;
 
+  const runAction = (action: string) => {
+    try {
+      void Promise.resolve(onAction(action)).catch((error) => {
+        console.error(`执行快捷键操作失败: ${action}`, error);
+      });
+    } catch (error) {
+      console.error(`执行快捷键操作失败: ${action}`, error);
+    }
+  };
+
   const handleKeydown = (e: KeyboardEvent) => {
-    const target = e.target as HTMLElement;
-    if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) {
+    if (e.isComposing) return;
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
       return;
     }
 
@@ -29,9 +40,15 @@ export function useEditorShortcuts(options: ShortcutOptions) {
     const entry = config.getByKey(key);
 
     if (entry) {
+      // Repeated keydown would fire destructive actions (e.g. Delete) many times;
+      // arrow-key nudging below intentionally stays repeatable.
+      if (e.repeat) {
+        e.preventDefault();
+        return;
+      }
       if (entry.type === "action") {
         e.preventDefault();
-        onAction(entry.action);
+        runAction(entry.action);
       } else if (entry.type === "tool") {
         const activeTool = resolveToolShortcut?.(key);
         if (entry.action === TOOL_NAME.SELECT || activeTool === entry.action) {
@@ -44,6 +61,7 @@ export function useEditorShortcuts(options: ShortcutOptions) {
 
     const resolvedTool = resolveToolShortcut?.(key);
     if (resolvedTool) {
+      if (e.repeat) return;
       e.preventDefault();
       switchTool(resolvedTool);
       return;
@@ -53,10 +71,10 @@ export function useEditorShortcuts(options: ShortcutOptions) {
     if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
       const delta = e.shiftKey ? 10 : 1;
-      if (e.key === "ArrowLeft") onAction(`nudgeLeft:${delta}`);
-      if (e.key === "ArrowRight") onAction(`nudgeRight:${delta}`);
-      if (e.key === "ArrowUp") onAction(`nudgeUp:${delta}`);
-      if (e.key === "ArrowDown") onAction(`nudgeDown:${delta}`);
+      if (e.key === "ArrowLeft") runAction(`nudgeLeft:${delta}`);
+      if (e.key === "ArrowRight") runAction(`nudgeRight:${delta}`);
+      if (e.key === "ArrowUp") runAction(`nudgeUp:${delta}`);
+      if (e.key === "ArrowDown") runAction(`nudgeDown:${delta}`);
       return;
     }
   };
@@ -96,14 +114,8 @@ function normalizeKey(e: KeyboardEvent): string {
   if (e.altKey) parts.push("alt");
 
   let key = e.key.toLowerCase();
-  // 特殊键名映射
-  if (key === "escape") key = "escape";
-  else if (key === "delete") key = "delete";
-  else if (key === "backspace") key = "backspace";
-  else if (key === "arrowleft") key = "arrowleft";
-  else if (key === "arrowright") key = "arrowright";
-  else if (key === "arrowup") key = "arrowup";
-  else if (key === "arrowdown") key = "arrowdown";
+  // Keep key names aligned with ShortcutHelp's capture normalization.
+  if (key === " ") key = "space";
 
   // 如果有修饰键，不重复添加
   if (parts.length > 0 && !parts.includes(key)) {

@@ -1,10 +1,11 @@
 import type Editor from "../editor";
+import { getSelectedDocumentIds } from "./do-delete";
 
 export function doUnGroup(editor: Editor): { success: boolean; message: string } {
-    const selected = editor.app.editor.list ?? [];
-    if (!selected.length) return { success: false, message: "未选择任何元素" };
+    const ids = getSelectedDocumentIds(editor);
+    if (!ids.length) return { success: false, message: "未选择任何元素" };
     try {
-        const result = editor.documentCommands.ungroupElements(selected.map((item) => editor.renderer.getId(item)));
+        const result = editor.documentCommands.ungroupElements(ids);
         const released = result.ids.flatMap((id) => {
             const node = editor.renderer.getNode(id);
             return node ? [node] : [];

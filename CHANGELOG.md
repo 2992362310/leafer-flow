@@ -9,6 +9,10 @@
 
 ### Fixed
 
+- **浮动面板释放后不再有吸附感**：`useDraggable` 新增 `rightInset`，`PanelShell` 传入右侧停靠栏预留宽度 `DOCK_RAIL_INSET`；面板初始化与 `rail → float` 释放时各校正一次位置，避免浮动面板右边缘压到 `z-40` 停靠栏下方、拖动松手又被 clamp 回右边缘而看起来像吸回停靠栏。
+- **快捷键全链路加固**：`useEditorShortcuts` 与 `useEditorCommands.handleAction` 捕获同步及异步命令异常并写入事件日志；补齐 `space` 规范化、IME `isComposing` 与长按重复按键防护（方向键微移保留连发）；`ShortcutHelp` 捕获区按键不再冒泡到画布，同动作多键合并显示、Mac 显示 `⌘`；`ShortcutConfig.setShortcut` 新增绑定保留 action 类型。
+- **删除与选区操作边界统一**：`doDelete` 抽出 `getSelectedDocumentIds` / `tryClearEditorSelection`，选区清理失败不再把成功删除误报为「删除操作失败」，失败原因按 `message` 提取；剪贴板、对齐、翻转、格式刷、编组、层级、微移等选区驱动 action 全部只向文档命令传递真实文档 ID，内部运行时元素不再产生伪 ID。
+- **缩放/平移下框选命中错位**：`useSelectionMarquee` 视觉框仍用视口像素，命中测试改用 `tree.getPagePoint()` 换算到 page/doc 坐标，2 倍缩放加平移下不再误选或漏选。
 - **更新提醒改为固定底部按钮布局**：`AppUpdateNotice` 改为标题栏固定、正文独立滚动、按钮条固定在底部的纵向三段式，宽窄屏按钮位置一致且随时可点；正文滚动条对齐 `AgentChatPanel` 的主题细滚动条规范，Chrome/Edge/Safari 下也不再出现默认粗滚动条。
 - **连线不再偏移或绕远**：`chooseBestPortPair` 的默认端口偏好此前落在候选网格第一个值 `0.25`，使上下正对节点一律连在 1/4 宽处；现改为默认偏好居中并加小幅居中偏置。`getRoutingObstacles` 此前只排除端点祖先，内部文字/渲染子节点在膨胀后伸进相邻节点的窄间隙、触发障碍绕行；现同时排除端点后代，紧贴的上下节点保持居中直连。
 - **面板不再调不出来**：右上角收纳栏此前只列出"已固定"的面板，而事件日志、状态信息本来就没有任何其它入口——收进栏后就再也调不出来。现在收纳栏列出**全部可用面板**（宿主面板在前、插件面板在后），未打开的淡化显示、点一下就能调出，固定后的图标可拖拽排序。栏改为两列，18 个图标不再竖排过长。

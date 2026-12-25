@@ -1,4 +1,5 @@
 import type Editor from "../editor";
+import { getSelectedDocumentIds } from "./do-delete";
 
 export function doNudge(
   editor: Editor,
@@ -6,12 +7,12 @@ export function doNudge(
   dy: number,
 ): { success: boolean; message: string } {
   try {
-    const list = editor.app.editor.list ?? [];
-    if (!list.length) {
+    const ids = getSelectedDocumentIds(editor);
+    if (!ids.length) {
       return { success: false, message: "未选中元素" };
     }
 
-    const moved = editor.documentCommands.moveElements(list.map((item) => editor.renderer.getId(item)), dx, dy);
+    const moved = editor.documentCommands.moveElements(ids, dx, dy);
 
     if (!moved) {
       return { success: false, message: "选中元素不可移动" };

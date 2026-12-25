@@ -1,4 +1,4 @@
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import type { PanelId, PanelMode, PanelPlacement } from "@leafer-flow/core/api/panel";
 import { useDraggable, type DragBoundaryMode } from "./useDraggable";
 import { usePanelDock } from "./usePanelDock";
@@ -11,6 +11,8 @@ export interface PanelControllerOptions {
   panelHeight?: number;
   /** 浮动面板拖到视口边缘时的策略，默认仅防止出界。 */
   boundary?: DragBoundaryMode;
+  /** 右侧固定 UI（停靠栏）预留宽度。 */
+  rightInset?: number;
   /** @deprecated 使用 `boundary: "snap"` 代替。 */
   snapToViewport?: boolean;
 }
@@ -25,10 +27,11 @@ export function usePanelController(panelId: PanelId, options: PanelControllerOpt
   const saved = dock.getPanelPosition(panelId);
   const initial = saved ?? options.initialPosition ?? { x: 24, y: 96 };
 
-  const { position, isDragging, startDrag, consumeDrag } = useDraggable({
+  const { position, isDragging, startDrag, consumeDrag, clampToViewport } = useDraggable({
     initialX: initial.x,
     initialY: initial.y,
     boundary: options.boundary ?? (options.snapToViewport ? "snap" : "clamp"),
+    rightInset: options.rightInset ?? 0,
     snapThreshold: 16,
     panelWidth: options.panelWidth ?? 288,
     panelHeight: options.panelHeight ?? 360,
@@ -38,6 +41,12 @@ export function usePanelController(panelId: PanelId, options: PanelControllerOpt
 
   const mode = computed<PanelMode>(() => dock.getPanelMode(panelId));
   const placement = computed<PanelPlacement>(() => dock.getPanelPlacement(panelId));
+
+  // 旧版本保存的位置可能压到停靠栏；初始化与从栏内释放时各校正一次。
+  if (options.rightInset) clampToViewport();
+  watch(placement, (next, previous) => {
+    if (previous === "rail" && next === "float") clampToViewport();
+  });
   const meta = computed(() => dock.getPanelMeta(panelId));
   const isFloat = computed(() => placement.value === "float");
   const isFlyout = computed(() => placement.value === "rail" && mode.value === "flyout");

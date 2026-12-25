@@ -15,6 +15,9 @@ export interface PanelPosition {
 /** 操作工具面板：固定停靠在右侧栏，且永远排在第一位。 */
 export const ACTION_BAR_PANEL_ID = "action-bar";
 
+/** 右侧停靠栏占用的水平空间（含外边距），浮动面板拖拽/释放时必须让开。 */
+export const DOCK_RAIL_INSET = 96;
+
 /** 由面板注册表派生的入口使用这个命令前缀，UI 直接转成 togglePanel。 */
 export const PANEL_COMMAND_PREFIX = "panel:";
 

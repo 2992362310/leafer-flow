@@ -291,7 +291,76 @@ test('shortcut catalog covers every default shortcut action', () => {
         assert.ok(catalog.SHORTCUT_CATALOG[action], `缺少快捷键目录项: ${action}`);
     }
 
+    const config = new ShortcutConfig();
+    assert.equal(config.setShortcut('custom.action', 'k'), true);
+    assert.equal(config.getByKey('k').type, 'action', ' newly bound actions keep action type');
+    assert.equal(config.setShortcut(coreConstants.ACTION_NAME.DELETE, 'space'), true);
+    assert.equal(config.getByKey('space').type, 'action');
+    assert.equal(config.getByKey('v').type, 'tool', ' existing tool shortcuts keep their type');
+
     // 目录外的动作落到「其他」分组，不会静默消失。
     assert.equal(catalog.getShortcutCatalogEntry('unknown.action').group, '其他');
     assert.equal(catalog.sortShortcutGroups(['其他', '通用', '绘图工具']).join(','), '通用,绘图工具,其他');
+});
+
+const marqueeWindowListeners = [];
+
+test('selection marquee converts viewport coordinates to page space under zoom and pan', () => {
+    const { useSelectionMarquee } = loadModule('packages/ui/src/composables/useSelectionMarquee.ts', {
+        vue: uiVue,
+        '@leafer-flow/core/constants': { TOOL_NAME: { SELECT: 'select' } },
+        '@leafer-flow/core/utils/selection': { collectSelectableItems: items => items },
+    }, {
+        window: {
+            addEventListener(name, handler) { marqueeWindowListeners.push({ name, handler }); },
+            removeEventListener() { },
+        },
+    });
+    const listeners = { down: [], move: [], up: [] };
+    const container = {
+        getBoundingClientRect: () => ({ left: 0, top: 0 }),
+        addEventListener(name, handler) { if (name === 'pointerdown') listeners.down.push(handler); },
+        removeEventListener() { },
+    };
+    const windowListeners = marqueeWindowListeners;
+    const makeNode = (id, x, y, width, height) => ({
+        id,
+        getBounds: () => ({ x, y, width, height }),
+    });
+    const nodeA = makeNode('a', 20, 20, 80, 40);
+    const nodeB = makeNode('b', 200, 0, 100, 60);
+    let selected = [];
+    const editor = {
+        app: {
+            view: container,
+            tree: {
+                scaleX: 2, scaleY: 2, x: 100, y: 50,
+                getPagePoint: point => ({ x: (point.x - 100) / 2, y: (point.y - 50) / 2 }),
+                children: [nodeA, nodeB],
+            },
+            editor: { select(items) { selected = items; } },
+        },
+    };
+    const cleanups = [];
+    useSelectionMarquee({
+        editor: uiVue.ref(editor),
+        selectedTool: uiVue.ref('select'),
+        addCleanup: cleanup => cleanups.push(cleanup),
+    }).bind(editor);
+    assert.equal(listeners.down.length, 1);
+    const onDown = listeners.down[0];
+    const onMove = windowListeners.find(entry => entry.name === 'pointermove')?.handler;
+    const onUp = windowListeners.find(entry => entry.name === 'pointerup')?.handler;
+    assert.ok(onMove && onUp);
+
+    // 起点落在节点 A 的视口区域时不应启动框选（命中测试也在 page 空间）。
+    onDown({ button: 0, target: container, clientX: 200, clientY: 120 });
+    assert.equal(selected.length, 0);
+
+    // 视口矩形 110..350 对应 page 5..125，只应命中节点 A，不应带出节点 B。
+    onDown({ button: 0, target: container, clientX: 110, clientY: 60 });
+    onMove({ clientX: 350, clientY: 180 });
+    onUp({ clientX: 350, clientY: 180 });
+    assert.deepEqual(selected.map(item => item.id), ['a']);
+    cleanups.forEach(cleanup => cleanup());
 });

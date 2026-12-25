@@ -344,6 +344,7 @@ test('format painter reads and applies document styles instead of mutating Leafe
     '../document/model': {},
     '../editor': {},
     '../core/builtin-node-types': { FLOW_NODE_DOCUMENT_TYPE: 'leafer-flow.flow-node' },
+    './do-delete': loadModule('packages/core/src/action/do-delete.ts'),
   });
   editor.app.editor.list = [runtime.get('source')];
   assert.equal(painter.doFormatPainterCopy(editor).success, true);

@@ -90,9 +90,18 @@ export function useEditorCommands({
     // 命令如果控制某个面板，日志条目带上面板 id，方便从日志跳回面板。
     const panelId = currentEditor.commands.get(action)?.panelId;
     logRef.value?.addLog({ message: `执行操作: ${action}`, panelId });
-    const result = await currentEditor.commands.execute(action);
-    logResult(result, result.warning, panelId);
-    if (result.refreshZoom) refreshEditorStats(currentEditor);
+    try {
+      const result = await currentEditor.commands.execute(action);
+      logResult(result, result.warning, panelId);
+      if (result.refreshZoom) refreshEditorStats(currentEditor);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message
+        : error && typeof error === "object" && "message" in error
+          ? String((error as { message?: unknown }).message)
+          : "未知错误";
+      logRef.value?.addLog({ message: `执行操作失败: ${reason}`, level: "error", panelId });
+      console.error(`执行操作失败: ${action}`, error);
+    }
   }
 
   function resetToSelectTool() {

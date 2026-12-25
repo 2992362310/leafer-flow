@@ -1,6 +1,7 @@
 import type { DocumentEdge, DocumentNode } from "../document/model";
 import type Editor from "../editor";
 import { FLOW_NODE_DOCUMENT_TYPE } from "../core/builtin-node-types";
+import { getSelectedDocumentIds } from "./do-delete";
 
 interface StyleSnapshot {
     fill?: string;
@@ -37,9 +38,9 @@ export function clearCopiedStyle(editor: Editor): void {
 }
 
 export function doFormatPainterCopy(editor: Editor): { success: boolean; message: string } {
-    const selected = editor.app.editor.list ?? [];
-    if (!selected.length) return { success: false, message: "请先选中一个元素" };
-    const id = editor.renderer.getId(selected[0]!);
+    const ids = getSelectedDocumentIds(editor);
+    if (!ids.length) return { success: false, message: "请先选中一个元素" };
+    const id = ids[0]!;
     const document = editor.document.snapshot();
     const node = findNode(document.nodes, id);
     const edge = document.edges.find((item) => item.id === id);
@@ -51,8 +52,8 @@ export function doFormatPainterCopy(editor: Editor): { success: boolean; message
 export function doFormatPainterApply(editor: Editor): { success: boolean; message: string } {
     const copiedStyle = copiedStyles.get(editor);
     if (!copiedStyle) return { success: false, message: "请先复制样式（Ctrl+Alt+C）" };
-    const selected = editor.app.editor.list ?? [];
-    if (!selected.length) return { success: false, message: "请先选中要应用样式的元素" };
+    const ids = getSelectedDocumentIds(editor);
+    if (!ids.length) return { success: false, message: "请先选中要应用样式的元素" };
     const patch = {
         fill: copiedStyle.fill,
         stroke: copiedStyle.stroke,
@@ -66,10 +67,10 @@ export function doFormatPainterApply(editor: Editor): { success: boolean; messag
         text_align: copiedStyle.textAlign,
         text_color: copiedStyle.textColor,
     };
-    editor.documentCommands.updatePresentation(selected.map((item) => editor.renderer.getId(item)), patch);
+    editor.documentCommands.updatePresentation(ids, patch);
     copiedStyles.delete(editor);
     notifyFormatBrushChanged(editor);
-    return { success: true, message: `已应用样式到 ${selected.length} 个元素` };
+    return { success: true, message: `已应用样式到 ${ids.length} 个元素` };
 }
 
 function findNode(nodes: DocumentNode[], id: string): DocumentNode | undefined {

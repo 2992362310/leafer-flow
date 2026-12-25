@@ -327,6 +327,7 @@ test('draggable boundary modes clamp or snap only when configured', () => {
     });
     return {
       position: drag.position,
+      clampToViewport: drag.clampToViewport,
       ended: () => ended,
       press: (x, y) => drag.startDrag({ clientX: x, clientY: y, preventDefault() { } }),
       move: (x, y) => listeners.get('mousemove')({ clientX: x, clientY: y }),
@@ -360,7 +361,59 @@ test('draggable boundary modes clamp or snap only when configured', () => {
   snap.move(100, 20);
   snap.release();
   assert.equal(snap.position.value.y, 8, 'snap 模式保留显式边缘吸附');
+
+  const inset = createRuntime({ rightInset: 96, initialX: 1200 - 260 - 40 });
+  inset.press(inset.position.value.x, 100);
+  inset.move(5000, 100);
+  inset.release();
+  assert.equal(inset.position.value.x, 1200 - 260 - 96 - 8, ' 右边界为停靠栏预留空间，不会压到栏下');
 });
+
+test('undocking a panel from the rail clears the dock rail instead of sticking to it', async () => {
+  const listeners = new Map();
+  const storage = new Map();
+  const window = {
+    innerWidth: 1200,
+    innerHeight: 800,
+    localStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+    },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() { },
+  };
+  const document = {
+    addEventListener(type, handler) { listeners.set(type, handler); },
+    removeEventListener(type) { listeners.delete(type); },
+  };
+  const { createPanelDock, DOCK_RAIL_INSET } = loadModule('packages/ui/src/composables/usePanelDock.ts', { vue: uiVue }, { window });
+  const dock = createPanelDock();
+  const { usePanelController } = loadModule('packages/ui/src/composables/usePanelController.ts', {
+    vue: uiVue,
+    './useDraggable': loadModule('packages/ui/src/composables/useDraggable.ts', {
+      vue: { ...uiVue, onUnmounted() { } },
+    }, { window, document }),
+    './usePanelDock': { usePanelDock: () => dock },
+  }, { window, document });
+
+  dock.syncPanels([{ id: 'connector-panel', label: '连线中心', icon: 'draw_arrow' }]);
+  dock.dockPanel('connector-panel');
+  const panel = usePanelController('connector-panel', {
+    initialPosition: { x: 1200 - 380, y: 120 },
+    panelWidth: 340,
+    panelHeight: 520,
+    rightInset: DOCK_RAIL_INSET,
+  });
+  const clearX = 1200 - 340 - DOCK_RAIL_INSET - 8;
+  assert.equal(panel.position.value.x, clearX, ' initial position stays clear of the dock rail');
+
+  dock.setPanelPosition('connector-panel', { x: 1200 - 380, y: 120 });
+  dock.undockPanel('connector-panel');
+  await uiVue.nextTick();
+  assert.equal(panel.position.value.x, clearX, ' releasing from rail clears the dock rail');
+  assert.equal(dock.getPanelPlacement('connector-panel'), 'float');
+});
+
 
 test('connector tool starts drawing instead of opening the connector panel', () => {
   const { useEditorCommands } = loadModule('packages/ui/src/composables/useEditorCommands.ts', {
@@ -473,6 +526,181 @@ test('clearing editor selection prefers Leafer native cancel', () => {
   };
   clearEditorSelection(editor);
   assert.equal(canceled, 1);
+});
+
+function createShortcutHarness() {
+  const coreConstants = loadModule('packages/core/src/constants.ts');
+  const toolShortcuts = loadModule('packages/core/src/core/tool-shortcuts.ts', { '../constants': coreConstants });
+  const { getShortcutConfig } = loadModule('packages/core/src/core/shortcut-config.ts', {
+    '../constants': coreConstants,
+    './tool-shortcuts': toolShortcuts,
+  }, {
+    localStorage: { getItem: () => null, setItem() { } },
+    window: { dispatchEvent() { } },
+    Event: Object,
+  });
+
+  let keydown;
+  const { useEditorShortcuts } = loadModule('packages/ui/src/shortcuts.ts', {
+    vue: { onMounted(fn) { fn(); }, onUnmounted() { } },
+    '@leafer-flow/core/types': {},
+    '@leafer-flow/core/constants': { TOOL_NAME: coreConstants.TOOL_NAME },
+    '@leafer-flow/core/core/shortcut-config': { getShortcutConfig },
+  }, {
+    window: {
+      addEventListener(type, fn) { if (type === 'keydown') keydown = fn; },
+      removeEventListener() { },
+    },
+  });
+  return { coreConstants, getShortcutConfig, useEditorShortcuts, keydown: (event) => keydown(event) };
+}
+
+test('Delete and Backspace shortcuts dispatch the delete action', () => {
+  const { coreConstants, useEditorShortcuts, keydown } = createShortcutHarness();
+
+  const actions = [];
+  useEditorShortcuts({ onTool() { }, onAction: (action) => actions.push(action) });
+  for (const key of ['Delete', 'Backspace']) {
+    let prevented = false;
+    keydown({ key, target: { tagName: 'BODY', isContentEditable: false }, preventDefault() { prevented = true; } });
+    assert.equal(prevented, true, `${key} is intercepted by the canvas shortcut handler`);
+  }
+  let preventedWithoutTarget = false;
+  keydown({ key: 'Delete', target: null, preventDefault() { preventedWithoutTarget = true; } });
+  assert.equal(preventedWithoutTarget, true, ' missing event target must not break the shortcut handler');
+  assert.deepEqual(actions, [
+    coreConstants.ACTION_NAME.DELETE,
+    coreConstants.ACTION_NAME.DELETE,
+    coreConstants.ACTION_NAME.DELETE,
+  ]);
+});
+
+test('delete succeeds even when clearing a stale Leafer selection throws', () => {
+  const { doDelete } = loadModule('packages/core/src/action/do-delete.ts');
+  let removed;
+  const editor = {
+    app: {
+      editor: {
+        list: [{ __id: 'node-1' }],
+        cancel() { throw new Error('stale selection'); },
+      },
+    },
+    document: { snapshot: () => ({ nodes: [{ id: 'node-1', children: [] }], edges: [] }) },
+    renderer: { getId: (node) => node['__id'] },
+    documentCommands: {
+      remove(ids) { removed = ids; return ids.length; },
+    },
+  };
+  const originalError = console.error;
+  console.error = () => { };
+  try {
+    const result = doDelete(editor);
+    assert.equal(result.success, true, ' selection cleanup must not turn a committed delete into a failure');
+    assert.equal(result.message, '已删除 1 个元素');
+    assert.equal(JSON.stringify(removed), JSON.stringify(['node-1']));
+  } finally {
+    console.error = originalError;
+  }
+});
+
+test('delete surfaces the original command error in its failure message', () => {
+  const { doDelete } = loadModule('packages/core/src/action/do-delete.ts');
+  const editor = {
+    app: { editor: { list: [{ __id: 'node-1' }], cancel() { } } },
+    document: { snapshot: () => ({ nodes: [{ id: 'node-1', children: [] }], edges: [] }) },
+    renderer: { getId: (node) => node['__id'] },
+    documentCommands: { remove() { throw new Error('projection failed'); } },
+  };
+  const originalError = console.error;
+  console.error = () => { };
+  try {
+    const result = doDelete(editor);
+    assert.equal(result.success, false);
+    assert.equal(result.message, '删除操作失败: projection failed');
+  } finally {
+    console.error = originalError;
+  }
+});
+
+test('selection-driven actions only receive stable document ids', () => {
+  const deletion = loadModule('packages/core/src/action/do-delete.ts');
+  const { doNudge } = loadModule('packages/core/src/action/do-nudge.ts', { './do-delete': deletion });
+  const { doToggleLock } = loadModule('packages/core/src/action/do-layer.ts', { './do-delete': deletion });
+  let moved;
+  let locked;
+  const editor = {
+    app: { editor: { list: [{ __id: 'node-1' }, { __id: 'internal-1' }, { __id: 'node-1' }] } },
+    document: { snapshot: () => ({ nodes: [{ id: 'node-1', children: [] }], edges: [] }) },
+    renderer: { getId: (node) => node['__id'] },
+    documentCommands: {
+      moveElements(ids) { moved = ids; return ids.length; },
+      setElementState(ids) { locked = ids; return ids.length; },
+    },
+  };
+  assert.equal(JSON.stringify(deletion.getSelectedDocumentIds(editor)), JSON.stringify(['node-1']));
+  assert.equal(doNudge(editor, 1, 0).success, true);
+  assert.equal(doToggleLock(editor, true).success, true);
+  assert.equal(JSON.stringify(moved), JSON.stringify(['node-1']));
+  assert.equal(JSON.stringify(locked), JSON.stringify(['node-1']));
+});
+
+test('shortcut handler respects IME composition, key repeat and space normalization', () => {
+  const { coreConstants, getShortcutConfig, useEditorShortcuts, keydown } = createShortcutHarness();
+  assert.equal(getShortcutConfig().setShortcut(coreConstants.ACTION_NAME.DELETE, 'space'), true);
+  const actions = [];
+  useEditorShortcuts({ onTool() { }, onAction: (action) => actions.push(action) });
+  const evt = (extra = {}) => ({ target: { tagName: 'BODY', isContentEditable: false }, preventDefault() { }, ...extra });
+
+  keydown(evt({ key: ' ', isComposing: true }));
+  keydown(evt({ key: 'Delete', repeat: true }));
+  assert.equal(actions.length, 0, ' IME composition and repeated delete are ignored');
+  keydown(evt({ key: ' ' }));
+  assert.deepEqual(actions, [coreConstants.ACTION_NAME.DELETE], ' custom space shortcut triggers');
+  keydown(evt({ key: 'ArrowLeft', repeat: true }));
+  assert.equal(actions.at(-1), 'nudgeLeft:1', ' arrow nudging stays repeatable');
+});
+
+test('shortcut handler swallows rejected async actions', async () => {
+  const { useEditorShortcuts, keydown } = createShortcutHarness();
+  useEditorShortcuts({ onTool() { }, onAction: () => Promise.reject(new Error('boom')) });
+  const originalError = console.error;
+  const errors = [];
+  console.error = (...args) => errors.push(args);
+  try {
+    assert.doesNotThrow(() => keydown({ key: 'Delete', target: null, preventDefault() { } }));
+    await new Promise((resolve) => setImmediate(resolve));
+  } finally {
+    console.error = originalError;
+  }
+  assert.equal(errors.length, 1, ' async shortcut failure is reported instead of unhandled');
+});
+
+test('handleAction logs command failures with their original message', async () => {
+  const { useEditorCommands } = loadModule('packages/ui/src/composables/useEditorCommands.ts', {
+    '../shortcuts': { useEditorShortcuts: () => ({ syncCurrentTool() { } }) },
+    '@leafer-flow/core/constants': { TOOL_NAME: { DRAW_ARROW: 'draw_arrow', SELECT: 'select' } },
+  });
+  const logs = [];
+  const originalError = console.error;
+  console.error = () => { };
+  try {
+    const commands = useEditorCommands({
+      editor: { value: { commands: {
+        get: () => ({ panelId: 'layer-panel' }),
+        async execute() { throw new Error('projection failed'); },
+      } } },
+      logRef: { value: { addLog(entry) { logs.push(entry); } } },
+      activeTool: { value: 'select' },
+      toolShortcuts: { value: {} },
+      refreshEditorStats() { },
+    });
+    await commands.handleAction('delete');
+  } finally {
+    console.error = originalError;
+  }
+  assert.equal(logs.at(-1).message, '执行操作失败: projection failed');
+  assert.equal(logs.at(-1).level, 'error');
+  assert.equal(logs.at(-1).panelId, 'layer-panel');
 });
 
 test('editor syncs connector workbench settings from document changes', async () => {

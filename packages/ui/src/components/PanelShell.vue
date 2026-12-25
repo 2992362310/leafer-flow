@@ -3,6 +3,7 @@ import { computed } from "vue";
 import type { PanelId } from "@leafer-flow/core/api/panel";
 import type { IconName } from "../assets/icons";
 import { usePanelController } from "../composables/usePanelController";
+import { DOCK_RAIL_INSET } from "../composables/usePanelDock";
 import type { DragBoundaryMode } from "../composables/useDraggable";
 
 interface PanelSizing {
@@ -78,8 +79,9 @@ const resolvedSizing = computed(() => {
 const panel = usePanelController(props.panelId, {
   initialPosition: props.initialPosition,
   panelWidth: resolvedSizing.value.floatWidth,
-  panelHeight: resolvedSizing.value.snapHeight,
-  boundary: props.boundary,
+    panelHeight: resolvedSizing.value.snapHeight,
+    boundary: props.boundary,
+    rightInset: DOCK_RAIL_INSET,
 });
 
 const { mode, isFloat, isFlyout, isCollapsed, isDocked } = panel;

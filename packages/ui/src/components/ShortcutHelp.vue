@@ -58,15 +58,19 @@ onUnmounted(() => window.removeEventListener(SHORTCUT_CONFIG_CHANGED_EVENT, refr
 
 function getKeyForAction(action: string): string {
   void shortcutRevision.value;
-  const key = config.getByAction(action);
-  return key ? formatKey(key) : "—";
+  const keys = config.getAll()
+    .filter((entry) => entry.action === action && entry.key)
+    .map((entry) => formatKey(entry.key));
+  return keys.length ? keys.join(" / ") : "—";
 }
+
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 function formatKey(key: string): string {
   return key
     .split("+")
     .map((part) => {
-      if (part === "ctrl") return "Ctrl";
+      if (part === "ctrl") return isMac ? "⌘" : "Ctrl";
       if (part === "shift") return "Shift";
       if (part === "alt") return "Alt";
       if (part === "escape") return "Esc";
@@ -93,7 +97,12 @@ function startEdit(action: string) {
 }
 
 function handleCaptureKey(e: KeyboardEvent) {
-  if (!editingAction.value) return;
+  // The capture box is focusable; keys pressed here must never reach the canvas shortcuts.
+  if (!editingAction.value) {
+    e.stopPropagation();
+    if (editing.value) e.preventDefault();
+    return;
+  }
   e.preventDefault();
   e.stopPropagation();
 

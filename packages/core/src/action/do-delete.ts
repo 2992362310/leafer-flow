@@ -35,26 +35,41 @@ export function clearEditorSelection(editor: Editor) {
   else selection.target = undefined;
 }
 
+function describeError(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === "object" && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && message) return message;
+  }
+  return "未知错误";
+}
+
+/** Resolve the current Leafer selection to stable document ids, dropping internal/runtime-only elements. */
+export function getSelectedDocumentIds(editor: Editor): string[] {
+  const list = (editor.app.editor.list ?? []) as IUI[];
+  if (!list.length) return [];
+  const knownIds = getDocumentIds(editor.document.snapshot());
+  return Array.from(new Set(
+    list
+      .map((element) => editor.renderer.getId(element))
+      .filter((id) => knownIds.has(id)),
+  ));
+}
+
+/** Selection cleanup is best-effort: a stale Leafer selection must not turn a committed delete into a failure. */
+export function tryClearEditorSelection(editor: Editor) {
+  try {
+    clearEditorSelection(editor);
+  } catch (error) {
+    console.error("清理删除后的选区失败", error);
+  }
+}
+
 export function doDelete(editor: Editor): { success: boolean; message: string } {
   try {
-    const list = (editor.app.editor.list ?? []) as IUI[];
-    if (!list.length) {
-      return {
-        success: false,
-        message: "未选择元素",
-      };
-    }
-
-    // `renderer.getId()` creates a fresh id for unknown runtime elements, so
-    // only ids that exist in the document may be passed to the delete command.
-    const knownIds = getDocumentIds(editor.document.snapshot());
-    const ids = Array.from(new Set(
-      list
-        .map((element) => editor.renderer.getId(element))
-        .filter((id) => knownIds.has(id)),
-    ));
+    const ids = getSelectedDocumentIds(editor);
     if (!ids.length) {
-      clearEditorSelection(editor);
+      tryClearEditorSelection(editor);
       return {
         success: false,
         message: "未选择元素",
@@ -62,7 +77,7 @@ export function doDelete(editor: Editor): { success: boolean; message: string } 
     }
 
     const count = editor.documentCommands.remove(ids);
-    clearEditorSelection(editor);
+    tryClearEditorSelection(editor);
     if (count === 0) {
       return {
         success: false,
@@ -76,9 +91,10 @@ export function doDelete(editor: Editor): { success: boolean; message: string } 
     };
   } catch (error) {
     console.error("执行删除操作时发生错误", error);
+    tryClearEditorSelection(editor);
     return {
       success: false,
-      message: "删除操作失败",
+      message: `删除操作失败: ${describeError(error)}`,
     };
   }
 }

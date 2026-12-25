@@ -91,7 +91,9 @@ export class ShortcutConfig {
 
     let entry = this.shortcuts.find((shortcut) => shortcut.action === action);
     if (!entry) {
-      entry = { key: newKey, action, type: "tool" };
+      const type = DEFAULT_SHORTCUTS.find((shortcut) => shortcut.action === action)?.type
+        ?? (this.toolDefaults.has(action) ? "tool" : "action");
+      entry = { key: newKey, action, type };
       this.shortcuts.push(entry);
       this.keyToAction.set(newKey, entry);
       this.actionToKey.set(action, newKey);

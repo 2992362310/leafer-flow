@@ -1,18 +1,19 @@
 import type { IUI } from "leafer";
 import type Editor from "../editor";
 import type { LayerOrderAction } from "../document/element-operations";
+import { getSelectedDocumentIds } from "./do-delete";
 
 export function doLayer(
   editor: Editor,
   action: LayerOrderAction,
 ): { success: boolean; message: string } {
   try {
-    const list = [...(editor.app.editor.list as IUI[])];
-    if (!list.length) {
+    const ids = getSelectedDocumentIds(editor);
+    if (!ids.length) {
       return { success: false, message: "未选中元素" };
     }
 
-    const moved = editor.documentCommands.reorderElements(list.map((node) => editor.renderer.getId(node)), action);
+    const moved = editor.documentCommands.reorderElements(ids, action);
     if (!moved) {
       return { success: false, message: "当前元素无法调整层级" };
     }
@@ -31,10 +32,10 @@ export function doToggleLock(
   editor: Editor,
   locked: boolean,
 ): { success: boolean; message: string } {
-  const list = editor.app.editor.list as IUI[];
-  if (!list.length) return { success: false, message: "未选中元素" };
+  const ids = getSelectedDocumentIds(editor);
+  if (!ids.length) return { success: false, message: "未选中元素" };
 
-  editor.documentCommands.setElementState(list.map((item) => editor.renderer.getId(item)), { locked });
+  editor.documentCommands.setElementState(ids, { locked });
   return { success: true, message: locked ? "已锁定选中元素" : "已解锁选中元素" };
 }
 
@@ -42,10 +43,10 @@ export function doToggleVisible(
   editor: Editor,
   visible: boolean,
 ): { success: boolean; message: string } {
-  const list = editor.app.editor.list as IUI[];
-  if (!list.length) return { success: false, message: "未选中元素" };
+  const ids = getSelectedDocumentIds(editor);
+  if (!ids.length) return { success: false, message: "未选中元素" };
 
-  editor.documentCommands.setElementState(list.map((item) => editor.renderer.getId(item)), { visible });
+  editor.documentCommands.setElementState(ids, { visible });
   return { success: true, message: visible ? "已显示选中元素" : "已隐藏选中元素" };
 }
 

@@ -1,6 +1,7 @@
 import type Editor from "../editor";
 import { ACTION_NAME } from "../constants";
 import type { AlignAction as DocumentAlignAction } from "../document/element-operations";
+import { getSelectedDocumentIds } from "./do-delete";
 
 type AlignAction =
     | typeof ACTION_NAME.ALIGN_LEFT
@@ -59,7 +60,7 @@ export function doAlign(editor: Editor, action: AlignAction): { success: boolean
             height: bounds.height / scale,
         };
         const count = editor.documentCommands.alignElements(
-            selected.map((node) => editor.renderer.getId(node)),
+            getSelectedDocumentIds(editor),
             ACTION_MAP[action],
             canvasBounds,
         );

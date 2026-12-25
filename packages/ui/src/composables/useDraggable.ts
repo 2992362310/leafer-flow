@@ -7,6 +7,8 @@ export interface DraggableOptions {
   initialY?: number;
   /** 拖到视口边缘时的策略：自由、仅防出界、吸附到边缘。默认仅防出界。 */
   boundary?: DragBoundaryMode;
+  /** 右侧固定 UI（如停靠栏）预留宽度，避免浮动面板压到其下方。 */
+  rightInset?: number;
   /** @deprecated 使用 `boundary: "snap"` 代替。 */
   snapToViewport?: boolean;
   snapThreshold?: number;
@@ -32,6 +34,7 @@ export function useDraggable(options: DraggableOptions = {}) {
   const panelWidth = options.panelWidth ?? 260;
   const panelHeight = options.panelHeight ?? 320;
   const margin = options.margin ?? 8;
+  const rightInset = options.rightInset ?? 0;
 
   const position = ref({
     x: options.initialX ?? 0,
@@ -68,10 +71,10 @@ export function useDraggable(options: DraggableOptions = {}) {
     }
   };
 
-  const applyBoundary = () => {
-    if (boundary === "free" || !hasMoved.value) return;
+  const clampToViewport = () => {
+    if (boundary === "free") return;
 
-    const maxX = Math.max(margin, window.innerWidth - panelWidth - margin);
+    const maxX = Math.max(margin, window.innerWidth - panelWidth - rightInset - margin);
     const maxY = Math.max(margin, window.innerHeight - panelHeight - margin);
     let nextX = clampValue(position.value.x, margin, maxX);
     let nextY = clampValue(position.value.y, margin, maxY);
@@ -83,7 +86,14 @@ export function useDraggable(options: DraggableOptions = {}) {
       if (Math.abs(nextY - maxY) <= snapThreshold) nextY = maxY;
     }
 
-    position.value = { x: nextX, y: nextY };
+    if (nextX !== position.value.x || nextY !== position.value.y) {
+      position.value = { x: nextX, y: nextY };
+    }
+  };
+
+  const applyBoundary = () => {
+    if (!hasMoved.value) return;
+    clampToViewport();
   };
 
   const stopDrag = () => {
@@ -134,6 +144,7 @@ export function useDraggable(options: DraggableOptions = {}) {
     startDrag,
     stopDrag,
     consumeDrag,
+    clampToViewport,
   };
 }
 
