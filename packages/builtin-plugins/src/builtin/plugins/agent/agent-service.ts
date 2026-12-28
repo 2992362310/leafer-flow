@@ -4,6 +4,16 @@ import { DEFAULT_MAX_TOOL_CALLS, DEFAULT_MAX_TOOL_ROUNDS, type AgentConfig, isCo
 import { getAgentTools, validateToolArguments } from "./agent-tools";
 import { requestChat, type ChatMessage, type ToolCall } from "./agent-client";
 import { validateUserAnswer, waitForUserAnswer, type AgentToolContext, type UserAnswer, type UserQuestion } from "./agent-question";
+import {
+  completeTask,
+  createAgentTask,
+  formatTaskContext,
+  interruptTask,
+  recordTaskRound,
+  recordToolResult,
+  restoreAgentTask,
+  type AgentTask,
+} from "./agent-task";
 
 /** Tool categories that mutate the canvas; a turn using them triggers view adjustment. */
 const CANVAS_MUTATING_CATEGORIES = new Set<string>([
@@ -19,6 +29,8 @@ export interface AgentResponse {
   content: string;
   toolCalls: ToolCallResult[];
   warning?: string;
+  /** True when a single model request timed out and the task can resume from its checkpoint. */
+  interrupted?: boolean;
 }
 
 export interface ToolCallResult {
@@ -105,6 +117,30 @@ function describeDocumentChange(previous: DocumentAnchor, current: DocumentAncho
   return undefined;
 }
 
+/** Matches browser/Node AbortSignal timeouts and upstream gateway "single time out" bodies. */
+export function isTimeoutError(error: unknown): boolean {
+  const message = error instanceof Error ? `${error.name} ${error.message}` : String(error ?? "");
+  return /timeout|timed\s*out|time\s*out|\(408\)|\(504\)/i.test(message);
+}
+
+function formatRequestError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error ?? "未知错误");
+  return shortenText(message, 160);
+}
+
+/** Only the last bounded tool rounds go on the wire; older facts live in the task checkpoint. */
+function selectProtocolHistory(history: ChatMessage[], maxToolResults = 8): ChatMessage[] {
+  const toolPositions: number[] = [];
+  for (let index = 0; index < history.length; index++) {
+    if (history[index].role === "tool") toolPositions.push(index);
+  }
+  if (toolPositions.length <= maxToolResults) return [...history];
+  let from = toolPositions[toolPositions.length - maxToolResults];
+  while (from > 0 && history[from - 1].role === "tool") from--;
+  if (from > 0 && history[from - 1].role === "assistant" && history[from - 1].tool_calls?.length) from--;
+  return history.slice(from);
+}
+
 /** Latest document version a conversation event was synchronized with. */
 function findLastAnchor(messages: ChatMessage[]): DocumentAnchor {
   for (let index = messages.length - 1; index >= 0; index--) {
@@ -157,6 +193,7 @@ export interface StreamCallbacks {
   onHistoryUpdate?: (messages: ChatMessage[]) => void;
   onQuestion?: (question: UserQuestion, signal: AbortSignal) => Promise<UserAnswer>;
   onScreenshot?: (capture: { dataUrl: string; width: number; height: number; inkRatio?: number }) => void;
+  onTaskUpdate?: (task: AgentTask) => void;
 }
 
 const SYSTEM_PROMPT = `你是 Leafer Flow 编辑器的 AI 助手，使用工具完成用户的画布编辑需求，用简洁中文报告实际结果。
@@ -173,7 +210,7 @@ const SYSTEM_PROMPT = `你是 Leafer Flow 编辑器的 AI 助手，使用工具�
 - insert_image、insert_video、insert_audio 会请求用户确认并打开本机文件选择器；媒体只进入当前文档，不会上传给模型或自动分析。
 - 只有真实工具调用能修改画布，不得用文字模拟“工具执行”或声称未调用工具的操作成功。
 - 参数名必须逐字使用 Schema 中的键，不要翻译或添加参数；校验失败后按错误提示修正，不要原样重复。
-- 画布真相只有一份：每轮请求都会自动附带一份带 documentId 和 revision 的实时画布快照，工具结果也带有执行后的 documentId 和 revision。不要为了“了解画布”或“复查刚做的操作”重复调用 get_canvas_info；工具成功后的下一轮快照就是最新结果。
+- 画布真相只有一份：请求中仅按需附带带 documentId 和 revision 的画布快照，并始终附带紧凑的[任务检查点]（目标、进度、已完成文档 ID、失败记录与锚点）；工具结果也带有执行后的 documentId 和 revision。不要为了“了解画布”或“复查刚做的操作”重复调用 get_canvas_info；检查点锚点与最近工具结果就是最新进度。
 - 只在以下情况按需查询：快照标记 truncated 时按关键词或 kind 用 search_elements 定位具体目标，或用 get_canvas_info 的 offset_nodes/offset_edges 逐页遍历、related_node_ids 查关联连线、ids 精确取节点；复杂画布先用快照里的 nodeKinds/groups 判断规模与层级，再分页或过滤查询，不要凭前 24 条推断全貌或重复拉取同一页。需要精确核对未列出的节点、选区或端点时用 get_canvas_info 或 get_selection_info；工具失败、部分成功，或收到“画布状态已变化”提示时再核对。不得把截断摘要未列出当作目标不存在。
 - 若出现“画布状态已变化”提示，说明画布曾被本轮对话之外的操作修改；以随请求附带的当前快照为准，只修复差异，不要重复执行整批操作或已成功的工具。
 - 关键内容（业务步骤、分支条件或绘制范围）缺失时，先 ask_user 确认；需求已明确时直接执行，不要为了配色等次要细节反复提问。
@@ -181,7 +218,7 @@ const SYSTEM_PROMPT = `你是 Leafer Flow 编辑器的 AI 助手，使用工具�
 - 定制流程按用户的实际步骤和分支组织节点；重复节点优先 batch_create_shapes，显式设置间距，避免节点重叠。
 - 按节点宽高预留间隔，再使用 connect_elements 连接文档 ID；不要用普通箭头覆盖节点。完成后以工具返回和下一轮快照核对文字、关系和布局；绘制、布局或修正收尾时调用 screenshot_check 做渲染态自校验，若报告有 error 级问题就按报告中的文档 ID 修复并复查（最多两轮），不要仅凭文档坐标断言视觉效果无误。
 - 多步骤任务先用一两句话说明绘制思路，然后继续调用工具完成创建、连接和检查，不要只给计划，也不要逐步等待用户批准。
-- 长任务优先用批量工具减少轮次，按阶段依据最新快照核对进度；若因上限暂停，续跑时只补做未完成步骤，不重复已成功的工具。
+- 长任务优先用批量工具减少轮次，按阶段核对[任务检查点]与最近工具结果；若因超时、上限或错误中断，续跑时以检查点中的已完成 ID 与最新画布快照为准，只补做未完成步骤，不重复已成功的工具。
 - 复杂任务先 list_skills/get_skill 读取相应工作流；能力及参数通过 list_tools/get_tool_details 查询。
 - 关键需求不明确时调用 ask_user，提供简短问题和 2-6 个选项，允许用户补充文字；multiple=true 支持多选。
 - ask_user 必须单独调用，等待真实用户回答后再继续，不得代替用户回答或与画布修改放在同一批。
@@ -230,6 +267,8 @@ const MAX_DIGEST_CHARS = 1800;
 const DEFAULT_CONTEXT_TOKEN_BUDGET = 12000;
 const LIMIT_PAUSE_MARKER = "达到安全上限";
 const MAX_VERBOSE_TOOL_RESULTS = 24;
+const MAX_REFINEMENT_INPUT = 16;
+const PROTOCOL_TOOL_RESULT_WINDOW = 8;
 const MAX_TOOL_RESULT_CHARS = 800;
 const MAX_COMPACTED_RESULT_CHARS = 160;
 const COMPACTED_RESULT_SUFFIX = "…（结果已压缩）";
@@ -434,10 +473,22 @@ export class AgentService {
   private lastRefinement?: RefinementReport;
   private requestRounds = 0;
   private acknowledgedAnchor: DocumentAnchor = {};
+  private task?: AgentTask;
+  private needsSnapshot = true;
+  private lastInjectedSnapshot?: string;
 
   constructor(editor: Editor, config: AgentConfig) {
     this.editor = editor;
     this.config = config;
+  }
+
+  getTask(): AgentTask | undefined {
+    return this.task ? structuredClone(this.task) : undefined;
+  }
+
+  restoreTask(raw: string | null | undefined): AgentTask | undefined {
+    this.task = restoreAgentTask(raw);
+    return this.getTask();
   }
 
   updateConfig(config: AgentConfig): void {
@@ -604,6 +655,41 @@ export class AgentService {
     }
   }
 
+  /**
+   * Assemble a bounded request from static system prompt + compact task checkpoint +
+   * only the needed snapshot + a small trailing tool-round window. Never replay the
+   * entire journal on every round.
+   */
+  private buildProtocolMessages(options: {
+    includeSnapshot?: boolean;
+    changeNotice?: string;
+    resumeHint?: string;
+    maxToolResults?: number;
+    omitSnapshot?: boolean;
+    trackSnapshot?: boolean;
+  } = {}): ChatMessage[] {
+    const systemParts = [SYSTEM_PROMPT];
+    if (this.task) systemParts.push(`\n${formatTaskContext(this.task)}`);
+    if (options.includeSnapshot && !options.omitSnapshot) {
+      const snapshot = this.getCanvasContext();
+      if (snapshot && (options.trackSnapshot === false || snapshot !== this.lastInjectedSnapshot)) {
+        systemParts.push(snapshot);
+        if (options.trackSnapshot !== false) this.lastInjectedSnapshot = snapshot;
+      }
+    }
+    if (options.resumeHint) systemParts.push(options.resumeHint);
+    if (options.changeNotice) systemParts.push(`\n${options.changeNotice}`);
+    const window = selectProtocolHistory(this.history, options.maxToolResults ?? 8);
+    const omitted = this.history.length - window.length;
+    const preamble: ChatMessage[] = omitted > 0
+      ? [{
+          role: "system",
+          content: `[上下文已折叠] 早前 ${omitted} 条消息已归纳到上方任务检查点；画布状态以任务锚点与最近工具结果为准，不要重复已成功的工具。`,
+        }]
+      : [];
+    return [{ role: "system", content: systemParts.join("\n") }, ...preamble, ...window];
+  }
+
   getHistory(): ChatMessage[] {
     return structuredClone(this.history);
   }
@@ -615,24 +701,18 @@ export class AgentService {
   }
 
   getContextUsage(): { tokens: number; budget: number; count: number } {
-    // 真实请求的 while 循环每一轮都会重新注入 SYSTEM_PROMPT 与画布快照，
-    // 连同 tools schema 一并计入，避免预算显示偏低、自动精炼触发过晚。
-    const canvasRounds = Math.max(1, this.requestRounds);
+    const messages = this.buildProtocolMessages({ includeSnapshot: this.needsSnapshot, trackSnapshot: false });
     return {
-      tokens: estimateTokens(SYSTEM_PROMPT)
-        + estimateTokens(this.getCanvasContext()) * canvasRounds
-        + estimateTokens(JSON.stringify(this.toolsSchema))
-        + estimateMessagesTokens(this.history),
+      tokens: this.estimateProtocolTokens(messages),
       budget: getContextTokenBudget(this.config),
       count: this.history.length,
     };
   }
 
-  private getCurrentRequestTokens(): number {
-    return estimateTokens(SYSTEM_PROMPT)
-      + estimateTokens(this.getCanvasContext())
-      + estimateTokens(JSON.stringify(this.toolsSchema))
-      + estimateMessagesTokens(this.history);
+  private estimateProtocolTokens(messages: ChatMessage[]): number {
+    return estimateTokens(messages[0]?.content ?? "")
+      + estimateMessagesTokens(messages.slice(1))
+      + estimateTokens(JSON.stringify(this.toolsSchema));
   }
 
   private async refineHistory(signal: AbortSignal, force = false, verify = false): Promise<CompressResult> {
@@ -660,14 +740,15 @@ export class AgentService {
     }
     if (split <= 0) return { success: true, message: "上下文已在预算内" };
 
-    const toRefine = this.history.slice(0, split);
+    const toRefine = this.history.slice(0, split).slice(-MAX_REFINEMENT_INPUT);
     const toKeep = this.history.slice(split);
+    const refinementInput = JSON.stringify(toRefine);
     let body: string;
     let pendingCount = 0;
     try {
       const response = await requestChat(this.config, [
         { role: "system", content: REFINEMENT_PROMPT },
-        { role: "user", content: JSON.stringify(toRefine) },
+        { role: "user", content: this.task ? `${formatTaskContext(this.task)}\n${refinementInput}` : refinementInput },
       ], { signal });
       signal.throwIfAborted();
       const context = parseRefinement(response.content);
@@ -690,7 +771,7 @@ export class AgentService {
       try {
         const response = await requestChat(this.config, [
           { role: "system", content: VERIFY_PROMPT },
-          { role: "user", content: JSON.stringify({ original: toRefine, refined: body }) },
+          { role: "user", content: JSON.stringify({ original: refinementInput, refined: body }) },
         ], { signal });
         signal.throwIfAborted();
         verification = parseVerification(response.content);
@@ -741,11 +822,21 @@ export class AgentService {
       throw new Error("请先在设置中配置厂商、API 地址、模型及所需密钥。");
     }
     const operation = this.startOperation();
+    const currentAnchor = readDocumentAnchor(this.editor);
+    const continuePattern = /^\s*(从检查点继续|继续|continue|接着|续做|接着做)/i;
     const lastAssistant = [...this.history].reverse().find((message) => message.role === "assistant");
-    const resumeHint = lastAssistant?.content.includes(LIMIT_PAUSE_MARKER)
-      && /^\s*(继续|continue|接着|续做|接着做)/i.test(userMessage)
-      ? "\n[任务续跑] 上轮因安全上限暂停，已完成的修改均已保留；以随附的最新画布快照为准，只补做未完成的步骤，不要重复已成功的工具。"
+    const paused = this.task?.status === "interrupted"
+      || Boolean(lastAssistant?.content.includes(LIMIT_PAUSE_MARKER));
+    const isResume = continuePattern.test(userMessage) && paused;
+    const resumeHint = isResume
+      ? "\n[任务续跑] 上次任务已中断或暂停，已完成修改均已保留；以随附的最新画布快照与任务检查点为准，只补做未完成的步骤，不要重复已成功的工具。"
       : "";
+    this.task = isResume && this.task
+      ? { ...this.task, status: "running", interruptionReason: undefined, updatedAt: Date.now() }
+      : createAgentTask(userMessage, currentAnchor);
+    callbacks.onTaskUpdate?.(this.task);
+    this.needsSnapshot = true;
+    this.lastInjectedSnapshot = undefined;
     this.history.push({ role: "user", content: userMessage });
     this.trimHistory();
     const checkpointHistory = () => callbacks.onHistoryUpdate?.(this.getHistory());
@@ -755,39 +846,55 @@ export class AgentService {
     const allToolCalls: ToolCallResult[] = [];
     let toolCallCount = 0;
     let toolRoundCount = 0;
-    let autoRefinements = 0;
     let mutatedCanvas = false;
 
     try {
-      // Refine before the first request so the model always sees a bounded context.
-      // Estimate with the previous turn's round count, then count this turn's rounds.
-      if (this.getContextUsage().tokens > getContextTokenBudget(this.config)) {
-        const refined = await this.refineHistory(operation.signal);
-        if (refined.success && refined.summary) checkpointHistory();
-      }
       this.requestRounds = 0;
       while (true) {
         operation.signal.throwIfAborted();
         this.requestRounds++;
+        this.task = recordTaskRound(this.task!);
+        callbacks.onTaskUpdate?.(this.task);
         callbacks.onPhase?.("thinking");
-        const canvasContext = this.getCanvasContext();
-        const currentAnchor = readDocumentAnchor(this.editor);
+        const anchor = readDocumentAnchor(this.editor);
         const baseline = this.acknowledgedAnchor.documentId || this.acknowledgedAnchor.revision !== undefined
           ? this.acknowledgedAnchor
           : findLastAnchor(this.history);
-        const changeNotice = describeDocumentChange(baseline, currentAnchor);
-        // The injected snapshot already carries the latest state; acknowledge it once
-        // so the same notice is not repeated on every tool round.
-        if (changeNotice) this.acknowledgedAnchor = currentAnchor;
-        const messages: ChatMessage[] = [
-          { role: "system", content: SYSTEM_PROMPT + canvasContext + resumeHint + (changeNotice ? `\n${changeNotice}` : "") },
-          ...this.history,
-        ];
-        const { content, toolCalls } = await requestChat(this.config, messages, {
-          signal: operation.signal,
-          tools: this.toolsSchema,
-          onToken: callbacks.onToken,
+        const changeNotice = describeDocumentChange(baseline, anchor);
+        if (changeNotice) {
+          this.acknowledgedAnchor = anchor;
+          this.needsSnapshot = true;
+        }
+        const includeSnapshot = this.needsSnapshot || this.requestRounds === 1;
+        const messages = this.buildProtocolMessages({
+          includeSnapshot,
+          changeNotice,
+          resumeHint: this.requestRounds === 1 ? resumeHint : "",
+          maxToolResults: PROTOCOL_TOOL_RESULT_WINDOW,
         });
+        this.needsSnapshot = false;
+        let content: string;
+        let toolCalls: ToolCall[];
+        try {
+          ({ content, toolCalls } = await requestChat(this.config, messages, {
+            signal: operation.signal,
+            tools: this.toolsSchema,
+            onToken: callbacks.onToken,
+          }));
+        } catch (error) {
+          if (!isTimeoutError(error) || operation.signal.aborted) throw error;
+          // Bounded retry with a strictly smaller request: no snapshot, short tool window.
+          const compactMessages = this.buildProtocolMessages({
+            includeSnapshot: false,
+            omitSnapshot: true,
+            maxToolResults: 2,
+          });
+          compactMessages[0].content += "\n[重试降载] 上一次单次请求超时，已省略画布快照并缩小历史窗口；如需核对画布请用 get_canvas_info 分页查询。";
+          ({ content, toolCalls } = await requestChat(this.config, compactMessages, {
+            signal: operation.signal,
+            tools: this.toolsSchema,
+          }));
+        }
         operation.signal.throwIfAborted();
         let replyContent = content || (toolCalls.length ? "" : "模型未返回有效回复。");
         let warning: string | undefined;
@@ -806,7 +913,11 @@ export class AgentService {
           ...(toolCalls?.length ? { tool_calls: toolCalls } : {}),
         });
         checkpointHistory();
-        if (!toolCalls.length) return { content: replyContent, toolCalls: allToolCalls, warning };
+        if (!toolCalls.length) {
+          this.task = completeTask(this.task!);
+          callbacks.onTaskUpdate?.(this.task);
+          return { content: replyContent, toolCalls: allToolCalls, warning };
+        }
 
         toolRoundCount++;
         callbacks.onPhase?.("acting");
@@ -911,6 +1022,9 @@ export class AgentService {
             }
           }
           allToolCalls.push(result);
+          this.task = recordToolResult(this.task!, toolCall.id, result);
+          if (!result.success) this.needsSnapshot = true;
+          callbacks.onTaskUpdate?.(this.task);
           this.history.push({
             role: "tool",
             tool_call_id: toolCall.id,
@@ -920,19 +1034,12 @@ export class AgentService {
           checkpointHistory();
           callbacks.onToolResult?.(result);
         }
-        // Long single turns accumulate tool results inside this turn as well;
-        // refine before the next model request so the context stays bounded.
-        if (this.getCurrentRequestTokens() > getContextTokenBudget(this.config) && autoRefinements < 2) {
-          autoRefinements++;
-          // Sequential refinement must finish before the next model request in this tool loop.
-          // eslint-disable-next-line no-await-in-loop
-          const refined = await this.refineHistory(operation.signal);
-          if (refined.success && refined.summary) checkpointHistory();
-        }
         if (toolCallCount >= maxToolCalls || toolRoundCount >= maxToolRounds) {
           const succeeded = allToolCalls.filter((call) => call.success).length;
           const failed = allToolCalls.length - succeeded;
           const limitMessage = `本轮已执行 ${toolCallCount} 次工具调用、${toolRoundCount} 轮工具请求，${LIMIT_PAUSE_MARKER}，已暂停（成功 ${succeeded} 项，失败 ${failed} 项）。已完成的修改予以保留，可发送“继续”从最新画布快照接着完成剩余步骤，不要重复已成功的工具。`;
+          this.task = interruptTask(this.task!, "达到安全上限");
+          callbacks.onTaskUpdate?.(this.task);
           this.history.push({ role: "assistant", content: limitMessage });
           checkpointHistory();
           return { content: limitMessage, toolCalls: allToolCalls, warning: limitMessage };
@@ -946,13 +1053,21 @@ export class AgentService {
       } catch (renderError) {
         console.error("Agent 异常后恢复画布渲染失败", renderError);
       }
+      const reason = formatRequestError(error);
+      const interrupted = !operation.signal.aborted && isTimeoutError(error);
+      if (interrupted) {
+        this.task = interruptTask(this.task!, `单次请求超时: ${reason}`);
+        callbacks.onTaskUpdate?.(this.task);
+      }
       const content = operation.signal.aborted
         ? "已停止，已完成的修改予以保留。"
-        : `处理消息时出错: ${error instanceof Error ? error.message : "未知错误"}`;
+        : interrupted
+          ? `任务已中断（单次请求超时：${reason}），已完成 ${this.task?.completedToolIds.length ?? allToolCalls.length} 项修改予以保留。点击「从检查点继续」或发送“继续”从最新画布快照接着执行，不要重复已成功的工具。`
+          : `处理消息时出错: ${error instanceof Error ? error.message : "未知错误"}`;
       this.completePendingCalls();
       this.history.push({ role: "assistant", content });
       checkpointHistory();
-      return { content, toolCalls: allToolCalls, warning: content };
+      return { content, toolCalls: allToolCalls, warning: content, interrupted };
     } finally {
       this.completePendingCalls();
       this.operation = undefined;

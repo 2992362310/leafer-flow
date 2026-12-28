@@ -99,9 +99,12 @@ const {
   isReady,
   isBusy,
   historyCount,
+  task,
+  canResumeCheckpoint,
   contextUsage,
   shouldRefine,
   send: handleSend,
+  resumeFromCheckpoint: handleResumeCheckpoint,
   refine: handleRefineContext,
   clear: handleClearHistory,
   saveConfig,
@@ -229,6 +232,21 @@ function handleKeydown(e: KeyboardEvent) {
         </div>
 
         <div v-if="error" role="alert" class="agent-error">{{ error }}</div>
+
+        <div v-if="task && (task.status === 'interrupted' || task.steps.length)" class="agent-checkpoint-bar" role="status">
+          <div class="agent-checkpoint-info">
+            <strong>任务检查点</strong>
+            <span>
+              {{ task.goal }} · 已完成 {{ task.completedToolIds.length }} 项工具调用
+              <template v-if="task.anchor.revision !== undefined"> · revision {{ task.anchor.revision }}</template>
+              <template v-if="task.interruptionReason"> · {{ task.interruptionReason }}</template>
+            </span>
+          </div>
+          <button v-if="canResumeCheckpoint" class="agent-checkpoint-resume" :disabled="isBusy || !isReady"
+            title="从检查点继续，不重发旧对话历史" @click="handleResumeCheckpoint">
+            从检查点继续
+          </button>
+        </div>
 
         <div v-if="showMcp" class="agent-settings-area">
           <McpConnection :status="mcpStatus" :error="mcpError" :session-id="mcpSessionId" :connection-port="mcpPort"
@@ -496,6 +514,47 @@ function handleKeydown(e: KeyboardEvent) {
   font-size: 11px;
   line-height: 1.65;
   overflow-wrap: anywhere;
+}
+
+.agent-checkpoint-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  gap: 10px;
+  padding: 8px 16px;
+  border-bottom: 1px solid color-mix(in oklab, var(--agent-accent, #087b6b) 22%, transparent);
+  background: color-mix(in oklab, var(--agent-accent, #087b6b) 6%, var(--color-base-100));
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.agent-checkpoint-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-checkpoint-info strong {
+  color: var(--agent-accent, #087b6b);
+}
+
+.agent-checkpoint-resume {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--agent-accent, #087b6b);
+  border-radius: 4px;
+  background: var(--agent-accent, #087b6b);
+  color: #fff;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.agent-checkpoint-resume:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .agent-history-notice {

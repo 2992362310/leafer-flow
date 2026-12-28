@@ -131,6 +131,12 @@ When using repository tests:
 4. Verify creation works from both toolbar/library paths if both exist.
 5. For composite drawn shapes, never assign `Group.width`/`height` (Leafer scales children and shifts `Text`); use `setFlowBoxSize()` from `core/flow-node-shape.ts` and update child geometry in absolute group-local coordinates. Enable click-without-move creation via `DrawBase.applyDefaultSizeOnClick()`.
 
+### Pattern: extending Agent conversation or protocol data
+
+1. Keep three layers separate: `ConversationJournal` (display/persistence), `AgentTask` checkpoint (bounded goal/steps/IDs/anchor, never canvas copies), `ProtocolMessages` (assembled per request from static system + checkpoint + on-demand snapshot + bounded tool window).
+2. Never append the full `getCanvasContext()` snapshot or full journal to every tool round; inject snapshots only on first request, external anchor changes, tool failure, or resume.
+3. Any single-request timeout must degrade to a compact retry and then an `interrupted` checkpoint with resume, not a fatal "处理消息时出错".
+
 ### Pattern: editing a mutating action
 
 1. Read the owning `do-*.ts` file and one nearby call site.

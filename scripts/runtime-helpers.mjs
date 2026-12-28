@@ -44,6 +44,13 @@ Object.defineProperty(SHARED_DEPS, './persistent', {
     return persistentModule;
   },
 });
+let agentTaskModule = null;
+Object.defineProperty(SHARED_DEPS, './agent-task', {
+  get() {
+    if (!agentTaskModule) agentTaskModule = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-task.ts');
+    return agentTaskModule;
+  },
+});
 let agentConfigModule = null;
 const agentConfigLimits = {
   get DEFAULT_MAX_TOOL_CALLS() {
@@ -406,6 +413,7 @@ function createAgentService(globals = {}, toolModule = { getAgentTools: () => []
     './agent-tools': toolModule,
     './agent-client': { requestChat: (...args) => service.requestChat(...args) },
     './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+    './agent-task': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-task.ts'),
   }, { AbortController, AbortSignal, structuredClone, TextDecoder, ...globals });
   const service = new AgentService({ beginTransaction() { }, endTransaction() { }, autoSave: { async flush() { } } }, { maxHistoryMessages: 6 });
   service.getCanvasContext = () => '';
@@ -414,10 +422,21 @@ function createAgentService(globals = {}, toolModule = { getAgentTools: () => []
 }
 
 function loadAgentClient(globals) {
-  return loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-client.ts', {
+  const clientGlobals = { AbortController, AbortSignal, setTimeout, clearTimeout, ...globals };
+  const clientDeps = {
     './agent-config': { getApiEndpoint: config => config.provider === 'anthropic' ? 'https://example.test/messages' : 'https://example.test/chat/completions' },
-    './agent-anthropic': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-anthropic.ts', {}, globals),
-  }, globals);
+  };
+  const anthropic = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-anthropic.ts', {
+    './agent-client': { createRequestSignal: (...args) => createRequestSignalFromModule(...args) },
+  }, clientGlobals);
+  // Share the same createRequestSignal implementation between OpenAI and Anthropic paths.
+  let createRequestSignalFromModule;
+  const client = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-client.ts', {
+    ...clientDeps,
+    './agent-anthropic': anthropic,
+  }, clientGlobals);
+  createRequestSignalFromModule = client.createRequestSignal;
+  return client;
 }
 
 function createPluginManager() {

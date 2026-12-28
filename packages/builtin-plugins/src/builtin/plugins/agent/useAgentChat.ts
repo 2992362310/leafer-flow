@@ -10,18 +10,24 @@ import {
 import { isConfigValid, loadAgentConfig, saveAgentConfig, type AgentConfig } from "./agent-config";
 import type { ChatMessage } from "./agent-client";
 import { validateUserAnswer, type UserAnswer, type UserQuestion } from "./agent-question";
+import { getTaskStorageKey, serializeAgentTask, type AgentTask } from "./agent-task";
 
 const HISTORY_STORAGE_KEY = "leafer-flow.plugin.agent.history";
 
-function getHistoryStorageKey(editor: Editor): string {
+function readDocumentId(editor: Editor): string | undefined {
   try {
     const document = (editor as Editor & { document?: { snapshot?: () => { id?: unknown } } }).document;
     const id = document?.snapshot?.()?.id;
-    if (typeof id === "string" && id) return `${HISTORY_STORAGE_KEY}.${id}`;
+    return typeof id === "string" && id ? id : undefined;
   } catch {
-    // Test/mock editors may not expose a document; use the base history key.
+    // Test/mock editors may not expose a document.
   }
-  return HISTORY_STORAGE_KEY;
+  return undefined;
+}
+
+function getHistoryStorageKey(editor: Editor): string {
+  const id = readDocumentId(editor);
+  return id ? `${HISTORY_STORAGE_KEY}.${id}` : HISTORY_STORAGE_KEY;
 }
 
 function readStorage(key: string): string | null {
@@ -97,6 +103,9 @@ export function useAgentChat(editor: Editor) {
   const isBusy = computed(() => status.value !== "idle");
   const historyCount = computed(() => history.value.length);
   const maxHistory = computed(() => config.value.maxHistoryMessages);
+  const taskStorageKey = getTaskStorageKey(readDocumentId(editor));
+  const task = shallowRef<AgentTask | undefined>(service.restoreTask(readStorage(taskStorageKey)));
+  const canResumeCheckpoint = computed(() => task.value?.status === "interrupted");
   const contextUsage = computed(() => service.getContextUsage?.() ?? {
     tokens: 0,
     budget: config.value.contextTokenBudget ?? 12000,
@@ -145,6 +154,15 @@ export function useAgentChat(editor: Editor) {
       localStorage.setItem(storageKey, JSON.stringify(messages));
     } catch (cause) {
       error.value = `保存对话失败: ${cause instanceof Error ? cause.message : "未知错误"}`;
+    }
+  }
+
+  function persistTask(value = task.value) {
+    try {
+      if (value) localStorage.setItem(taskStorageKey, serializeAgentTask(value));
+      else localStorage.removeItem(taskStorageKey);
+    } catch {
+      // Checkpoint persistence is best-effort; the in-memory task still works.
     }
   }
 
@@ -231,6 +249,12 @@ export function useAgentChat(editor: Editor) {
         onScreenshot(capture) {
           if (!disposed) lastScreenshot.value = capture;
         },
+        onTaskUpdate(next) {
+          if (!disposed) {
+            task.value = next;
+            persistTask(next);
+          }
+        },
       });
       if (!disposed && result.warning) error.value = result.warning;
     } catch (cause) {
@@ -275,9 +299,17 @@ export function useAgentChat(editor: Editor) {
     hasRestoredHistory.value = false;
     refinementReport.value = null;
     lastScreenshot.value = null;
+    task.value = undefined;
+    persistTask(undefined);
     error.value = "";
     sync();
     persist();
+  }
+
+  async function resumeFromCheckpoint() {
+    if (isBusy.value || !canResumeCheckpoint.value) return;
+    inputMessage.value = "继续";
+    await send();
   }
 
   function saveConfig(value: AgentConfig) {
@@ -324,9 +356,12 @@ export function useAgentChat(editor: Editor) {
     isBusy,
     historyCount,
     maxHistory,
+    task,
+    canResumeCheckpoint,
     contextUsage,
     shouldRefine,
     send,
+    resumeFromCheckpoint,
     refine,
     clear,
     saveConfig,

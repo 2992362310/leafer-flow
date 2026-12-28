@@ -271,7 +271,11 @@ test('agent panel checkpoints an in-flight turn and restores it after interrupti
   }, {
     localStorage: {
       getItem: key => storage.get(key),
-      setItem(key, value) { writes++; storage.set(key, value); },
+      setItem(key, value) {
+        if (key.startsWith('leafer-flow.plugin.agent.history')) writes++;
+        storage.set(key, value);
+      },
+      removeItem(key) { storage.delete(key); },
     },
   });
   const panel = useAgentChat({});
@@ -428,7 +432,7 @@ test('agent drawing guidance inspects context and does not default to templates'
   const response = await service.processMessage('画流程图');
   assert.doesNotMatch(response.content, /^处理消息时出错/);
   assert.match(systemPrompt, /画布真相只有一份/);
-  assert.match(systemPrompt, /每轮请求都会自动附带一份带 documentId 和 revision 的实时画布快照/);
+  assert.match(systemPrompt, /请求中仅按需附带带 documentId 和 revision 的画布快照/);
   assert.match(systemPrompt, /不要为了“了解画布”或“复查刚做的操作”重复调用 get_canvas_info/);
   assert.match(systemPrompt, /只修复差异，不要重复执行整批操作/);
   assert.match(systemPrompt, /模板不是默认绘制方式/);
@@ -1141,7 +1145,12 @@ test('agent long tasks honor configured limits, compact old tool results and res
   longTurn = true;
   const reply = await service.processMessage('执行长任务');
   assert.match(reply.content, /达到安全上限.*成功 25 项，失败 0 项/);
-  assert.ok(refineRequests >= 1, 'in-turn budget overrun should trigger automatic refinement');
+  assert.equal(refineRequests, 0, 'bounded protocol assembly replaces in-turn big refinement requests');
+  const checkpoint = service.getTask();
+  assert.equal(checkpoint.status, 'interrupted');
+  assert.equal(checkpoint.toolCount, 25);
+  assert.deepEqual(checkpoint.completedToolIds, ['tool-long']);
+  assert.match(checkpoint.interruptionReason, /达到安全上限/);
   const history = service.getHistory();
   const toolMessages = history.filter(message => message.role === 'tool');
   assert.equal(toolMessages.length, 25);

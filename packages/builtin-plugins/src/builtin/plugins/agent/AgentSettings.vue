@@ -221,6 +221,19 @@ async function handleTest() {
       </div>
     </label>
 
+    <!-- 单次请求超时 -->
+    <label class="form-control w-full">
+      <div class="label p-1">
+        <span class="label-text text-xs">单次请求超时</span>
+        <span class="label-text-alt text-xs">{{ Math.round((localConfig.requestTimeoutMs ?? 180000) / 1000) }} 秒</span>
+      </div>
+      <input v-model.number="localConfig.requestTimeoutMs" type="range" min="30000" max="600000" step="30000"
+        class="range range-xs" />
+      <div class="label p-1">
+        <span class="label-text-alt text-[10px] opacity-50">流式空闲超过 60 秒仍会判定超时；超时自动降载重试，失败可从检查点继续</span>
+      </div>
+    </label>
+
     <!-- 测试连接状态 -->
     <div v-if="testStatus !== 'idle'" class="text-xs p-2 rounded" :class="{
       'bg-info/20 text-info': testStatus === 'testing',

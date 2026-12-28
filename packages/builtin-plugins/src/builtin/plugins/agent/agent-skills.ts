@@ -58,7 +58,7 @@ const AGENT_SKILLS = [
             "按已知文字、名称或 kind 用 search_elements 定位（省略 query 可按 offset/limit 分页遍历，limit 最高 200）；要遍历全部节点或连线时用 get_canvas_info 的 offset_nodes / offset_edges 配合返回的 nextOffsetNodes / nextOffsetEdges 逐页推进，不重复拉同一页。",
             "核对某批节点的连线关系时用 get_canvas_info 的 related_node_ids；核对指定节点属性时用 ids 精确取回，避免拉全量。",
             "把分页/搜索所得稳定文档 ID 汇总后批量调用 set_style / modify_text / delete_elements / connect_elements，一次操作尽量覆盖全部目标，减少工具轮次。",
-            "修改后以工具返回与下一轮最新快照抽查结果，并调用 screenshot_check 做最终渲染态自校验；有 error 级问题按报告中的 ID 修复后复查（最多两轮），不重复执行已成功的工具。",
+            "修改后以工具返回与[任务检查点]中的已完成 ID / 锚点抽查结果，必要时按需调用 get_canvas_info 分页核对，并调用 screenshot_check 做最终渲染态自校验；有 error 级问题按报告中的 ID 修复后复查（最多两轮），不重复执行已成功的工具。",
         ],
     },
     {
@@ -70,7 +70,7 @@ const AGENT_SKILLS = [
             "ask_user 必须单独调用，不要与编辑工具放在同一批请求。",
             "用户取消或没有回答时，不得继续执行修改；确认只针对当前明确的操作范围。",
             "删除只操作实际选区；已知稳定文档 ID（包括单条连线 ID）时用 delete_elements 精确删除，不确定目标时询问而非扩展到整个画布。",
-            "中断后以最新快照为准，已完成的修改不会自动回滚，不要盲目重复操作。",
+            "中断后以[任务检查点]与最新画布快照为准，已完成的修改不会自动回滚，续跑时只补做未完成步骤，不要盲目重复操作。",
         ],
     },
     {

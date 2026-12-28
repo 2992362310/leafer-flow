@@ -251,18 +251,22 @@ test('agent notices external canvas changes once and flags document switches', a
   assert.match(prompts[2], /当前文档已切换/);
 });
 
-test('agent context usage counts every injected canvas snapshot round', () => {
+test('agent context usage measures the bounded assembled request, not cumulative rounds', () => {
   const document = { id: 'doc-42', revision: 1, snapshot: () => ({ id: 'doc-42', nodes: [] }) };
   const { service, module } = createAnchoredAgentService(document);
   const canvasContext = '画布上下文内容'.repeat(40);
   service.getCanvasContext = () => canvasContext;
+  service.getCanvasContext = () => '';
+  const baseline = service.getContextUsage();
+  service.getCanvasContext = () => canvasContext;
   const usage = service.getContextUsage();
   service.requestRounds = 4;
   const rounds = service.getContextUsage();
-  assert.equal(rounds.tokens - usage.tokens, 3 * module.estimateTokens(canvasContext));
+  assert.equal(rounds.tokens, usage.tokens, 'repeated rounds must not inflate request size');
+  assert.equal(usage.tokens - baseline.tokens, module.estimateTokens(canvasContext));
 });
 
-test('agent does not waste refinement calls when only cumulative canvas rounds exceed the budget', async () => {
+test('agent long complex-canvas turns keep protocol requests bounded without redundant refinement', async () => {
   const requests = [];
   let refineCalls = 0;
   const service = createAgentService();
@@ -270,7 +274,7 @@ test('agent does not waste refinement calls when only cumulative canvas rounds e
   service.getCanvasContext = () => '画布节点摘要'.repeat(600);
   service.requestChat = async (_config, messages) => {
     const system = messages[0].content;
-    requests.push(system);
+    requests.push({ system, count: messages.length });
     if (system.includes('把旧对话精炼成结构化上下文')) {
       refineCalls++;
       return { content: '{}', toolCalls: [] };
@@ -282,8 +286,12 @@ test('agent does not waste refinement calls when only cumulative canvas rounds e
   };
   service.executeToolCall = async () => ({ name: 'test', arguments: {}, success: true, result: 'ok' });
   await service.processMessage('处理复杂画布');
-  assert.equal(refineCalls, 0);
-  assert.ok(service.getContextUsage().tokens > 12000, 'cumulative canvas rounds still exceed the budget');
+  assert.equal(refineCalls, 0, 'bounded protocol assembly removes the need for in-turn refinement');
+  assert.equal(requests.length, 12);
+  assert.ok(requests.every((request) => request.count <= 20), `protocol history stays bounded: ${requests.map((request) => request.count).join(',')}`);
+  assert.equal(new Set(requests.slice(-4).map((request) => request.count)).size, 1, 'request size stops growing across rounds');
+  assert.equal(requests.slice(1).filter((request) => request.system.includes('画布节点摘要')).length, 0,
+    'snapshot is injected once, not on every round');
 });
 
 test('agent refinement preserves the last document anchor in its summary', async () => {

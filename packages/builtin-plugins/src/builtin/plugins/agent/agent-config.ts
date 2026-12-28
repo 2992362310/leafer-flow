@@ -29,6 +29,8 @@ export interface AgentConfig {
   maxToolCalls?: number;
   /** Maximum tool-request rounds in one model turn; raise for long tasks. */
   maxToolRounds?: number;
+  /** Total per-request timeout in ms (30s–600s); stream idle timeout stays at 60s. */
+  requestTimeoutMs?: number;
   /** Persist API Key in localStorage across tabs/reloads. */
   rememberApiKey: boolean;
   /** Block canvas pointer/keyboard edits while the agent is running. */
@@ -45,6 +47,7 @@ const DEFAULT_CONFIG: AgentConfig = {
   contextTokenBudget: 12000,
   maxToolCalls: DEFAULT_MAX_TOOL_CALLS,
   maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS,
+  requestTimeoutMs: 180_000,
   rememberApiKey: false,
   lockCanvasDuringRun: true,
 };
@@ -101,6 +104,11 @@ function isStoredConfig(value: unknown): value is AgentConfig {
         Number.isInteger(config.maxToolRounds) &&
         config.maxToolRounds >= 10 &&
         config.maxToolRounds <= 120)) &&
+    (config.requestTimeoutMs === undefined ||
+      (typeof config.requestTimeoutMs === "number" &&
+        Number.isInteger(config.requestTimeoutMs) &&
+        config.requestTimeoutMs >= 30_000 &&
+        config.requestTimeoutMs <= 600_000)) &&
     (config.rememberApiKey === undefined || typeof config.rememberApiKey === "boolean") &&
     (config.lockCanvasDuringRun === undefined || typeof config.lockCanvasDuringRun === "boolean")
   );
@@ -110,6 +118,7 @@ function normalizeConfig(config: AgentConfig): AgentConfig {
   const budget = config.contextTokenBudget;
   const maxToolCalls = config.maxToolCalls;
   const maxToolRounds = config.maxToolRounds;
+  const requestTimeoutMs = config.requestTimeoutMs;
   return {
     ...config,
     contextTokenBudget: typeof budget === "number" && Number.isFinite(budget)
@@ -121,6 +130,9 @@ function normalizeConfig(config: AgentConfig): AgentConfig {
     maxToolRounds: typeof maxToolRounds === "number" && Number.isFinite(maxToolRounds)
       ? Math.min(120, Math.max(10, Math.round(maxToolRounds)))
       : DEFAULT_MAX_TOOL_ROUNDS,
+    requestTimeoutMs: typeof requestTimeoutMs === "number" && Number.isFinite(requestTimeoutMs)
+      ? Math.min(600_000, Math.max(30_000, Math.round(requestTimeoutMs)))
+      : DEFAULT_CONFIG.requestTimeoutMs,
     rememberApiKey: config.rememberApiKey === true,
     lockCanvasDuringRun: config.lockCanvasDuringRun !== false,
   };

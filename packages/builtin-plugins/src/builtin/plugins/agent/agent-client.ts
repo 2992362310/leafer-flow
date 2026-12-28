@@ -42,6 +42,37 @@ export interface RequestOptions {
   onToken?: (token: string) => void;
 }
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 180_000;
+export const STREAM_IDLE_TIMEOUT_MS = 60_000;
+
+export function getRequestTimeout(config?: { requestTimeoutMs?: number }): number {
+  const value = config?.requestTimeoutMs;
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(600_000, Math.max(30_000, Math.round(value)))
+    : DEFAULT_REQUEST_TIMEOUT_MS;
+}
+
+/**
+ * Separate total-request budget from stream-idle detection: a slow but actively
+ * streaming complex-canvas turn stays alive, while a stalled gateway fails fast.
+ */
+export function createRequestSignal(config: AgentConfig | undefined, external: AbortSignal) {
+  const idle = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const clear = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  return {
+    signal: AbortSignal.any([external, AbortSignal.timeout(getRequestTimeout(config)), idle.signal]),
+    touchStream() {
+      clear();
+      timer = setTimeout(() => idle.abort(new Error("流式响应空闲超时")), STREAM_IDLE_TIMEOUT_MS);
+    },
+    releaseStream: clear,
+  };
+}
+
 function validateToolCalls(calls: ToolCall[]) {
   const ids = new Set<string>();
   for (const call of calls) {
@@ -75,6 +106,7 @@ export async function requestChat(
     validateToolCalls(reply.toolCalls);
     return reply;
   }
+  const request = createRequestSignal(config, options.signal);
   const response = await fetch(getApiEndpoint(config), {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) },
@@ -85,7 +117,7 @@ export async function requestChat(
       stream: Boolean(options.onToken),
       ...(options.tools?.length ? { tools: options.tools, tool_choice: options.toolChoice ?? "auto" } : {}),
     }),
-    signal: AbortSignal.any([options.signal, AbortSignal.timeout(60_000)]),
+    signal: request.signal,
   });
   if (!response.ok) throw new Error(`API 请求失败 (${response.status}): ${await response.text()}`);
 
@@ -138,6 +170,7 @@ export async function requestChat(
   };
   try {
     while (true) {
+      request.touchStream();
       const { done, value } = await reader.read();
       buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
       const lines = buffer.split("\n");
@@ -156,6 +189,7 @@ export async function requestChat(
     validateToolCalls(toolCalls);
     return { content, toolCalls };
   } finally {
+    request.releaseStream();
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
