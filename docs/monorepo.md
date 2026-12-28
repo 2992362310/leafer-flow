@@ -66,11 +66,11 @@ TypeScript 暂留 6.x 最新版 6.0.3：最新 `vue-tsc 3.3.13` 仍依赖 TypeSc
 
 ### AI Agent
 
-内置 Agent 位于 `packages/builtin-plugins/src/builtin/plugins/agent/`：`agent-tools.ts` 是工具名称、分类、Schema 与执行逻辑的唯一来源；`agent-client.ts` 负责 HTTP、SSE、超时和取消；`agent-service.ts` 编排对话及工具调用；`agent-task.ts` 维护任务检查点状态机；`useAgentChat.ts` 管理界面状态和持久化。Vue 面板只负责布局与交互。
+内置 Agent 位于 `packages/builtin-plugins/src/builtin/plugins/agent/`：`agent-tools.ts` 是工具名称、分类、Schema 与执行逻辑的唯一来源；`agent-client.ts` 负责 HTTP、SSE 与取消（不设客户端超时）；`agent-service.ts` 编排对话及工具调用；`agent-task.ts` 维护任务检查点状态机；`useAgentChat.ts` 管理界面状态和持久化。Vue 面板只负责布局与交互。
 
-连接工具只接受文档 ID，查询不暴露内部渲染子元素。工具失败统一抛错，由服务转为结构化结果。对话与任务数据分三层：`ConversationJournal`（`AgentService.history`，展示与持久化时间线）、`AgentTask`（`agent-task.ts`，按 `document.id` 持久化的目标/步骤/已完成 ID/失败记录/锚点检查点，绝不存画布副本）和 `ProtocolMessages`（每次请求由 `buildProtocolMessages()` 从静态 system、紧凑任务检查点、按需快照与有界最近工具轮次临时组装，不持久化）。每个工具独立记录撤销，事务不得跨模型请求。投影渲染失败时 `LeaferDocumentAdapter` 必须作废 `lastRendered` 基准，让 `DocumentStore` 的上一快照回滚与 `Editor.commitInteraction` 的恢复渲染能够全量重建，避免画布半清空且后续渲染被短路；`AgentService` 异常出口也会重新渲染当前文档快照。修改后优先运行 `pnpm test` 和插件包类型检查。
+连接工具只接受文档 ID，查询不暴露内部渲染子元素。工具失败统一抛错，由服务转为结构化结果。对话与任务数据分三层：`ConversationJournal`（`AgentService.history`，展示与持久化时间线）、`AgentTask`（`agent-task.ts`，按 `document.id` 持久化的目标/已完成 ID/失败记录/锚点检查点，绝不存画布副本）和 `ProtocolMessages`（每次请求由 `buildProtocolMessages()` 从静态 system、紧凑任务检查点、按需快照与完整对话临时组装，不持久化）。每个工具独立记录撤销，事务不得跨模型请求。投影渲染失败时 `LeaferDocumentAdapter` 必须作废 `lastRendered` 基准，让 `DocumentStore` 的上一快照回滚与 `Editor.commitInteraction` 的恢复渲染能够全量重建，避免画布半清空且后续渲染被短路；`AgentService` 异常出口也会重新渲染当前文档快照。修改后优先运行 `pnpm test` 和插件包类型检查。
 
-画布内容的唯一真相是 `DocumentStore`；对话历史与任务检查点按 `document.id` 隔离持久化，只保存意图、决策、工具事实与文档锚点，不保存画布副本。画布快照只在首轮、外部变更、工具失败或续跑时按需从 `snapshot()` 派生注入，不再每轮重发 24 节点 / 32 连线；工具结果在执行后记录同一锚点，任务检查点保留最后一次同步锚点。画布相对上次对话锚点发生外部变化时注入轻量提示，模型按需调用 `get_canvas_info` / `search_elements`，不再逐轮强制复查。`getContextUsage()` 度量当前实际组装的有界请求体积，不随历史轮次累加膨胀。工具参数中的坐标一律是 `DocumentStore` 的文档逻辑坐标，与视图缩放和平移无关。
+画布内容的唯一真相是 `DocumentStore`；对话历史与任务检查点按 `document.id` 隔离持久化，只保存意图、决策、工具事实与文档锚点，不保存画布副本。画布快照只在首轮、外部变更、工具失败或续跑时按需从 `snapshot()` 派生注入，不再每轮重发 24 节点 / 32 连线；工具结果在执行后记录同一锚点，任务检查点保留最后一次同步锚点。画布相对上次对话锚点发生外部变化时注入轻量提示，模型按需调用 `get_canvas_info` / `search_elements`，不再逐轮强制复查。`getContextUsage()` 度量当前实际组装的请求体积，不随历史轮次累加膨胀。工具参数中的坐标一律是 `DocumentStore` 的文档逻辑坐标，与视图缩放和平移无关。
 
 命令集合通过 `CommandRegistry.executeBatch()`（及 `batch.execute` 命令）提供原子批处理：按序执行、失败回滚到批前快照并汇总逐条结果与 `rolledBack` / `rollbackFailed` 状态；Agent/MCP 仍保持「每工具独立事务、已提交工具不跨模型请求回滚」，`Editor.isInTransaction` 保证嵌套批处理不会破坏外层事务。
 
@@ -78,13 +78,15 @@ TypeScript 暂留 6.x 最新版 6.0.3：最新 `vue-tsc 3.3.13` 仍依赖 TypeSc
 
 复杂画布下每轮快照按广度优先取前 24 个节点 / 32 条连线，并附 `nodeCount` / `edgeCount` / `nodeKinds` / `groupCount` / `groups` 概览；`get_canvas_info` 提供 `offset_nodes` / `offset_edges` 分页（返回 `nextOffsetNodes` / `nextOffsetEdges`）、`query` / `ids` 过滤与 `related_node_ids` 关联连线查询，`search_elements` 支持省略关键词分页与 `kind` 过滤。`agent-skills.ts` 的 `large_canvas` 技能指导模型先读结构概览再分页/过滤定位，避免凭截断快照推断全貌。
 
-长任务边界由 `AgentConfig.maxToolCalls`（默认 100，20–300）和 `maxToolRounds`（默认 40，10–120）控制，任一触顶即中断并写入 `AgentTask` 检查点，保留已完成修改与成功/失败计数；发送「继续」或点击面板「从检查点继续」时不重发旧对话历史，只带紧凑检查点、最新按需快照与续跑提示接着做。单次请求超时由 `AgentConfig.requestTimeoutMs`（默认 180s，30–600s）控制，并另有 60s 流式空闲超时；遇到浏览器/上游 `single time out` 时先做一次降载重试（省略快照、缩小工具窗口），仍失败则标记任务 `interrupted` 并给出检查点续跑入口，而不是笼统报「处理消息时出错」。手动精炼 `refineHistory()` 的输入有界（最多 16 条消息 + 任务检查点），避免精炼请求本身撞超时；长轮次内不再发起额外的大精炼请求，较早工具结果由 `compactTurnToolResults()` 有界压缩。
+决策策略以「准确、高效、完整」为目标：提示词与 `agent-skills.ts` 要求次要歧义按合理默认直接执行并在结论中说明假设，只有无法推断的关键业务信息才调用 `ask_user`（必须单独调用，不设每轮次数上限）；`agent-tools.ts` 与 `mcp-bridge.ts` 不设任何工具确认闸门，写入操作依靠每工具独立事务与 `undo` 回退。只读查询与自省工具标记 `transaction: false`，不开启历史事务，避免 `beforeTransaction` 触发全量交互回写；仅结构/几何类写入在回合结束后触发取消选区与 `VIEW_FIT`，纯文本编辑与查询不重置视口。快照摘要与节点索引按共享不可变 `snapshot()` 引用缓存。
+
+Agent 不设任务级上限：无工具调用次数、轮次、历史消息数、token 预算或请求超时限制，也不截断历史与工具结果；`AgentConfig` 只保留模型连接与画布锁定设置（旧配置中的上限字段加载时忽略）。`AgentConfig` 只保留 `apiUrl`、`apiKey`、`model`（以及 `rememberApiKey`、`lockCanvasDuringRun`），不内置厂商预设、协议开关、温度或任何默认模型；`apiUrl` 为完整端点，以 `/messages` 结尾时走 Anthropic 协议，否则走 OpenAI 兼容协议，请求只发送 `model`、`messages` 与 `tools`。明文 http 仅允许本机回环地址，本机服务可免密钥。用户可随时取消，当前工具事务会回滚、已完成工具保留；遇到上游 `single time out` 等超时错误时写入 `AgentTask` 检查点（`interrupted`），发送「继续」或点击面板「从检查点继续」时附带检查点、最新按需快照与续跑提示接着做。手动精炼 `refineHistory()` 需显式触发：只在 user 轮次边界切分（保证 `tool_call`/`tool` 配对完整），保留最近 1 个完整轮次，旧段体积不足 800 tokens 时不调用模型；摘要要求逐字保留文档 ID、用户决策与 `ask_user` 回答、失败/取消操作和待完成事项，模型失败时回退确定性本地摘要，并始终做 ID 全覆盖、失败记录与配对完整性校验；语义自检默认关闭、按需开启。精炼摘要由 `buildProtocolMessages()` 统一注入 system，OpenAI 与 Anthropic 路径位置一致；长轮次内不再自动精炼，也不再降载重试。
 
 ### MCP
 
-`packages/mcp/src/bridge.ts` 管理回环 WebSocket 鉴权、会话目录和超时/取消；`server.ts` 使用官方 SDK 发布工具与资源；`index.ts` 负责 stdio 和本机令牌文件。`protocol.ts` 是浏览器与服务共享的动态工具描述符和消息契约。
+`packages/mcp/src/bridge.ts` 管理回环 WebSocket 鉴权、会话目录和显式取消；`server.ts` 使用官方 SDK 发布工具与资源；`index.ts` 负责 stdio 和本机令牌文件。`protocol.ts` 是浏览器与服务共享的动态工具描述符和消息契约。MCP 不设握手超时、请求超时、并发请求上限或会话数量上限，仅保留协议帧大小上限与鉴权校验。
 
-Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读注解和必需文档 ID 字段，并执行统一文档命令；`McpConnection.vue` 只收集连接授权。形状枚举来自当前 `toolDefinitions`，创建走 `createShape/createShapes`，连线走 `DocumentEdge/connectNodes`；自动端点由 `chooseBestPortPair()` 按完整路径择优，显式锚点仍由文档端口配置决定。默认只读，写入需显式授权，目标会话必须指定，文字/样式修改必须提供文档 ID。文档切换和插件卸载清理连接及排队请求；已完成操作不因超时或断线回滚。
+Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读注解和必需文档 ID 字段，并执行统一文档命令；`McpConnection.vue` 只收集连接授权。形状枚举来自当前 `toolDefinitions`，创建走 `createShape/createShapes`，连线走 `DocumentEdge/connectNodes`；自动端点由 `chooseBestPortPair()` 按完整路径择优，显式锚点仍由文档端口配置决定。默认只读，写入需显式授权，目标会话必须指定，文字/样式修改必须提供文档 ID。文档切换和插件卸载清理连接及排队请求；已完成操作不因取消或断线回滚。排队写入的自动保存 flush 会合并为一次，断开时立即落盘。
 
 针对性验证：先 `pnpm mcp:build`，再运行根 `pnpm test`；浏览器执行器测试位于 `scripts/agent.test.mjs`，MCP 协议与桥接测试位于 `packages/mcp/test/mcp.test.mjs`。NodeNext 的 `.js` 源导入允许解析到同名 `.ts`；包边界检查仍禁止越包私有路径。
 

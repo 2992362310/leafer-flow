@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onUnmounted, ref, watch } from "vue";
-import { AGENT_PROVIDERS, DEFAULT_MAX_TOOL_CALLS, DEFAULT_MAX_TOOL_ROUNDS, type AgentConfig, isConfigValid } from "./agent-config";
+import { type AgentConfig, isConfigValid } from "./agent-config";
 import { testToolCalling } from "./agent-client";
 
 interface Props {
@@ -34,18 +34,6 @@ watch(localConfig, () => {
   testMessage.value = "";
 }, { deep: true });
 
-function handleProviderChange(event: Event) {
-  const provider = AGENT_PROVIDERS.find((item) => item.id === (event.target as HTMLSelectElement).value);
-  if (!provider) return;
-  localConfig.value = {
-    ...localConfig.value,
-    provider: provider.id,
-    apiUrl: provider.apiUrl || localConfig.value.apiUrl,
-    model: provider.model || localConfig.value.model,
-    // Keep the current key when switching providers so users don't re-paste it every time.
-  };
-}
-
 function clearApiKey() {
   localConfig.value = { ...localConfig.value, apiKey: "" };
 }
@@ -58,7 +46,7 @@ async function handleTest() {
   if (testStatus.value === "testing") return;
   if (!isConfigValid(localConfig.value)) {
     testStatus.value = "error";
-    testMessage.value = "请先填写有效的 API 地址、模型及所需密钥（Ollama 可不填密钥）";
+    testMessage.value = "请先填写有效的 API 地址与模型 ID（本机回环服务可不填密钥）";
     return;
   }
 
@@ -91,32 +79,22 @@ async function handleTest() {
       </button>
     </div>
 
-    <label class="form-control w-full">
-      <div class="label p-1"><span class="label-text text-xs">模型厂商</span></div>
-      <select :value="localConfig.provider" class="select select-bordered select-xs w-full"
-        @change="handleProviderChange">
-        <option v-for="provider in AGENT_PROVIDERS" :key="provider.id" :value="provider.id">{{ provider.name }}</option>
-      </select>
-    </label>
-
     <!-- API URL -->
     <label class="form-control w-full">
       <div class="label p-1">
-        <span class="label-text text-xs">API URL</span>
+        <span class="label-text text-xs">API 地址</span>
       </div>
-      <input v-model="localConfig.apiUrl" type="text" placeholder="https://api.openai.com/v1"
+      <input v-model="localConfig.apiUrl" type="text" placeholder="https://api.openai.com/v1/chat/completions"
         class="input input-bordered input-xs w-full" />
       <div class="label p-1">
-        <span class="label-text-alt text-[10px] opacity-70">
-          {{ localConfig.provider === 'anthropic' ? 'Claude 原生 Messages API' : 'OpenAI 兼容 Chat Completions API' }}
-        </span>
+        <span class="label-text-alt text-[10px] opacity-70">填写完整端点；以 /messages 结尾按 Anthropic Messages 协议，其余按 OpenAI 兼容协议</span>
       </div>
     </label>
 
     <!-- API Key -->
     <div class="form-control w-full">
       <div class="label p-1">
-        <span class="label-text text-xs">API Key{{ localConfig.provider === 'ollama' ? '（可选）' : '' }}</span>
+        <span class="label-text text-xs">API Key</span>
       </div>
       <div class="settings-key">
         <input v-model="localConfig.apiKey" :type="showApiKey ? 'text' : 'password'" placeholder="粘贴 sk-... 后保存即可"
@@ -145,92 +123,15 @@ async function handleTest() {
       </div>
     </div>
 
-    <!-- 模型 -->
+    <!-- 模型 ID -->
     <label class="form-control w-full">
       <div class="label p-1">
-        <span class="label-text text-xs">{{ localConfig.provider === 'doubao' ? '模型 / 推理接入点 ID' : '模型 ID' }}</span>
+        <span class="label-text text-xs">模型 ID</span>
       </div>
       <input v-model="localConfig.model" type="text" placeholder="填写账号中可用且支持工具调用的模型 ID"
         class="input input-bordered input-xs w-full" />
       <div class="label p-1">
-        <span class="label-text-alt text-[10px] opacity-70">选择可靠支持 Function Calling 的模型；复杂布局优先使用模板</span>
-      </div>
-    </label>
-
-    <!-- 温度 -->
-    <label v-if="localConfig.provider !== 'anthropic'" class="form-control w-full">
-      <div class="label p-1">
-        <span class="label-text text-xs">温度</span>
-        <span class="label-text-alt text-xs">{{ localConfig.temperature.toFixed(1) }}</span>
-      </div>
-      <input v-model.number="localConfig.temperature" type="range" min="0" max="2" step="0.1" class="range range-xs" />
-      <div class="label p-1">
-        <span class="label-text-alt text-[10px] opacity-50">越低越确定，越高越有创意</span>
-      </div>
-    </label>
-
-    <!-- 最大历史消息数 -->
-    <label class="form-control w-full">
-      <div class="label p-1">
-        <span class="label-text text-xs">最大历史消息数</span>
-        <span class="label-text-alt text-xs">{{ localConfig.maxHistoryMessages }}</span>
-      </div>
-      <input v-model.number="localConfig.maxHistoryMessages" type="range" min="10" max="50" step="5"
-        class="range range-xs" />
-      <div class="label p-1">
-        <span class="label-text-alt text-[10px] opacity-50">硬性安全上限，超过后自动结构化摘录</span>
-      </div>
-    </label>
-
-    <!-- 上下文 token 预算 -->
-    <label class="form-control w-full">
-      <div class="label p-1">
-        <span class="label-text text-xs">上下文 token 预算</span>
-        <span class="label-text-alt text-xs">{{ localConfig.contextTokenBudget }}</span>
-      </div>
-      <input v-model.number="localConfig.contextTokenBudget" type="range" min="4000" max="60000" step="2000"
-        class="range range-xs" />
-      <div class="label p-1">
-        <span class="label-text-alt text-[10px] opacity-50">超过预算自动精炼旧对话，建议 8000-20000</span>
-      </div>
-    </label>
-
-    <!-- 单轮工具调用上限 -->
-    <label class="form-control w-full">
-      <div class="label p-1">
-        <span class="label-text text-xs">单轮工具调用上限</span>
-        <span class="label-text-alt text-xs">{{ localConfig.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS }}</span>
-      </div>
-      <input v-model.number="localConfig.maxToolCalls" type="range" min="20" max="300" step="10"
-        class="range range-xs" />
-      <div class="label p-1">
-        <span class="label-text-alt text-[10px] opacity-50">长任务可调高，达到上限会暂停并保留已完成修改，发送“继续”接着执行</span>
-      </div>
-    </label>
-
-    <!-- 单轮工具请求轮次上限 -->
-    <label class="form-control w-full">
-      <div class="label p-1">
-        <span class="label-text text-xs">单轮工具请求轮次上限</span>
-        <span class="label-text-alt text-xs">{{ localConfig.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS }}</span>
-      </div>
-      <input v-model.number="localConfig.maxToolRounds" type="range" min="10" max="120" step="5"
-        class="range range-xs" />
-      <div class="label p-1">
-        <span class="label-text-alt text-[10px] opacity-50">与调用次数上限任一触顶即暂停，避免长任务失控</span>
-      </div>
-    </label>
-
-    <!-- 单次请求超时 -->
-    <label class="form-control w-full">
-      <div class="label p-1">
-        <span class="label-text text-xs">单次请求超时</span>
-        <span class="label-text-alt text-xs">{{ Math.round((localConfig.requestTimeoutMs ?? 180000) / 1000) }} 秒</span>
-      </div>
-      <input v-model.number="localConfig.requestTimeoutMs" type="range" min="30000" max="600000" step="30000"
-        class="range range-xs" />
-      <div class="label p-1">
-        <span class="label-text-alt text-[10px] opacity-50">流式空闲超过 60 秒仍会判定超时；超时自动降载重试，失败可从检查点继续</span>
+        <span class="label-text-alt text-[10px] opacity-70">选择可靠支持 Function Calling 的模型</span>
       </div>
     </label>
 
@@ -327,8 +228,7 @@ async function handleTest() {
   padding: 6px 0 0;
 }
 
-.input,
-.select {
+.input {
   min-width: 0;
   width: 100%;
   height: 35px;
@@ -342,16 +242,11 @@ async function handleTest() {
   box-shadow: none;
 }
 
-.select {
-  padding-right: 28px;
-}
-
 .input::placeholder {
   color: color-mix(in oklab, var(--color-base-content) 35%, transparent);
 }
 
-.input:focus,
-.select:focus {
+.input:focus {
   border-color: var(--agent-accent, #087b6b);
   outline: 2px solid color-mix(in oklab, var(--agent-accent, #087b6b) 12%, transparent);
   outline-offset: 0;

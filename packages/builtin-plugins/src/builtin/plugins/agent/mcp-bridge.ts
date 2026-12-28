@@ -4,13 +4,14 @@ import {
     type McpBridgeRequest, type McpBridgeResult, type McpToolDescriptor,
 } from "@leafer-flow/mcp/protocol";
 import { getAgentTools, validateToolArguments } from "./agent-tools";
-import {
-    validateUserAnswer, waitForUserAnswer,
-    type UserAnswer, type UserQuestion,
-} from "./agent-question";
 
-/** 浏览器侧确认通道：把工具的影响预览交给 UI，等待用户作答。 */
-export type McpConfirmHandler = (question: UserQuestion, signal: AbortSignal) => Promise<UserAnswer>;
+let encoder: TextEncoder | undefined;
+/** Upper bound on UTF-8 bytes per UTF-16 code unit; only encode near the limit. */
+function isWithinMcpLimit(text: string): boolean {
+    if (text.length * 3 <= MCP_MAX_MESSAGE_BYTES) return true;
+    encoder ??= new TextEncoder();
+    return encoder.encode(text).length <= MCP_MAX_MESSAGE_BYTES;
+}
 
 export function getMcpToolDescriptors(allowWrite: boolean): McpToolDescriptor[] {
     return getAgentTools().flatMap((tool) => {
@@ -36,7 +37,7 @@ export async function executeMcpRequest(
     request: McpBridgeRequest,
     allowWrite: boolean,
     signal: AbortSignal,
-    confirm?: McpConfirmHandler,
+    onCommitted?: () => void,
 ): Promise<McpBridgeResult> {
     const result = (success: boolean, text: string): McpBridgeResult => ({ type: "result", id: request.id, success, result: text });
     try {
@@ -49,30 +50,12 @@ export async function executeMcpRequest(
             }
             throw new Error("未授权的 MCP 资源");
         }
-        if (!getMcpToolDescriptors(allowWrite).some((tool) => tool.name === request.name)) throw new Error("此工具未获得当前浏览器会话的授权");
+        const descriptor = getMcpToolDescriptors(allowWrite).find((candidate) => candidate.name === request.name);
+        if (!descriptor) throw new Error("此工具未获得当前浏览器会话的授权");
         const tool = getAgentTools().find((candidate) => candidate.name === request.name)!;
         validateToolArguments(tool, request.arguments);
-        const descriptor = getMcpToolDescriptors(allowWrite).find((candidate) => candidate.name === tool.name);
-        if (descriptor?.requiresIds && !Object.hasOwn(request.arguments, "ids")) throw new Error("MCP 修改必须显式指定目标文档 ids");
-        // 破坏性工具必须在浏览器侧逐次确认；没有确认通道时拒绝执行（fail-closed），
-        // 避免外部客户端凭一次性 allowWrite 授权绕过影响范围确认。
-        if (tool.confirmation) {
-            const question = tool.confirmation(editor, request.arguments);
-            if (question) {
-                if (!confirm) return result(false, "此操作需要用户在编辑器中确认，但当前连接未提供确认通道，未执行。");
-                let answer: UserAnswer;
-                try {
-                    answer = validateUserAnswer(question, await waitForUserAnswer(question, confirm, signal));
-                } catch (error) {
-                    if (signal.aborted) throw error;
-                    return result(false, `确认失败，未执行: ${error instanceof Error ? error.message : "未知错误"}`);
-                }
-                if (!answer.selected.includes(tool.confirmationAction ?? "继续执行")) {
-                    return result(false, "用户已取消此操作，未执行。不要重试。");
-                }
-            }
-        }
-        const ownsTransaction = descriptor?.readOnly !== true && tool.transaction !== false;
+        if (descriptor.requiresIds && !Object.hasOwn(request.arguments, "ids")) throw new Error("MCP 修改必须显式指定目标文档 ids");
+        const ownsTransaction = !descriptor.readOnly && tool.transaction !== false;
         if (ownsTransaction) editor.beginTransaction();
         try {
             signal.throwIfAborted();
@@ -84,7 +67,8 @@ export async function executeMcpRequest(
                     editor.rollbackTransaction?.();
                 } else {
                     editor.endTransaction();
-                    void editor.autoSave.flush();
+                    if (onCommitted) onCommitted();
+                    else void editor.autoSave.flush();
                 }
             }
         }
@@ -106,12 +90,19 @@ export class EditorMcpBridge {
     private revision = 0;
     private connectedDocumentId?: string;
     private unsubscribe?: () => void;
-    private connectionTimer?: ReturnType<typeof setTimeout>;
+    private flushTimer?: ReturnType<typeof setTimeout>;
+
+    private scheduleFlush() {
+        if (this.flushTimer !== undefined) return;
+        this.flushTimer = setTimeout(() => {
+            this.flushTimer = undefined;
+            void this.editor.autoSave?.flush();
+        }, 150);
+    }
 
     constructor(
         private readonly editor: Editor,
         private readonly onStatus: (status: "disconnected" | "connecting" | "connected", error?: string, sessionId?: string) => void,
-        private readonly confirm?: McpConfirmHandler,
     ) { }
 
     connect(options: ConnectionOptions): void {
@@ -125,9 +116,6 @@ export class EditorMcpBridge {
         const socket = new WebSocket(`ws://127.0.0.1:${options.port}/mcp`, ["leafer-flow-mcp", `token.${options.token}`]);
         this.socket = socket;
         this.onStatus("connecting");
-        this.connectionTimer = setTimeout(() => {
-            if (this.socket === socket) { this.disconnect(); this.onStatus("disconnected", "MCP 连接超时，请确认本地服务和允许来源。"); }
-        }, 8000);
         const finish = (error?: string) => {
             if (this.socket !== socket) return;
             this.disconnect();
@@ -143,11 +131,9 @@ export class EditorMcpBridge {
         socket.onclose = () => finish("MCP 已断开。未确认结果的操作可能已执行，请先查询文档。");
         socket.onmessage = (event: MessageEvent) => {
             try {
-                if (typeof event.data !== "string" || new TextEncoder().encode(event.data).length > MCP_MAX_MESSAGE_BYTES) throw new Error("MCP 消息过大或格式无效");
+                if (typeof event.data !== "string" || !isWithinMcpLimit(event.data)) throw new Error("MCP 消息过大或格式无效");
                 const message: unknown = JSON.parse(event.data);
                 if (isRecord(message) && message.type === "ready" && message.sessionId === sessionId) {
-                    clearTimeout(this.connectionTimer);
-                    this.connectionTimer = undefined;
                     this.onStatus("connected", undefined, sessionId);
                     return;
                 }
@@ -156,12 +142,12 @@ export class EditorMcpBridge {
                     return;
                 }
                 const request = parseMcpBridgeRequest(message);
-                if (this.requests.has(request.id) || this.requests.size >= 16) {
-                    // 拒绝单个请求，不关闭整条连接；解析失败仍走外层 catch 断开。
+                if (this.requests.has(request.id)) {
+                    // 拒绝重复请求 ID，不关闭整条连接；解析失败仍走外层 catch 断开。
                     if (socket.readyState === WebSocket.OPEN) {
                         socket.send(JSON.stringify({
                             type: "result", id: request.id, success: false,
-                            result: "MCP 请求重复或队列已满，请稍后重试；连接保持正常。",
+                            result: "MCP 请求 ID 重复，请稍后重试；连接保持正常。",
                         }));
                     }
                     return;
@@ -171,11 +157,16 @@ export class EditorMcpBridge {
                 this.queue = this.queue.then(async () => {
                     if (revision !== this.revision || this.socket !== socket) return;
                     if (this.editor.document.snapshot().id !== documentId) { finish("文档已切换，请重新授权 MCP 连接。"); return; }
-                    let result = await executeMcpRequest(this.editor, request, options.allowWrite, controller.signal, this.confirm);
-                    if (new TextEncoder().encode(JSON.stringify(result)).length > MCP_MAX_MESSAGE_BYTES) {
+                    let result = await executeMcpRequest(
+                        this.editor, request, options.allowWrite, controller.signal,
+                        () => this.scheduleFlush(),
+                    );
+                    let serialized = JSON.stringify(result);
+                    if (!isWithinMcpLimit(serialized)) {
                         result = { type: "result", id: request.id, success: false, result: "结果超过 2 MiB，修改可能已经完成；请使用 search_elements 缩小查询，不要直接重试修改。" };
+                        serialized = JSON.stringify(result);
                     }
-                    if (this.socket === socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(result));
+                    if (this.socket === socket && socket.readyState === WebSocket.OPEN) socket.send(serialized);
                 }).catch(() => finish("MCP 请求处理异常，连接已关闭，请查询文档确认结果。"))
                     .finally(() => { if (this.requests.get(request.id) === controller) this.requests.delete(request.id); });
             } catch {
@@ -188,9 +179,12 @@ export class EditorMcpBridge {
     }
 
     disconnect(): void {
+        if (this.flushTimer !== undefined) {
+            clearTimeout(this.flushTimer);
+            this.flushTimer = undefined;
+            void this.editor.autoSave?.flush();
+        }
         this.revision++;
-        clearTimeout(this.connectionTimer);
-        this.connectionTimer = undefined;
         this.unsubscribe?.();
         this.unsubscribe = undefined;
         for (const controller of this.requests.values()) controller.abort();

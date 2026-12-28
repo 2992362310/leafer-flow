@@ -133,9 +133,10 @@ When using repository tests:
 
 ### Pattern: extending Agent conversation or protocol data
 
-1. Keep three layers separate: `ConversationJournal` (display/persistence), `AgentTask` checkpoint (bounded goal/steps/IDs/anchor, never canvas copies), `ProtocolMessages` (assembled per request from static system + checkpoint + on-demand snapshot + bounded tool window).
-2. Never append the full `getCanvasContext()` snapshot or full journal to every tool round; inject snapshots only on first request, external anchor changes, tool failure, or resume.
-3. Any single-request timeout must degrade to a compact retry and then an `interrupted` checkpoint with resume, not a fatal "处理消息时出错".
+1. Keep three layers separate: `ConversationJournal` (display/persistence), `AgentTask` checkpoint (bounded goal/steps/IDs/anchor, never canvas copies), `ProtocolMessages` (assembled per request from static system + checkpoint + on-demand snapshot + full journal).
+2. Do not append `getCanvasContext()` to every tool round; inject snapshots only on first request, external anchor changes, tool failure, or resume.
+3. Do not impose task-level caps (tool call/round/history/token/timeout) or client-side retries; upstream timeout errors must degrade to an `interrupted` checkpoint with resume, not a generic "处理消息时出错".
+4. Do not gate tools behind confirmation dialogs; rely on per-tool transactions and `undo`. Prefer sensible defaults over repeated `ask_user`, and keep `ask_user` alone when called.
 
 ### Pattern: editing a mutating action
 
@@ -300,8 +301,8 @@ When authoring or reviewing Agent capabilities:
 3. derive `shape_type` values from `SHAPE_TOOLS` / live tool definitions
 4. rely on the per-round live snapshot derived from `DocumentStore.snapshot()`; use `get_canvas_info`, `get_selection_info`, and `search_elements` only for on-demand details (truncated summaries, exact endpoints, or external-change notices)
 5. use stable document IDs in later Agent turns; never rely on array positions or names as selectors
-6. keep conversation history anchored by `documentId` and `revision` from tool results and refinement summaries; never cache canvas copies in the Agent layer, and count every injected snapshot round in the context token budget
-7. bound long single turns with configurable `maxToolCalls` / `maxToolRounds`, in-loop token-budget refinement (based on a single request's tokens, not cumulative snapshot rounds) and compaction of older tool results (never drop `tool_call_id` pairing); on pause report success/failure counts and guide the next turn with a resume hint based on the latest snapshot
+6. keep conversation history anchored by `documentId` and `revision` from tool results and refinement summaries; never cache canvas copies in the Agent layer
+7. let long tasks run to completion without task-level caps or automatic compaction/refinement; preserve full tool results and `tool_call_id` pairing, and on upstream interruption guide the next turn with a checkpoint plus a resume hint based on the latest snapshot
 8. for complex canvases, prefer breadth-first bounded snapshots plus `get_canvas_info` pagination (`offset_nodes` / `offset_edges`, `query` / `ids`, `related_node_ids`) and paginated `search_elements` over assuming the truncated snapshot shows the whole document
 9. for rendered visual self-checks, use `screenshot_check` (`screenshot-check.ts`): keep PNG base64 out of tool results and chat history by emitting it through `onScreenshot`, and return only pixel ink ratio plus rendered-geometry issues with stable document IDs
 

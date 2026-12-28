@@ -1,5 +1,5 @@
 import type { AgentConfig } from "./agent-config";
-import { createRequestSignal, type ChatMessage, type ModelReply, type RequestOptions, type ToolCall } from "./agent-client";
+import type { ChatMessage, ModelReply, RequestOptions, ToolCall } from "./agent-client";
 
 interface ContentBlock {
     type: string;
@@ -79,7 +79,6 @@ export async function requestAnthropic(
         const definition = tool.function as { name: string; description: string; parameters: Record<string, unknown> };
         return { name: definition.name, description: definition.description, input_schema: definition.parameters };
     });
-    const request = createRequestSignal(config, options.signal);
     const response = await fetch(endpoint, {
         method: "POST",
         headers: {
@@ -96,7 +95,7 @@ export async function requestAnthropic(
             stream: Boolean(options.onToken),
             ...(tools?.length ? { tools, tool_choice: { type: options.toolChoice === "required" ? "any" : "auto" } } : {}),
         }),
-        signal: request.signal,
+        signal: options.signal,
     });
     if (!response.ok) throw new Error(`Claude API 请求失败 (${response.status}): ${await response.text()}`);
     if (!options.onToken) {
@@ -152,7 +151,6 @@ export async function requestAnthropic(
     };
     try {
         while (true) {
-            request.touchStream();
             const { done, value } = await reader.read();
             buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
             const lines = buffer.split("\n");
@@ -171,7 +169,6 @@ export async function requestAnthropic(
         });
         return { content, toolCalls };
     } finally {
-        request.releaseStream();
         await reader.cancel().catch(() => undefined);
         reader.releaseLock();
     }

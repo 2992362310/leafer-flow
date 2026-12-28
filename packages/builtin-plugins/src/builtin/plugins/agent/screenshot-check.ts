@@ -93,12 +93,14 @@ export function checkRenderedCanvas(editor: Editor): { checked: number; issues: 
     });
     return { checked: 0, issues };
   }
-  for (let index = 0; index < visible.length && issues.length < MAX_ISSUES; index++) {
-    const a = visible[index];
-    for (let other = index + 1; other < visible.length && issues.length < MAX_ISSUES; other++) {
-      const b = visible[other];
-      if (isAncestor(a.item, b.item) || isAncestor(b.item, a.item)) continue;
-      const overlapW = Math.min(a.bounds.x + a.bounds.width, b.bounds.x + b.bounds.width)
+  const sorted = [...visible].sort((a, b) => a.bounds.x - b.bounds.x);
+  for (let index = 0; index < sorted.length && issues.length < MAX_ISSUES; index++) {
+    const a = sorted[index];
+    const aRight = a.bounds.x + a.bounds.width;
+    for (let other = index + 1; other < sorted.length && issues.length < MAX_ISSUES; other++) {
+      const b = sorted[other];
+      if (b.bounds.x >= aRight) break;
+      const overlapW = Math.min(aRight, b.bounds.x + b.bounds.width)
         - Math.max(a.bounds.x, b.bounds.x);
       const overlapH = Math.min(a.bounds.y + a.bounds.height, b.bounds.y + b.bounds.height)
         - Math.max(a.bounds.y, b.bounds.y);
@@ -106,6 +108,8 @@ export function checkRenderedCanvas(editor: Editor): { checked: number; issues: 
       const small = Math.min(a.bounds.width * a.bounds.height, b.bounds.width * b.bounds.height);
       const ratio = small > 0 ? (overlapW * overlapH) / small : 0;
       if (ratio < MIN_OVERLAP_RATIO) continue;
+      // Parent/child containment is rare; only walk the ancestor chain for real overlaps.
+      if (isAncestor(a.item, b.item) || isAncestor(b.item, a.item)) continue;
       issues.push({
         severity: "warning",
         code: "overlap",

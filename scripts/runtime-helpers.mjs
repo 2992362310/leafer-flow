@@ -51,18 +51,6 @@ Object.defineProperty(SHARED_DEPS, './agent-task', {
     return agentTaskModule;
   },
 });
-let agentConfigModule = null;
-const agentConfigLimits = {
-  get DEFAULT_MAX_TOOL_CALLS() {
-    if (!agentConfigModule) agentConfigModule = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-config.ts');
-    return agentConfigModule.DEFAULT_MAX_TOOL_CALLS;
-  },
-  get DEFAULT_MAX_TOOL_ROUNDS() {
-    if (!agentConfigModule) agentConfigModule = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-config.ts');
-    return agentConfigModule.DEFAULT_MAX_TOOL_ROUNDS;
-  },
-};
-
 /**
  * Transpiled output + V8 code cache are persisted per source file so that each
  * parallel test process skips the TypeScript import and recompilation entirely
@@ -382,7 +370,6 @@ function loadAgentTools(actionNames = {}) {
     './screenshot-check': screenshotCheck,
     '@leafer-flow/core/constants': {
       ACTION_NAME: { ...coreConstants.ACTION_NAME, ...actionNames },
-      TOOL_NAME: coreConstants.TOOL_NAME,
     },
     '@leafer-flow/core/tool-definitions': { toolDefinitions: toolDefinitions.toolDefinitions },
     '@leafer-flow/core/core/drawing-settings': { getConnectorRouteType: () => 'orthogonal' },
@@ -403,40 +390,36 @@ function loadMcpBrowser(globals = {}, toolModule = loadAgentTools()) {
   return loadModule('packages/builtin-plugins/src/builtin/plugins/agent/mcp-bridge.ts', {
     '@leafer-flow/mcp/protocol': loadModule('packages/mcp/src/protocol.ts'),
     './agent-tools': toolModule,
-    './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
   }, { AbortController, AbortSignal, crypto, TextEncoder, setTimeout, clearTimeout, ...globals });
 }
 
 function createAgentService(globals = {}, toolModule = { getAgentTools: () => [] }) {
   const { AgentService, parseToolResult } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
-    './agent-config': { ...agentConfigLimits, isConfigValid: () => true, getApiEndpoint: () => 'https://example.test/chat/completions' },
+    './agent-config': { isConfigValid: () => true },
     './agent-tools': toolModule,
     './agent-client': { requestChat: (...args) => service.requestChat(...args) },
     './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
     './agent-task': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-task.ts'),
   }, { AbortController, AbortSignal, structuredClone, TextDecoder, ...globals });
-  const service = new AgentService({ beginTransaction() { }, endTransaction() { }, autoSave: { async flush() { } } }, { maxHistoryMessages: 6 });
+  const service = new AgentService({ beginTransaction() { }, endTransaction() { }, autoSave: { async flush() { } } }, {});
   service.getCanvasContext = () => '';
   service.parseToolResult = parseToolResult;
   return service;
 }
 
 function loadAgentClient(globals) {
-  const clientGlobals = { AbortController, AbortSignal, setTimeout, clearTimeout, ...globals };
+  const clientGlobals = { AbortController, AbortSignal, ...globals };
   const clientDeps = {
-    './agent-config': { getApiEndpoint: config => config.provider === 'anthropic' ? 'https://example.test/messages' : 'https://example.test/chat/completions' },
+    './agent-config': {
+      getApiEndpoint: config => config.apiUrl ?? '',
+      isAnthropicEndpoint: config => (config.apiUrl ?? '').endsWith('/messages'),
+    },
   };
-  const anthropic = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-anthropic.ts', {
-    './agent-client': { createRequestSignal: (...args) => createRequestSignalFromModule(...args) },
-  }, clientGlobals);
-  // Share the same createRequestSignal implementation between OpenAI and Anthropic paths.
-  let createRequestSignalFromModule;
-  const client = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-client.ts', {
+  const anthropic = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-anthropic.ts', {}, clientGlobals);
+  return loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-client.ts', {
     ...clientDeps,
     './agent-anthropic': anthropic,
   }, clientGlobals);
-  createRequestSignalFromModule = client.createRequestSignal;
-  return client;
 }
 
 function createPluginManager() {
@@ -594,4 +577,4 @@ function withTimeout(promise, ms, label) {
   return Promise.race([promise, guard]).finally(() => clearTimeout(timer));
 }
 
-export { loadModule, uiVue, builtinRequire, coreRequire, createHistory, createDocumentRuntime, createNodeProjection, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient, createPluginManager, createEmitter, createAutoSave, createEditor, withTimeout, transpiledSource, detectInstantiatedClasses, createPanelRegistry, agentConfigLimits };
+export { loadModule, uiVue, builtinRequire, coreRequire, createHistory, createDocumentRuntime, createNodeProjection, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient, createPluginManager, createEmitter, createAutoSave, createEditor, withTimeout, transpiledSource, detectInstantiatedClasses, createPanelRegistry };

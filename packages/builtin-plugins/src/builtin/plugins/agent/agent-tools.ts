@@ -1,6 +1,6 @@
 import type Editor from "@leafer-flow/core/editor";
 import type { DocumentNode } from "@leafer-flow/core";
-import { ACTION_NAME, TOOL_NAME } from "@leafer-flow/core/constants";
+import { ACTION_NAME } from "@leafer-flow/core/constants";
 import { toolDefinitions } from "@leafer-flow/core/tool-definitions";
 import { getConnectorRouteType } from "@leafer-flow/core/core/drawing-settings";
 import { getTemplateStyle, templateMap } from "../../../templates/defs";
@@ -129,6 +129,46 @@ function summarizeCanvasNodes(nodes: DocumentNode[], options: CanvasNodeQuery | 
   return { summaries, total, labels, kinds, groups, groupCount };
 }
 
+// Document snapshots are shared immutable roots: reuse BFS summaries and node
+// lookups while the canvas has not changed, avoiding repeated full-tree scans.
+const canvasSummaryCache = new WeakMap<DocumentNode[], Map<string, ReturnType<typeof summarizeCanvasNodes>>>();
+const CANVAS_SUMMARY_CACHE_LIMIT = 32;
+function cachedCanvasSummary(nodes: DocumentNode[], options: CanvasNodeQuery | number) {
+  const key = JSON.stringify(options);
+  let byKey = canvasSummaryCache.get(nodes);
+  if (!byKey) {
+    byKey = new Map();
+    canvasSummaryCache.set(nodes, byKey);
+  }
+  const cached = byKey.get(key);
+  if (cached) return cached;
+  const result = summarizeCanvasNodes(nodes, options);
+  if (byKey.size >= CANVAS_SUMMARY_CACHE_LIMIT) byKey.clear();
+  byKey.set(key, result);
+  return result;
+}
+
+const nodeIndexCache = new WeakMap<DocumentNode[], Map<string, DocumentNode>>();
+function getNodeIndex(nodes: DocumentNode[]): Map<string, DocumentNode> {
+  let index = nodeIndexCache.get(nodes);
+  if (index) return index;
+  index = new Map();
+  const visit = (list: DocumentNode[]) => {
+    for (const node of list) {
+      index!.set(node.id, node);
+      visit(node.children);
+    }
+  };
+  visit(nodes);
+  nodeIndexCache.set(nodes, index);
+  return index;
+}
+
+function findDocumentNode(editor: Editor, id: string): DocumentNode | undefined {
+  const nodes = editor.document.snapshot?.()?.nodes;
+  return (Array.isArray(nodes) ? getNodeIndex(nodes).get(id) : undefined) ?? editor.document.getNode(id);
+}
+
 function getTargetIds(editor: Editor, args: Record<string, unknown>): string[] {
   if (args.ids === undefined) {
     return (editor.app.editor.list ?? []).map((element) => editor.renderer.getId(element));
@@ -143,7 +183,7 @@ function getTargetIds(editor: Editor, args: Record<string, unknown>): string[] {
   const ids = [...new Set(args.ids as string[])];
   const edges = new Set(editor.document.snapshot().edges.map((edge) => edge.id));
   for (const id of ids) {
-    if (!editor.document.getNode(id) && !edges.has(id)) throw new Error(`目标不存在: ${id}`);
+    if (!findDocumentNode(editor, id) && !edges.has(id)) throw new Error(`目标不存在: ${id}`);
   }
   return ids;
 }
@@ -172,8 +212,6 @@ export interface AgentTool {
   execute: (editor: Editor, args: Record<string, unknown>, context?: AgentToolContext) => Promise<string> | string;
   category: ToolCategory;
   mcp?: { readOnly?: boolean; requiresIds?: boolean };
-  confirmation?: (editor: Editor, args?: Record<string, unknown>) => import("./agent-question").UserQuestion | undefined;
-  confirmationAction?: string;
   transaction?: boolean;
 }
 
@@ -230,77 +268,10 @@ function commandTool(
   };
 }
 
-function selectedActionConfirmation(editor: Editor, action: string) {
-  const selectedIds = [...new Set((editor.app.editor.list ?? []).map((element) => editor.renderer.getId(element)))];
-  const document = editor.document.snapshot();
-  if (selectedIds.length === 0) return undefined;
-  const nodes = selectedIds.map((id) => editor.document.getNode(id)).filter(Boolean);
-  const edges = selectedIds.filter((id) => document.edges.some((edge) => edge.id === id));
-  const examples = nodes.slice(0, 3).map((node) => findNodeText(node!) || String(node!.data.name ?? node!.type));
-  const remaining = selectedIds.length - nodes.length - edges.length;
-  const targets = [
-    ...examples,
-    ...(edges.length ? [`${edges.length} 条连接线`] : []),
-    ...(remaining > 0 ? [`另有 ${remaining} 个元素`] : []),
-  ].filter(Boolean).join("、");
-  return {
-    question: `将${action}当前选中的 ${selectedIds.length} 个元素${targets ? `（${targets}）` : ""}？`,
-    options: ["继续执行", "取消"],
-    multiple: false,
-  };
-}
-
-function targetIdsConfirmation(
-  editor: Editor,
-  args: Record<string, unknown> | undefined,
-  action: string,
-) {
-  const rawIds = Array.isArray(args?.ids) ? args.ids : [];
-  const ids = [...new Set(rawIds.filter((id): id is string => typeof id === "string" && id.length > 0))];
-  if (!ids.length) return undefined;
-
-  const document = editor.document.snapshot();
-  const edges = new Map(document.edges.map((edge) => [edge.id, edge]));
-  const { labels } = summarizeCanvasNodes(document.nodes);
-  const nodes = ids.map((id) => editor.document.getNode(id)).filter(Boolean);
-  const edgeCount = ids.filter((id) => edges.has(id)).length;
-  const examples = nodes.slice(0, 3).map((node) =>
-    findNodeText(node!) || String(node!.data.name ?? node!.type));
-  if (edgeCount) examples.push(`${edgeCount} 条连接线${labels.size ? `（如 ${[...labels.values()][0]}）` : ""}`);
-  const remaining = ids.length - nodes.length - edgeCount;
-  if (remaining > 0) examples.push(`另有 ${remaining} 个元素`);
-
-  return {
-    question: `将${action} ${ids.length} 个指定文档元素${examples.length ? `（${examples.join("、")}）` : ""}？`,
-    options: ["继续执行", "取消"],
-    multiple: false,
-  };
-}
-
-function canvasActionConfirmation(editor: Editor, action: "clear" | "load") {
-  const document = editor.document.snapshot();
-  const nodeCount = summarizeCanvasNodes(document.nodes).total;
-  const edgeCount = document.edges.length;
-  const impact = `${nodeCount} 个节点和 ${edgeCount} 条连接线`;
-  return {
-    question: action === "clear"
-      ? `清空画布上的 ${impact}？`
-      : `打开新文件会替换当前画布上的 ${impact}，要继续吗？`,
-    options: ["继续执行", "取消"],
-    multiple: false,
-  };
-}
-
 function mediaCommandTool(name: string, label: string, action: string): AgentTool {
   return {
     ...commandTool(name, `通过文件选择器插入${label}；仅在用户明确要求插入媒体时使用。`, "file", action),
     transaction: false,
-    confirmationAction: "打开文件选择器",
-    confirmation: () => ({
-      question: `请选择要插入的${label}文件。文件只会导入到当前画布，不会上传给模型。`,
-      options: ["打开文件选择器", "取消"],
-      multiple: false,
-    }),
   };
 }
 
@@ -310,7 +281,6 @@ const AGENT_TOOLS: AgentTool[] = [
   {
     ...commandTool("load_file", "加载流程图文件（会替换当前画布）", "file", ACTION_NAME.LOAD),
     transaction: false,
-    confirmation: (editor) => canvasActionConfirmation(editor, "load"),
   },
   mediaCommandTool("insert_image", "图片", ACTION_NAME.INSERT_IMAGE),
   mediaCommandTool("insert_video", "视频", ACTION_NAME.INSERT_VIDEO),
@@ -321,21 +291,17 @@ const AGENT_TOOLS: AgentTool[] = [
   // 编辑操作
   commandTool("undo", "撤销上一步操作", "edit", ACTION_NAME.UNDO),
   commandTool("redo", "重做上一步操作", "edit", ACTION_NAME.REDO),
-  {
-    ...commandTool("delete", "删除选中的元素（执行前会确认影响范围）", "edit", ACTION_NAME.DELETE),
-    confirmation: (editor) => selectedActionConfirmation(editor, "删除"),
-  },
+  commandTool("delete", "删除选中的元素（可通过撤销恢复）", "edit", ACTION_NAME.DELETE),
   {
     name: "delete_elements",
     category: "edit",
     mcp: { requiresIds: true },
-    description: "按稳定文档 ID 删除指定元素，包括单条连接线（执行前会确认影响范围）",
+    description: "按稳定文档 ID 删除指定元素，包括单条连接线（可通过撤销恢复）",
     parameters: {
       type: "object",
       properties: { ids: REQUIRED_TARGET_IDS_PARAMETER },
       required: ["ids"],
     },
-    confirmation: (editor, args) => targetIdsConfirmation(editor, args, "删除"),
     execute: async (editor, args) => {
       const ids = getTargetIds(editor, args);
       const result = await editor.commands.execute("document.elements.delete", { ids });
@@ -353,9 +319,6 @@ const AGENT_TOOLS: AgentTool[] = [
       properties: { ids: TARGET_IDS_PARAMETER },
       required: [],
     },
-    confirmation: (editor, args) => args?.ids === undefined
-      ? selectedActionConfirmation(editor, "重算端点")
-      : targetIdsConfirmation(editor, args, "重算端点"),
     execute: async (editor, args) => {
       const edges = new Set(editor.document.snapshot().edges.map((edge) => edge.id));
       let ids: string[];
@@ -374,10 +337,7 @@ const AGENT_TOOLS: AgentTool[] = [
     },
   },
   commandTool("copy", "复制选中的元素", "edit", ACTION_NAME.COPY),
-  {
-    ...commandTool("cut", "剪切选中的元素（执行前会确认影响范围）", "edit", ACTION_NAME.CUT),
-    confirmation: (editor) => selectedActionConfirmation(editor, "剪切"),
-  },
+  commandTool("cut", "剪切选中的元素（可通过撤销恢复）", "edit", ACTION_NAME.CUT),
   commandTool("paste", "粘贴复制的元素", "edit", ACTION_NAME.PASTE),
   commandTool("duplicate", "复制选中元素到偏移位置", "edit", ACTION_NAME.DUPLICATE),
   commandTool("select_all", "选中画布上所有元素", "edit", ACTION_NAME.SELECT_ALL),
@@ -834,20 +794,18 @@ const AGENT_TOOLS: AgentTool[] = [
   },
 
   // 视图控制
-  commandTool("zoom_fit", "适应画布内容", "view", ACTION_NAME.VIEW_FIT),
-  commandTool("zoom_in", "放大画布", "view", ACTION_NAME.ZOOM_IN),
-  commandTool("zoom_out", "缩小画布", "view", ACTION_NAME.ZOOM_OUT),
-  commandTool("zoom_reset", "重置缩放为 100%", "view", ACTION_NAME.ZOOM_RESET),
+  { ...commandTool("zoom_fit", "适应画布内容", "view", ACTION_NAME.VIEW_FIT), transaction: false },
+  { ...commandTool("zoom_in", "放大画布", "view", ACTION_NAME.ZOOM_IN), transaction: false },
+  { ...commandTool("zoom_out", "缩小画布", "view", ACTION_NAME.ZOOM_OUT), transaction: false },
+  { ...commandTool("zoom_reset", "重置缩放为 100%", "view", ACTION_NAME.ZOOM_RESET), transaction: false },
 
   // 画布操作
-  {
-    ...commandTool("clear_canvas", "清空画布上的所有元素（执行前会确认影响范围）", "canvas", ACTION_NAME.CLEAR_CANVAS),
-    confirmation: (editor) => canvasActionConfirmation(editor, "clear"),
-  },
+  commandTool("clear_canvas", "清空画布上的所有元素（可通过撤销恢复）", "canvas", ACTION_NAME.CLEAR_CANVAS),
   {
     name: "get_canvas_info",
     category: "canvas",
     mcp: { readOnly: true },
+    transaction: false,
     description: "获取画布逻辑节点、文字、文档坐标、连线端点及当前选区，绘制或验证前使用。坐标不受视图缩放影响；支持按关键词/文档 ID/分页查询节点与连线，大画布用 offset_nodes/offset_edges 逐页遍历，用 related_node_ids 查指定节点的关联连线。",
     parameters: {
       type: "object",
@@ -868,7 +826,7 @@ const AGENT_TOOLS: AgentTool[] = [
       const maxEdges = typeof args.max_edges === "number" ? args.max_edges : MAX_CANVAS_INFO_EDGES;
       const offsetNodes = normalizeOffset(args.offset_nodes);
       const offsetEdges = normalizeOffset(args.offset_edges);
-      const { summaries: nodes, total: nodeCount, labels, kinds, groups, groupCount } = summarizeCanvasNodes(document.nodes, {
+      const { summaries: nodes, total: nodeCount, labels, kinds, groups, groupCount } = cachedCanvasSummary(document.nodes, {
         limit: maxNodes,
         offset: offsetNodes,
         query: typeof args.query === "string" ? args.query : undefined,
@@ -920,6 +878,7 @@ const AGENT_TOOLS: AgentTool[] = [
     name: "get_selection_info",
     category: "canvas",
     mcp: { readOnly: true },
+    transaction: false,
     description: "获取当前选区的文档节点和连接线信息，不包含内部渲染子元素。最多返回 50 个目标。",
     parameters: {
       type: "object",
@@ -930,7 +889,9 @@ const AGENT_TOOLS: AgentTool[] = [
       const ids = [
         ...new Set((editor.app.editor.list ?? []).map((element) => editor.renderer.getId(element))),
       ];
-      const edges = new Map(editor.document.snapshot().edges.map((edge) => [edge.id, edge]));
+      const document = editor.document.snapshot();
+      const edges = new Map(document.edges.map((edge) => [edge.id, edge]));
+      const nodes = Array.isArray(document.nodes) ? getNodeIndex(document.nodes) : undefined;
       // 投影到摘要字段，避免返回递归渲染子树和完整 data 撑爆工具结果与 context。
       const elements = ids.slice(0, 50).map((id) => {
         const edge = edges.get(id);
@@ -943,7 +904,7 @@ const AGENT_TOOLS: AgentTool[] = [
             ...(edge.data.routeType ? { routeType: edge.data.routeType } : {}),
           };
         }
-        const node = editor.document.getNode(id);
+        const node = nodes?.get(id) ?? editor.document.getNode(id);
         if (!node) return undefined;
         const { x, y, width, height, kind, name } = node.data;
         const text = findNodeText(node);
@@ -971,6 +932,7 @@ const AGENT_TOOLS: AgentTool[] = [
     name: "screenshot_check",
     category: "canvas",
     mcp: { readOnly: true },
+    transaction: false,
     description: "截取当前画布可见区域并做渲染态自校验：检查空白截图、节点重叠与异常坐标，返回结构化问题报告；截图在 AI 助手面板中展示，不修改画布。",
     parameters: { type: "object", properties: {}, required: [] },
     execute: async (editor, _args, context) => {
@@ -985,6 +947,7 @@ const AGENT_TOOLS: AgentTool[] = [
     name: "search_elements",
     category: "canvas",
     mcp: { readOnly: true },
+    transaction: false,
     description:
       "按文字、节点类型、kind 或名称搜索文档逻辑节点，返回可用于修改和连接的稳定文档 ID；省略 query 时可按 offset/limit 分页遍历，支持 kind 过滤。",
     parameters: {
@@ -1069,8 +1032,8 @@ const AGENT_TOOLS: AgentTool[] = [
     execute: (editor, args) => {
       const fromId = String(args.from || "");
       const toId = String(args.to || "");
-      if (!editor.document.getNode(fromId)) throw new Error(`起始节点不存在: ${fromId}`);
-      if (!editor.document.getNode(toId)) throw new Error(`目标节点不存在: ${toId}`);
+      if (!findDocumentNode(editor, fromId)) throw new Error(`起始节点不存在: ${fromId}`);
+      if (!findDocumentNode(editor, toId)) throw new Error(`目标节点不存在: ${toId}`);
       if (fromId === toId) throw new Error("不能连接节点自身");
 
       const fromNode = editor.renderer.getNode(fromId);
@@ -1095,7 +1058,8 @@ const AGENT_TOOLS: AgentTool[] = [
   {
     name: "ask_user",
     category: "interaction",
-    description: "向用户提出业务问题，提供单选/多选和补充回答；等待回答后继续。必须单独调用，禁止索取密钥等秘密信息。",
+    transaction: false,
+    description: "仅在缺失无法从画布或上下文推断的关键业务信息时使用，提供单选/多选和补充回答；配色、布局方向、样式与命名等次要歧义请按合理默认自主决定，不要反复提问。必须单独调用，禁止索取密钥等秘密信息。",
     parameters: {
       type: "object",
       properties: {
@@ -1115,6 +1079,7 @@ const AGENT_TOOLS: AgentTool[] = [
   {
     name: "list_skills",
     category: "system",
+    transaction: false,
     description: "查询内置工作流 skill 目录，复杂任务先选择相关 skill。",
     parameters: { type: "object", properties: {} },
     execute: () => JSON.stringify(getAgentSkills().map(({ name, description }) => ({ name, description }))),
@@ -1122,6 +1087,7 @@ const AGENT_TOOLS: AgentTool[] = [
   {
     name: "get_skill",
     category: "system",
+    transaction: false,
     description: "读取指定工作流 skill 的推荐工具和执行步骤；读取本身不执行画布修改。",
     parameters: {
       type: "object",
@@ -1149,6 +1115,7 @@ const AGENT_TOOLS: AgentTool[] = [
       required: [],
     },
     category: "system",
+    transaction: false,
     execute: (_editor, args) => {
       return JSON.stringify(
         AGENT_TOOLS.filter((tool) => !args.category || tool.category === args.category).map(
@@ -1171,11 +1138,12 @@ const AGENT_TOOLS: AgentTool[] = [
       required: ["tool_name"],
     },
     category: "system",
+    transaction: false,
     execute: (_editor, args) => {
       const tool = AGENT_TOOLS.find((item) => item.name === args.tool_name);
       if (!tool) throw new Error(`工具不存在: ${String(args.tool_name)}`);
       const { name, description, category, parameters } = tool;
-      return JSON.stringify({ name, description, category, parameters, requires_confirmation: Boolean(tool.confirmation) });
+      return JSON.stringify({ name, description, category, parameters });
     },
   },
 ];

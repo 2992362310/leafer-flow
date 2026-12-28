@@ -1,36 +1,8 @@
-export const AGENT_PROVIDERS = [
-  { id: "openai", name: "OpenAI", protocol: "openai", apiUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
-  { id: "deepseek", name: "DeepSeek", protocol: "openai", apiUrl: "https://api.deepseek.com", model: "deepseek-chat" },
-  { id: "qwen", name: "通义千问", protocol: "openai", apiUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-plus" },
-  { id: "doubao", name: "火山引擎 / 豆包", protocol: "openai", apiUrl: "https://ark.cn-beijing.volces.com/api/v3", model: "" },
-  { id: "zhipu", name: "智谱 GLM", protocol: "openai", apiUrl: "https://open.bigmodel.cn/api/paas/v4", model: "" },
-  { id: "moonshot", name: "Kimi / Moonshot", protocol: "openai", apiUrl: "https://api.moonshot.cn/v1", model: "" },
-  { id: "gemini", name: "Google Gemini", protocol: "openai", apiUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "" },
-  { id: "anthropic", name: "Anthropic Claude", protocol: "anthropic", apiUrl: "https://api.anthropic.com/v1", model: "" },
-  { id: "ollama", name: "Ollama", protocol: "openai", apiUrl: "http://localhost:11434/v1", model: "" },
-  { id: "custom", name: "自定义 OpenAI 兼容", protocol: "openai", apiUrl: "", model: "" },
-] as const;
-
-export type AgentProvider = (typeof AGENT_PROVIDERS)[number]["id"];
-
-export const DEFAULT_MAX_TOOL_CALLS = 100;
-export const DEFAULT_MAX_TOOL_ROUNDS = 40;
-
 export interface AgentConfig {
-  provider: AgentProvider;
+  /** Full chat endpoint; URLs ending with /messages use the Anthropic Messages protocol. */
   apiUrl: string;
   apiKey: string;
   model: string;
-  temperature: number;
-  maxHistoryMessages: number;
-  /** Approximate token budget for system prompt + history before auto refinement. */
-  contextTokenBudget: number;
-  /** Maximum tool calls in one model turn; raise for long tasks. */
-  maxToolCalls?: number;
-  /** Maximum tool-request rounds in one model turn; raise for long tasks. */
-  maxToolRounds?: number;
-  /** Total per-request timeout in ms (30s–600s); stream idle timeout stays at 60s. */
-  requestTimeoutMs?: number;
   /** Persist API Key in localStorage across tabs/reloads. */
   rememberApiKey: boolean;
   /** Block canvas pointer/keyboard edits while the agent is running. */
@@ -38,16 +10,9 @@ export interface AgentConfig {
 }
 
 const DEFAULT_CONFIG: AgentConfig = {
-  provider: "openai",
-  apiUrl: "https://api.openai.com/v1",
+  apiUrl: "",
   apiKey: "",
-  model: "gpt-4o-mini",
-  temperature: 0.7,
-  maxHistoryMessages: 40,
-  contextTokenBudget: 12000,
-  maxToolCalls: DEFAULT_MAX_TOOL_CALLS,
-  maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS,
-  requestTimeoutMs: 180_000,
+  model: "",
   rememberApiKey: false,
   lockCanvasDuringRun: true,
 };
@@ -77,62 +42,19 @@ function isStoredConfig(value: unknown): value is AgentConfig {
   if (!value || typeof value !== "object") return false;
   const config = value as Partial<AgentConfig>;
   return (
-    AGENT_PROVIDERS.some((provider) => provider.id === config.provider) &&
     typeof config.apiUrl === "string" &&
     typeof config.apiKey === "string" &&
     typeof config.model === "string" &&
-    typeof config.temperature === "number" &&
-    Number.isFinite(config.temperature) &&
-    config.temperature >= 0 &&
-    config.temperature <= 2 &&
-    typeof config.maxHistoryMessages === "number" &&
-    Number.isInteger(config.maxHistoryMessages) &&
-    config.maxHistoryMessages >= 10 &&
-    config.maxHistoryMessages <= 50 &&
-    (config.contextTokenBudget === undefined ||
-      (typeof config.contextTokenBudget === "number" &&
-        Number.isFinite(config.contextTokenBudget) &&
-        config.contextTokenBudget >= 4000 &&
-        config.contextTokenBudget <= 60000)) &&
-    (config.maxToolCalls === undefined ||
-      (typeof config.maxToolCalls === "number" &&
-        Number.isInteger(config.maxToolCalls) &&
-        config.maxToolCalls >= 20 &&
-        config.maxToolCalls <= 300)) &&
-    (config.maxToolRounds === undefined ||
-      (typeof config.maxToolRounds === "number" &&
-        Number.isInteger(config.maxToolRounds) &&
-        config.maxToolRounds >= 10 &&
-        config.maxToolRounds <= 120)) &&
-    (config.requestTimeoutMs === undefined ||
-      (typeof config.requestTimeoutMs === "number" &&
-        Number.isInteger(config.requestTimeoutMs) &&
-        config.requestTimeoutMs >= 30_000 &&
-        config.requestTimeoutMs <= 600_000)) &&
     (config.rememberApiKey === undefined || typeof config.rememberApiKey === "boolean") &&
     (config.lockCanvasDuringRun === undefined || typeof config.lockCanvasDuringRun === "boolean")
   );
 }
 
 function normalizeConfig(config: AgentConfig): AgentConfig {
-  const budget = config.contextTokenBudget;
-  const maxToolCalls = config.maxToolCalls;
-  const maxToolRounds = config.maxToolRounds;
-  const requestTimeoutMs = config.requestTimeoutMs;
   return {
-    ...config,
-    contextTokenBudget: typeof budget === "number" && Number.isFinite(budget)
-      ? Math.min(60000, Math.max(4000, Math.round(budget)))
-      : DEFAULT_CONFIG.contextTokenBudget,
-    maxToolCalls: typeof maxToolCalls === "number" && Number.isFinite(maxToolCalls)
-      ? Math.min(300, Math.max(20, Math.round(maxToolCalls)))
-      : DEFAULT_MAX_TOOL_CALLS,
-    maxToolRounds: typeof maxToolRounds === "number" && Number.isFinite(maxToolRounds)
-      ? Math.min(120, Math.max(10, Math.round(maxToolRounds)))
-      : DEFAULT_MAX_TOOL_ROUNDS,
-    requestTimeoutMs: typeof requestTimeoutMs === "number" && Number.isFinite(requestTimeoutMs)
-      ? Math.min(600_000, Math.max(30_000, Math.round(requestTimeoutMs)))
-      : DEFAULT_CONFIG.requestTimeoutMs,
+    apiUrl: config.apiUrl.trim(),
+    apiKey: config.apiKey,
+    model: config.model.trim(),
     rememberApiKey: config.rememberApiKey === true,
     lockCanvasDuringRun: config.lockCanvasDuringRun !== false,
   };
@@ -184,10 +106,12 @@ export function saveAgentConfig(config: AgentConfig): void {
 }
 
 export function getApiEndpoint(config: AgentConfig): string {
-  const base = config.apiUrl.replace(/\/+$/, "");
-  const path = config.provider === "anthropic" ? "/messages" : "/chat/completions";
-  if (base.endsWith(path)) return base;
-  return `${base}${path}`;
+  return config.apiUrl.trim().replace(/\/+$/, "");
+}
+
+/** Anthropic Messages endpoints end with /messages; everything else uses OpenAI-compatible Chat Completions. */
+export function isAnthropicEndpoint(config: AgentConfig): boolean {
+  return getApiEndpoint(config).endsWith("/messages");
 }
 
 function isLoopbackHost(hostname: string): boolean {
@@ -196,14 +120,16 @@ function isLoopbackHost(hostname: string): boolean {
 }
 
 export function isConfigValid(config: AgentConfig): boolean {
-  if (!isStoredConfig(config) || (config.provider !== "ollama" && !config.apiKey.trim()) || !config.model.trim()) return false;
+  if (!isStoredConfig(config) || !config.model.trim()) return false;
   try {
     const url = new URL(config.apiUrl);
     if (!["https:", "http:"].includes(url.protocol)) return false;
-    // 明文 http 仅在本机回环地址允许携带密钥，避免非本机端点泄露 Bearer Token。
-    // ollama 默认 http://localhost 不受影响。
-    if (url.protocol === "http:" && config.apiKey.trim() && !isLoopbackHost(url.hostname)) return false;
-    return true;
+    // 明文 http 仅允许本机回环地址，避免非本机端点泄露 Bearer Token；本机服务可免密钥。
+    if (url.protocol === "http:") {
+      if (!isLoopbackHost(url.hostname)) return false;
+      return true;
+    }
+    return Boolean(config.apiKey.trim());
   } catch {
     return false;
   }

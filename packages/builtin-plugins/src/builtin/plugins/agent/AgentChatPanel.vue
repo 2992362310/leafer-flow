@@ -3,7 +3,7 @@ import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import type Editor from "@leafer-flow/core/editor";
 import { PanelShell } from "@leafer-flow/ui/components";
 import { useAgentChat } from "./useAgentChat";
-import { AGENT_PROVIDERS, type AgentConfig } from "./agent-config";
+import { isAnthropicEndpoint, type AgentConfig } from "./agent-config";
 import { ACTION_NAME } from "@leafer-flow/core/constants";
 import {
   canvasLockActive,
@@ -16,7 +16,6 @@ import AgentSettings from "./AgentSettings.vue";
 import AgentQuestion from "./AgentQuestion.vue";
 import McpConnection from "./McpConnection.vue";
 import { EditorMcpBridge, type ConnectionOptions } from "./mcp-bridge";
-import type { UserAnswer, UserQuestion } from "./agent-question";
 
 interface Props {
   editor: Editor;
@@ -33,47 +32,11 @@ const mcpError = ref("");
 const mcpSessionId = ref("");
 const mcpPort = ref(4318);
 const mcpWriteGranted = ref(false);
-// MCP 破坏性操作的浏览器侧确认：暴露一个待回答问题，等待用户作答后 resolve。
-const mcpPendingQuestion = ref<UserQuestion | null>(null);
-let mcpAnswerResolve: ((answer: UserAnswer) => void) | null = null;
-function answerMcpQuestion(answer: UserAnswer) {
-  const resolve = mcpAnswerResolve;
-  mcpAnswerResolve = null;
-  mcpPendingQuestion.value = null;
-  resolve?.(answer);
-}
-function cancelMcpQuestion() {
-  const question = mcpPendingQuestion.value;
-  answerMcpQuestion({ selected: question?.options.includes("取消") ? ["取消"] : [], text: "" });
-}
-function confirmMcp(question: UserQuestion, signal: AbortSignal): Promise<UserAnswer> {
-  if (mcpPendingQuestion.value) return Promise.reject(new Error("已有待确认的 MCP 操作"));
-  mcpPendingQuestion.value = question;
-  return new Promise<UserAnswer>((resolve, reject) => {
-    mcpAnswerResolve = resolve;
-    const onAbort = () => {
-      signal.removeEventListener("abort", onAbort);
-      if (mcpPendingQuestion.value === question) {
-        mcpPendingQuestion.value = null;
-        mcpAnswerResolve = null;
-      }
-      reject(signal.reason ?? new Error("MCP 确认已取消"));
-    };
-    if (signal.aborted) onAbort();
-    else signal.addEventListener("abort", onAbort, { once: true });
-  });
-}
-watch(mcpPendingQuestion, (question) => {
-  if (question) {
-    showMcp.value = true;
-    showSettings.value = false;
-  }
-});
 const mcpBridge = new EditorMcpBridge(props.editor, (status, error, sessionId) => {
   mcpStatus.value = status;
   mcpError.value = error ?? "";
   mcpSessionId.value = sessionId ?? "";
-}, confirmMcp);
+});
 onUnmounted(() => mcpBridge.disconnect());
 
 function connectMcp(options: ConnectionOptions) {
@@ -111,7 +74,7 @@ const {
   cancel,
 } = useAgentChat(props.editor);
 const isCompressing = computed(() => status.value === "compressing");
-const providerName = computed(() => AGENT_PROVIDERS.find((provider) => provider.id === config.value.provider)?.name ?? "自定义模型");
+const protocolName = computed(() => isAnthropicEndpoint(config.value) ? "Messages" : "OpenAI 兼容");
 const busyLabel = computed(() =>
   activeTool.value
     ? `调用 ${activeTool.value}`
@@ -121,7 +84,7 @@ const busyLabel = computed(() =>
 const flyoutTitle = computed(() => (isBusy.value ? `AI 助手 · ${busyLabel.value}` : "AI 助手"));
 const agentSubtitle = computed(() => {
   if (pendingQuestion.value) return "等待你的回答";
-  if (isReady.value) return `${providerName.value} · ${config.value.model}`;
+  if (isReady.value) return `${protocolName.value} · ${config.value.model}`;
   return "尚未连接模型";
 });
 function downloadScreenshot() {
@@ -183,13 +146,21 @@ function handleSaveConfig(newConfig: AgentConfig) {
 }
 
 watch(
-  displayMessages,
+  [
+    () => displayMessages.value.length,
+    () => displayMessages.value.at(-1)?.content,
+    () => displayMessages.value.at(-1)?.toolCalls.length,
+  ],
   async () => {
     await nextTick();
     const container = messagesContainerRef.value;
-    if (container) container.scrollTop = container.scrollHeight;
+    if (!container) return;
+    // Only follow the tail while the user is near the bottom; don't yank them
+    // back while they scroll up to read earlier messages.
+    if (container.scrollHeight - container.scrollTop - container.clientHeight < 80) {
+      container.scrollTop = container.scrollHeight;
+    }
   },
-  { deep: true },
 );
 
 function handleKeydown(e: KeyboardEvent) {
@@ -228,12 +199,12 @@ function handleKeydown(e: KeyboardEvent) {
 
         <div v-if="isBusy" class="agent-busy-bar" aria-hidden="true"></div>
         <div v-if="isBusy" class="agent-canvas-hint" role="status">
-          AI 执行中：画布可正常操作，但改动 AI 正在编辑的元素可能导致对应步骤失败。
+          AI 执行中：{{ canvasLockActive ? '画布已临时锁定，解锁后可手动操作' : '画布可正常操作' }}，改动 AI 正在编辑的元素可能导致对应步骤失败。
         </div>
 
         <div v-if="error" role="alert" class="agent-error">{{ error }}</div>
 
-        <div v-if="task && (task.status === 'interrupted' || task.steps.length)" class="agent-checkpoint-bar" role="status">
+        <div v-if="task && (task.status === 'interrupted' || task.toolCount > 0)" class="agent-checkpoint-bar" role="status">
           <div class="agent-checkpoint-info">
             <strong>任务检查点</strong>
             <span>
@@ -243,7 +214,7 @@ function handleKeydown(e: KeyboardEvent) {
             </span>
           </div>
           <button v-if="canResumeCheckpoint" class="agent-checkpoint-resume" :disabled="isBusy || !isReady"
-            title="从检查点继续，不重发旧对话历史" @click="handleResumeCheckpoint">
+            title="从检查点继续" @click="handleResumeCheckpoint">
             从检查点继续
           </button>
         </div>
@@ -252,9 +223,6 @@ function handleKeydown(e: KeyboardEvent) {
           <McpConnection :status="mcpStatus" :error="mcpError" :session-id="mcpSessionId" :connection-port="mcpPort"
             :write-granted="mcpWriteGranted" @connect="connectMcp" @disconnect="mcpBridge.disconnect()"
             @close="showMcp = false" />
-          <div v-if="mcpPendingQuestion" class="agent-question-area">
-            <AgentQuestion :question="mcpPendingQuestion" @answer="answerMcpQuestion" @cancel="cancelMcpQuestion" />
-          </div>
         </div>
         <div v-else-if="showSettings" class="agent-settings-area">
           <AgentSettings :config="config" @save="handleSaveConfig" @close="showSettings = false" />
@@ -266,13 +234,13 @@ function handleKeydown(e: KeyboardEvent) {
           <div v-if="refinementReport" class="agent-resume-notice agent-refine-report" role="status">
             <div class="agent-refine-report-body">
               <span>
-                已精炼 {{ refinementReport.refinedCount }} 条：保留 {{ refinementReport.documentIds.length }} 个文档 ID、
-                {{ refinementReport.pendingCount }} 项待完成
-                <template v-if="refinementReport.missingIds.length">，自动补齐 {{ refinementReport.missingIds.length }} 个遗漏 ID</template>
-                <template v-else-if="!refinementReport.verified">；仍有信息未能核对</template>
-                <template v-if="refinementReport.verification?.status === 'passed'">；语义核对通过</template>
-                <template v-else-if="refinementReport.verification?.status === 'issues'">；语义核对发现 {{ refinementReport.verification.issues.length }} 处疑点</template>
-                <template v-else-if="refinementReport.verification">；语义核对不可用</template>
+                已精炼 {{ refinementReport.refinedCount }} 条，保留最近 {{ refinementReport.keptCount }} 条 · 保留
+                {{ refinementReport.documentIds.length }} 个文档 ID
+                <template v-if="refinementReport.savedTokens"> · 节省约 {{ refinementReport.savedTokens }} tokens</template>
+                <template v-if="refinementReport.fallback"> · 使用本地规则摘要</template>
+                <template v-if="refinementReport.pairingIntact === false"> · 注意：工具调用配对不完整</template>
+                <template v-if="refinementReport.verification?.status === 'passed'"> · 语义核对通过</template>
+                <template v-else-if="refinementReport.verification?.status === 'issues'"> · 语义核对发现 {{ refinementReport.verification.issues.length }} 处疑点</template>
               </span>
               <div v-if="refinementReport.verification?.status === 'issues'" class="agent-refine-issues">
                 <div v-for="(issue, index) in refinementReport.verification.issues" :key="index">· {{ issue }}</div>
@@ -281,7 +249,7 @@ function handleKeydown(e: KeyboardEvent) {
             <button class="agent-refine-report-close" aria-label="关闭精炼报告" @click="dismissRefinementReport">×</button>
           </div>
           <div v-if="shouldRefine && isReady" class="agent-history-notice">
-            <span>上下文约 {{ contextUsage.tokens }} / {{ contextUsage.budget }} tokens · {{ historyCount }} 条</span>
+            <span>上下文约 {{ contextUsage.tokens }} tokens · {{ historyCount }} 条</span>
             <button :disabled="isBusy" @click="handleRefineContext">{{ isCompressing ? '精炼中...' : '精炼上下文' }}</button>
           </div>
           <div ref="messagesContainerRef" class="agent-messages" role="log" aria-label="对话消息">
@@ -321,7 +289,7 @@ function handleKeydown(e: KeyboardEvent) {
               <textarea v-model="inputMessage" :placeholder="isReady ? '输入指令...' : '请先配置 API'" aria-label="消息" rows="2"
                 :disabled="isBusy || !isReady" @keydown="handleKeydown"></textarea>
               <div class="agent-composer-bottom">
-                <span class="composer-model">{{ isReady ? providerName : '未配置 API' }}</span>
+                <span class="composer-model">{{ isReady ? config.model : '未配置 API' }}</span>
                 <button v-if="!isBusy" class="agent-send" title="发送" aria-label="发送"
                   :disabled="!isReady || !inputMessage.trim()" @click="handleSend">
                   <Icon name="arrow-up" class="h-4 w-4" />
@@ -350,6 +318,8 @@ function handleKeydown(e: KeyboardEvent) {
 
 <style scoped>
 .agent-shell {
+  container-name: agent-panel;
+  container-type: size;
   --agent-accent: light-dark(#087b6b, #65d9c0);
   --agent-muted: color-mix(in oklab, var(--color-base-content) 48%, transparent);
   display: flex;
@@ -451,7 +421,7 @@ function handleKeydown(e: KeyboardEvent) {
 .agent-messages {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
   padding: 22px 20px;
@@ -630,16 +600,21 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 .agent-question-area {
-  flex-shrink: 0;
-  max-height: 60%;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
   border-top: 1px solid var(--color-base-200);
   padding: 16px 20px;
   background: color-mix(in oklab, var(--color-base-200) 24%, var(--color-base-100));
 }
 
 .agent-screenshot-preview {
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   border-top: 1px solid var(--color-base-200);
   padding: 8px 14px;
   background: color-mix(in oklab, var(--color-base-200) 24%, var(--color-base-100));
@@ -829,6 +804,60 @@ function handleKeydown(e: KeyboardEvent) {
   .slide-fade-enter-active,
   .slide-fade-leave-active {
     transition: none;
+  }
+}
+
+/* Keep the confirmation actions reachable when the panel is dragged short or the viewport is small. */
+@container agent-panel (max-height: 420px) {
+  .agent-canvas-hint,
+  .agent-resume-notice,
+  .agent-history-notice,
+  .agent-screenshot-preview {
+    display: none;
+  }
+
+  .agent-checkpoint-bar {
+    padding: 6px 12px;
+  }
+
+  .agent-question-area {
+    padding: 10px 14px;
+  }
+
+  .agent-composer-area {
+    padding: 0 10px 10px;
+  }
+
+  .agent-composer textarea {
+    min-height: 38px;
+    padding: 8px 12px 2px;
+  }
+}
+
+@container agent-panel (max-height: 260px) {
+  .agent-checkpoint-info span {
+    display: none;
+  }
+
+  .agent-error {
+    max-height: 32px;
+    overflow-y: auto;
+  }
+
+  .agent-question-area {
+    padding: 6px 12px;
+  }
+}
+
+@container agent-panel (max-height: 180px) {
+  .agent-checkpoint-bar,
+  .agent-error {
+    display: none;
+  }
+
+  .agent-composer textarea {
+    min-height: 0;
+    height: 26px;
   }
 }
 </style>

@@ -7,20 +7,15 @@ export interface TaskAnchor {
 
 export type AgentTaskStatus = "running" | "interrupted" | "completed";
 
-export interface AgentTaskStep {
-  title: string;
-  status: "pending" | "done" | "failed";
-}
-
 export interface AgentTaskFailure {
   name: string;
   reason: string;
 }
 
 /**
- * Independent truth for one Agent task. It carries plan/progress/anchors only —
+ * Independent truth for one Agent task. It carries progress/anchors only —
  * never a canvas copy — so an interrupted long task can resume from a compact
- * checkpoint instead of replaying the entire protocol transcript.
+ * checkpoint.
  */
 export interface AgentTask {
   id: string;
@@ -28,7 +23,6 @@ export interface AgentTask {
   goal: string;
   status: AgentTaskStatus;
   anchor: TaskAnchor;
-  steps: AgentTaskStep[];
   completedToolIds: string[];
   failedTools: AgentTaskFailure[];
   keyEntityIds: string[];
@@ -38,7 +32,6 @@ export interface AgentTask {
   interruptionReason?: string;
 }
 
-const MAX_STEPS = 10;
 const MAX_KEY_IDS = 40;
 const MAX_FAILURES = 8;
 const MAX_COMPLETED_TOOL_IDS = 200;
@@ -72,7 +65,6 @@ export function createAgentTask(goal: string, anchor: TaskAnchor = {}): AgentTas
     goal: shortText(goal, MAX_GOAL_CHARS),
     status: "running",
     anchor,
-    steps: [],
     completedToolIds: [],
     failedTools: [],
     keyEntityIds: [],
@@ -95,11 +87,6 @@ function extractEntityIds(text: string): string[] {
   return ids;
 }
 
-export function recordTaskStep(task: AgentTask, title: string): AgentTask {
-  const steps = [...task.steps, { title: shortText(title, 80), status: "pending" as const }].slice(-MAX_STEPS);
-  return { ...task, steps, updatedAt: Date.now() };
-}
-
 export function recordTaskRound(task: AgentTask): AgentTask {
   return { ...task, round: task.round + 1, updatedAt: Date.now() };
 }
@@ -118,14 +105,10 @@ export function recordToolResult(
     [...task.keyEntityIds, ...extractEntityIds(result.result)],
     MAX_KEY_IDS,
   );
-  const steps = task.steps.map((step) => (
-    step.status === "pending" ? { ...step, status: result.success ? "done" as const : "failed" as const } : step
-  ));
   return {
     ...task,
     anchor: nextAnchor,
     documentId: nextAnchor.documentId ?? task.documentId,
-    steps,
     completedToolIds: uniqueStrings([...task.completedToolIds, toolCallId], MAX_COMPLETED_TOOL_IDS),
     failedTools,
     keyEntityIds,
@@ -148,7 +131,6 @@ export function completeTask(task: AgentTask): AgentTask {
     ...task,
     status: "completed",
     interruptionReason: undefined,
-    steps: task.steps.map((step) => (step.status === "pending" ? { ...step, status: "done" as const } : step)),
     updatedAt: Date.now(),
   };
 }
@@ -164,9 +146,6 @@ export function formatTaskContext(task: AgentTask): string {
     `目标：${shortText(task.goal, MAX_GOAL_CHARS)}`,
     `状态：${task.status}；已完成 ${task.completedToolIds.length} 项工具调用，${task.round} 轮；锚点：${anchor || "未知"}`,
   ];
-  if (task.steps.length) {
-    lines.push(`步骤：${task.steps.map((step, index) => `${index + 1}.${step.status === "done" ? "✓" : step.status === "failed" ? "✗" : "·"}${step.title}`).join("；")}`);
-  }
   if (task.keyEntityIds.length) {
     lines.push(`已涉及的文档 ID（不要重复创建）：${task.keyEntityIds.slice(-20).join("、")}`);
   }
@@ -203,12 +182,6 @@ export function restoreAgentTask(raw: string | null | undefined): AgentTask | un
           ? { revision: anchor.revision }
           : {}),
       },
-      steps: Array.isArray(value.steps) ? value.steps.slice(-MAX_STEPS).map((step) => ({
-        title: shortText(String((step as Record<string, unknown>)?.title ?? ""), 80),
-        status: ["pending", "done", "failed"].includes(String((step as Record<string, unknown>)?.status))
-          ? (step as AgentTaskStep).status
-          : "pending",
-      })) : [],
       completedToolIds: Array.isArray(value.completedToolIds)
         ? uniqueStrings(value.completedToolIds.filter((id): id is string => typeof id === "string"), MAX_COMPLETED_TOOL_IDS)
         : [],

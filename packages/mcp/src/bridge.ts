@@ -2,7 +2,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type Server as HttpServer } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import {
-    MCP_MAX_MESSAGE_BYTES, MCP_REQUEST_TIMEOUT_MS, isMcpToolName, isRecord,
+    MCP_MAX_MESSAGE_BYTES, isMcpToolName, isRecord,
     type McpBridgeRequest, type McpBridgeResult, type McpSessionInfo, type McpToolDescriptor,
 } from "./protocol.js";
 
@@ -20,7 +20,6 @@ export interface BridgeOptions {
     token: string;
     port: number;
     origins: string[];
-    timeoutMs?: number;
 }
 
 function parseHello(value: unknown): { session: McpSessionInfo; tools: McpToolDescriptor[] } {
@@ -127,13 +126,10 @@ export class BrowserBridge {
         if (request.kind === "tool" && !session.tools.some((tool) => tool.name === request.name)) {
             return Promise.reject(new Error("目标会话未授权此工具，请在编辑器中启用写入权限或重新选择会话"));
         }
-        if (this.pending.size >= 32) return Promise.reject(new Error("MCP 请求过多，请等待当前操作结束"));
         const id = randomUUID();
         return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => cancel("MCP 请求超时"), this.options.timeoutMs ?? MCP_REQUEST_TIMEOUT_MS);
             const finish = (result?: McpBridgeResult, error?: Error) => {
                 if (!this.pending.delete(id)) return;
-                clearTimeout(timer);
                 signal?.removeEventListener("abort", onAbort);
                 if (error) reject(error);
                 else if (result) resolve(result);
@@ -161,7 +157,6 @@ export class BrowserBridge {
 
     private accept(socket: WebSocket) {
         let sessionId: string | undefined;
-        const timer = setTimeout(() => socket.close(1008, "Session registration timeout"), 5000);
         socket.on("error", () => socket.terminate());
         socket.on("message", (data, binary) => {
             try {
@@ -169,14 +164,13 @@ export class BrowserBridge {
                 const value: unknown = JSON.parse(data.toString());
                 if (!sessionId) {
                     const { session, tools } = parseHello(value);
-                    if (this.sessions.size >= 16 || this.sessions.has(session.id)) throw new Error("会话已存在或数量超过限制");
+                    if (this.sessions.has(session.id)) throw new Error("会话已存在");
                     for (const tool of tools) {
                         const existing = this.listTools().find((candidate) => candidate.name === tool.name);
                         if (existing && JSON.stringify(existing) !== JSON.stringify(tool)) throw new Error("浏览器工具版本不一致，请刷新编辑器");
                     }
                     sessionId = session.id;
                     this.sessions.set(sessionId, { ...session, tools, socket });
-                    clearTimeout(timer);
                     socket.send(JSON.stringify({ type: "ready", sessionId }));
                     this.onSessionsChanged?.();
                     return;
@@ -191,7 +185,6 @@ export class BrowserBridge {
             }
         });
         socket.on("close", () => {
-            clearTimeout(timer);
             if (!sessionId) return;
             this.sessions.delete(sessionId);
             for (const pending of this.pending.values()) {

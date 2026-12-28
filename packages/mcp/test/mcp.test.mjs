@@ -21,8 +21,8 @@ const descriptor = {
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
 };
 
-async function setup(context, timeoutMs = 1000) {
-    const bridge = new BrowserBridge({ token, port: 0, origins: [origin], timeoutMs });
+async function setup(context) {
+    const bridge = new BrowserBridge({ token, port: 0, origins: [origin] });
     const port = await bridge.listen();
     context.after(() => bridge.close());
     return { bridge, port };
@@ -86,8 +86,8 @@ test('MCP bridge selects exact sessions and enforces each session tool grant', a
     await assert.rejects(bridge.request('missing', { kind: 'resource', name: 'document', arguments: {} }), /未连接/);
 });
 
-test('MCP bridge cancels and times out with an explicit unknown execution result', async context => {
-    const { bridge, port } = await setup(context, 100);
+test('MCP bridge cancels with an explicit unknown execution result', async context => {
+    const { bridge, port } = await setup(context);
     const socket = await connect(port, 'canvas');
     const controller = new AbortController();
     const received = once(socket, 'message');
@@ -97,7 +97,6 @@ test('MCP bridge cancels and times out with an explicit unknown execution result
     controller.abort();
     await assert.rejects(pending, /结果未知/);
     assert.equal(JSON.parse((await cancelled)[0].toString()).type, 'cancel');
-    await assert.rejects(bridge.request('canvas', { kind: 'tool', name: 'get_canvas_info', arguments: {} }), /超时.*结果未知/);
 });
 
 test('MCP bridge rejects duplicate sessions and settles requests on browser disconnect', async context => {

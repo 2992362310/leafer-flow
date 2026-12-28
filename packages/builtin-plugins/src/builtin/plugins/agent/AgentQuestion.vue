@@ -29,16 +29,18 @@ function submit() {
             <span>需要你的确认</span>
             <span class="question-mode">{{ question.multiple ? '多选' : '单选' }}</span>
         </div>
-        <fieldset>
-            <legend>{{ question.question }}</legend>
-            <label v-for="option in question.options" :key="option" class="question-option"
-                :class="{ 'question-option--selected': selected.includes(option) }">
-                <input :type="question.multiple ? 'checkbox' : 'radio'" :name="groupId" :value="option"
-                    :checked="selected.includes(option)" @change="selectOption(option)" />
-                <span>{{ option }}</span>
-            </label>
-        </fieldset>
-        <textarea v-model="text" rows="2" maxlength="2000" placeholder="其他回答或补充内容" aria-label="其他回答或补充内容"></textarea>
+        <div class="question-body">
+            <fieldset>
+                <legend>{{ question.question }}</legend>
+                <label v-for="option in question.options" :key="option" class="question-option"
+                    :class="{ 'question-option--selected': selected.includes(option) }">
+                    <input :type="question.multiple ? 'checkbox' : 'radio'" :name="groupId" :value="option"
+                        :checked="selected.includes(option)" @change="selectOption(option)" />
+                    <span>{{ option }}</span>
+                </label>
+            </fieldset>
+            <textarea v-model="text" rows="2" maxlength="2000" placeholder="其他回答或补充内容" aria-label="其他回答或补充内容"></textarea>
+        </div>
         <div class="question-actions">
             <button type="button" class="question-cancel" @click="emit('cancel')">取消任务</button>
             <button type="submit" class="question-submit" :disabled="!canSubmit">
@@ -51,17 +53,22 @@ function submit() {
 
 <style scoped>
 .agent-question {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
     min-width: 0;
+    min-height: 0;
     font-size: 12px;
     line-height: 1.65;
 }
 
 .question-heading {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 10px;
+    margin-bottom: 6px;
     color: var(--agent-accent, #087b6b);
     font-size: 10px;
     font-weight: 600;
@@ -70,6 +77,13 @@ function submit() {
 .question-mode {
     color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
     font-weight: 400;
+}
+
+.question-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 2px;
 }
 
 fieldset {
@@ -81,7 +95,7 @@ fieldset {
 
 legend {
     width: 100%;
-    margin-bottom: 12px;
+    margin-bottom: 8px;
     padding: 0;
     font-size: 14px;
     font-weight: 600;
@@ -93,8 +107,8 @@ legend {
     align-items: flex-start;
     gap: 10px;
     min-width: 0;
-    min-height: 40px;
-    padding: 9px 11px;
+    min-height: 34px;
+    padding: 7px 11px;
     border: 1px solid var(--color-base-300);
     border-radius: 6px;
     background: var(--color-base-100);
@@ -127,9 +141,9 @@ legend {
 textarea {
     display: block;
     width: 100%;
-    min-height: 60px;
-    padding: 9px 11px;
-    margin-top: 10px;
+    min-height: 44px;
+    padding: 7px 11px;
+    margin-top: 8px;
     border: 1px solid var(--color-base-300);
     border-radius: 6px;
     background: var(--color-base-100);
@@ -149,14 +163,17 @@ textarea:focus {
 
 .question-actions {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    margin-top: 12px;
+    margin-top: 8px;
+    padding-top: 6px;
+    background: inherit;
 }
 
 .question-actions button {
-    min-height: 32px;
+    min-height: 30px;
     border: 0;
     border-radius: 6px;
     padding: 6px 11px;

@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentConfigLimits, loadModule } from './runtime-helpers.mjs';
+import { loadModule } from './runtime-helpers.mjs';
 
 const taskModule = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-task.ts');
 const {
   createAgentTask,
   recordTaskRound,
   recordToolResult,
-  recordTaskStep,
   interruptTask,
   completeTask,
   formatTaskContext,
@@ -17,7 +16,6 @@ const {
 
 test('agent task checkpoint keeps anchors, completed IDs and failures without canvas copies', () => {
   let task = createAgentTask('绘制复杂流程图', { documentId: 'doc-1', revision: 3 });
-  task = recordTaskStep(task, '创建节点');
   task = recordTaskRound(task);
   task = recordToolResult(task, 'call-1', {
     name: 'batch_create_shapes',
@@ -74,7 +72,7 @@ test('agent task checkpoint and key IDs stay bounded on long tasks', () => {
 
 function createServiceWithModel(model) {
   const { AgentService, isTimeoutError } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
-    './agent-config': { ...agentConfigLimits, isConfigValid: () => true },
+    './agent-config': { isConfigValid: () => true },
     './agent-tools': { getAgentTools: () => [] },
     './agent-client': { requestChat: model },
     './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
@@ -85,16 +83,16 @@ function createServiceWithModel(model) {
     document: { id: 'doc-1', revision: 1, snapshot: () => ({ id: 'doc-1', nodes: [] }) },
     renderer: { render() { } },
   };
-  const service = new AgentService(editor, { maxHistoryMessages: 40 });
+  const service = new AgentService(editor, {});
   service.getCanvasContext = () => '[文档模型实时画布快照] {"nodes":[]}';
   return { service, isTimeoutError };
 }
 
-test('upstream "single time out" becomes an interrupted checkpoint and resumes without replaying old history', async () => {
+test('upstream "single time out" becomes an interrupted checkpoint and resumes with the latest snapshot', async () => {
   const requests = [];
   const { service, isTimeoutError } = createServiceWithModel(async (_config, messages) => {
     requests.push(messages);
-    if (requests.length <= 2) throw new Error('single time out');
+    if (requests.length === 1) throw new Error('single time out');
     return { content: '已补完剩余步骤', toolCalls: [] };
   });
   assert.equal(isTimeoutError(new Error('single time out')), true);
@@ -108,47 +106,106 @@ test('upstream "single time out" becomes an interrupted checkpoint and resumes w
   const checkpoint = service.getTask();
   assert.equal(checkpoint.status, 'interrupted');
   assert.equal(checkpoint.anchor.documentId, 'doc-1');
-  assert.equal(requests.length, 2, 'one compact retry after timeout');
-  assert.match(requests[1][0].content, /重试降载/);
-  assert.doesNotMatch(requests[1][0].content, /文档模型实时画布快照/);
+  assert.equal(requests.length, 1, 'no client-side compact retry on upstream timeout');
 
-  const beforeResume = requests.length;
   const resumed = await service.processMessage('从检查点继续');
   assert.match(resumed.content, /已补完剩余步骤/);
-  assert.match(requests[beforeResume][0].content, /任务续跑/);
-  assert.match(requests[beforeResume][0].content, /文档模型实时画布快照/);
+  assert.match(requests[1][0].content, /任务续跑/);
+  assert.match(requests[1][0].content, /文档模型实时画布快照/);
   assert.equal(service.getTask().status, 'completed');
-  assert.ok(requests[beforeResume].length < 6, 'resume does not replay the old transcript');
 });
 
-test('request timeout is configurable and stream idle timeout aborts stalled reads', () => {
-  const client = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-client.ts', {
-    './agent-config': { getApiEndpoint: () => 'https://example.test/chat/completions' },
-    './agent-anthropic': {},
-  }, { AbortController, AbortSignal, setTimeout, clearTimeout });
-
-  assert.equal(client.getRequestTimeout(undefined), 180_000);
-  assert.equal(client.getRequestTimeout({ requestTimeoutMs: 10_000 }), 30_000);
-  assert.equal(client.getRequestTimeout({ requestTimeoutMs: 240_000 }), 240_000);
-  assert.equal(client.getRequestTimeout({ requestTimeoutMs: 9_999_999 }), 600_000);
-
-  const signal = client.createRequestSignal({ requestTimeoutMs: 120_000 }, new AbortController().signal);
-  assert.ok(signal.signal instanceof AbortSignal);
-  signal.touchStream();
-  signal.releaseStream();
-
-  let idleCallback;
-  const stalledClient = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-client.ts', {
-    './agent-config': { getApiEndpoint: () => 'https://example.test/chat/completions' },
+test('client requests abort only on the caller signal', async () => {
+  const controller = new AbortController();
+  let observedSignal;
+  const fetchClient = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-client.ts', {
+    './agent-config': { getApiEndpoint: () => 'https://example.test/chat/completions', isAnthropicEndpoint: () => false },
     './agent-anthropic': {},
   }, {
     AbortController, AbortSignal,
-    setTimeout(callback) { idleCallback = callback; return 1; },
-    clearTimeout() { },
+    fetch: async (_url, init) => {
+      observedSignal = init.signal;
+      const error = new Error('aborted');
+      controller.abort(error);
+      throw error;
+    },
   });
-  const request = stalledClient.createRequestSignal({}, new AbortController().signal);
-  request.touchStream();
-  idleCallback?.();
-  assert.equal(request.signal.aborted, true);
-  assert.match(String(request.signal.reason?.message ?? ''), /流式响应空闲超时/);
+  await assert.rejects(
+    fetchClient.requestChat({ apiUrl: 'https://example.test/chat/completions', apiKey: '', model: 'm' },
+      [{ role: 'user', content: 'hi' }], { signal: controller.signal }),
+    /aborted/,
+  );
+  assert.equal(observedSignal, controller.signal, 'fetch uses only the caller cancellation signal');
 });
+
+test('edit tools execute without confirmation gates and ask_user is uncapped but must stay solo', async () => {
+  const tools = [
+    {
+      name: 'delete_elements',
+      category: 'edit',
+      description: 'delete',
+      parameters: { type: 'object', properties: {} },
+      execute: () => 'deleted',
+    },
+    {
+      name: 'clear_canvas',
+      category: 'canvas',
+      description: 'clear',
+      parameters: { type: 'object', properties: {} },
+      execute: () => 'cleared',
+    },
+    {
+      name: 'ask_user',
+      category: 'interaction',
+      description: 'ask',
+      parameters: { type: 'object', properties: {} },
+      execute: async (_editor, args, context) => {
+        const answer = await context.askUser({ question: args.question, options: ['横向', '纵向'], multiple: false });
+        return JSON.stringify(answer);
+      },
+    },
+    { name: 'finish', category: 'edit', description: 'finish', parameters: { type: 'object', properties: {} }, execute: () => 'ok' },
+  ];
+  const { service } = loadAndCreateService(tools);
+  const questions = [];
+  let step = 0;
+  const toolCall = (id, name, args = '{}') => ({ id, type: 'function', function: { name, arguments: args } });
+  const batches = () => [
+    [toolCall('d', 'delete_elements')],
+    [toolCall('c1', 'clear_canvas'), toolCall('c2', 'clear_canvas')],
+    [toolCall('q1', 'ask_user', JSON.stringify({ question: '方向一？' }))],
+    [toolCall('q2', 'ask_user', JSON.stringify({ question: '方向二？' }))],
+    [toolCall('bad', 'ask_user', JSON.stringify({ question: '批量？' })), toolCall('bad2', 'finish')],
+    [toolCall('done', 'finish')],
+  ][step++];
+  service.requestChat = async () => {
+    const batch = batches();
+    if (!batch) return { content: '完成', toolCalls: [] };
+    return { content: '', toolCalls: batch };
+  };
+  const response = await service.processMessage('整理画布并清空重建', {
+    onQuestion: async (question) => {
+      questions.push(question.question);
+      return { selected: [question.options[0]], text: '' };
+    },
+  });
+  assert.deepEqual(questions, ['方向一？', '方向二？'], 'no cap on ask_user per turn');
+  assert.equal(response.toolCalls.find((call) => call.name === 'delete_elements').success, true);
+  assert.equal(response.toolCalls.filter((call) => call.name === 'clear_canvas').every((call) => call.success), true);
+  assert.equal(response.toolCalls.filter((call) => call.name === 'ask_user' && call.success).length, 2);
+  assert.match(response.toolCalls.find((call) => call.name === 'ask_user' && !call.success).result, /ask_user 必须单独调用/);
+});
+
+function loadAndCreateService(tools) {
+  const { AgentService } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
+    './agent-config': { isConfigValid: () => true },
+    './agent-tools': { getAgentTools: () => tools, validateToolArguments() { } },
+    './agent-client': { requestChat: (...args) => service.requestChat(...args) },
+    './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+  }, { AbortController, AbortSignal, structuredClone });
+  const service = new AgentService({
+    beginTransaction() { }, endTransaction() { }, autoSave: { async flush() { } },
+  }, {});
+  service.getCanvasContext = () => '';
+  return { service };
+}

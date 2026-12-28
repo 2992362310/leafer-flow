@@ -102,17 +102,14 @@ export function useAgentChat(editor: Editor) {
   const isReady = computed(() => isConfigValid(config.value));
   const isBusy = computed(() => status.value !== "idle");
   const historyCount = computed(() => history.value.length);
-  const maxHistory = computed(() => config.value.maxHistoryMessages);
   const taskStorageKey = getTaskStorageKey(readDocumentId(editor));
   const task = shallowRef<AgentTask | undefined>(service.restoreTask(readStorage(taskStorageKey)));
   const canResumeCheckpoint = computed(() => task.value?.status === "interrupted");
-  const contextUsage = computed(() => service.getContextUsage?.() ?? {
-    tokens: 0,
-    budget: config.value.contextTokenBudget ?? 12000,
-    count: historyCount.value,
+  const contextUsage = computed(() => {
+    const count = historyCount.value;
+    return service.getContextUsage?.() ?? { tokens: 0, count };
   });
-  const shouldRefine = computed(() =>
-    contextUsage.value.tokens > contextUsage.value.budget || historyCount.value > maxHistory.value);
+  const shouldRefine = computed(() => contextUsage.value.tokens >= 3000);
   let disposed = false;
 
   function askQuestion(question: UserQuestion, signal: AbortSignal): Promise<UserAnswer> {
@@ -166,6 +163,29 @@ export function useAgentChat(editor: Editor) {
     }
   }
 
+  // Coalesce per-tool history/checkpoint writes so a long tool batch does not
+  // synchronously serialize the whole transcript and document on every step.
+  let pendingPersist: { messages?: ChatMessage[]; task?: AgentTask } | null = null;
+  let persistTimer: ReturnType<typeof setTimeout> | undefined;
+  function cancelPersist() {
+    if (persistTimer !== undefined && typeof clearTimeout === "function") clearTimeout(persistTimer);
+    persistTimer = undefined;
+    pendingPersist = null;
+  }
+  function writePersist() {
+    persistTimer = undefined;
+    const batch = pendingPersist;
+    pendingPersist = null;
+    if (!batch) return;
+    if (batch.messages) persist(batch.messages);
+    if (batch.task) persistTask(batch.task);
+  }
+  function schedulePersist(patch: { messages?: ChatMessage[]; task?: AgentTask }) {
+    pendingPersist = { ...pendingPersist, ...patch };
+    if (typeof setTimeout !== "function") { writePersist(); return; }
+    if (persistTimer === undefined) persistTimer = setTimeout(writePersist, 150);
+  }
+
   function restoreFromStorage(raw: string | null): boolean {
     if (!raw) return false;
     try {
@@ -186,6 +206,7 @@ export function useAgentChat(editor: Editor) {
 
   function onStorage(event: StorageEvent) {
     if (event.key !== storageKey || disposed || isBusy.value) return;
+    cancelPersist();
     if (event.newValue === null) {
       service.clearHistory();
       hasRestoredHistory.value = false;
@@ -214,11 +235,24 @@ export function useAgentChat(editor: Editor) {
       isStreaming: true,
     });
     messages.value.push(reply);
+    // Coalesce streaming tokens into one reactive update per frame so markdown
+    // rendering and scroll work stay proportional to frames, not token count.
+    let tokenBuffer = "";
+    let cancelTokenFlush: (() => void) | undefined;
+    const flushTokens = () => {
+      cancelTokenFlush = undefined;
+      const buffered = tokenBuffer;
+      tokenBuffer = "";
+      if (!disposed && buffered) {
+        reply.content += buffered;
+        reply.phase = "thinking";
+      }
+    };
     try {
       const result = await service.processMessage(text, {
         onQuestion: askQuestion,
         onHistoryUpdate(messages) {
-          persist(messages);
+          schedulePersist({ messages });
         },
         onPhase(phase) {
           if (!disposed) {
@@ -227,9 +261,17 @@ export function useAgentChat(editor: Editor) {
           }
         },
         onToken(token) {
-          if (!disposed) {
-            reply.content += token;
-            reply.phase = "thinking";
+          if (disposed) return;
+          tokenBuffer += token;
+          if (cancelTokenFlush) return;
+          if (typeof requestAnimationFrame === "function") {
+            const frame = requestAnimationFrame(flushTokens);
+            cancelTokenFlush = () => cancelAnimationFrame(frame);
+          } else if (typeof setTimeout === "function") {
+            const timer = setTimeout(flushTokens, 16);
+            cancelTokenFlush = () => clearTimeout(timer);
+          } else {
+            flushTokens();
           }
         },
         onToolCall(call) {
@@ -252,7 +294,7 @@ export function useAgentChat(editor: Editor) {
         onTaskUpdate(next) {
           if (!disposed) {
             task.value = next;
-            persistTask(next);
+            schedulePersist({ task: next });
           }
         },
       });
@@ -260,11 +302,15 @@ export function useAgentChat(editor: Editor) {
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : "发送失败";
     } finally {
+      cancelTokenFlush?.();
+      flushTokens();
       status.value = "idle";
       activeTool.value = "";
+      cancelPersist();
       if (!disposed) {
         reply.phase = undefined;
         reply.isStreaming = false;
+        if (task.value) persistTask(task.value);
         sync();
         persist();
         refinementReport.value = service.getLastRefinement() ?? refinementReport.value;
@@ -281,6 +327,7 @@ export function useAgentChat(editor: Editor) {
       if (!result.success) error.value = result.message ?? "精炼失败";
     } finally {
       status.value = "idle";
+      cancelPersist();
       if (!disposed) {
         sync();
         persist();
@@ -295,6 +342,7 @@ export function useAgentChat(editor: Editor) {
 
   function clear() {
     if (isBusy.value) return;
+    cancelPersist();
     service.clearHistory();
     hasRestoredHistory.value = false;
     refinementReport.value = null;
@@ -315,7 +363,7 @@ export function useAgentChat(editor: Editor) {
   function saveConfig(value: AgentConfig) {
     if (isBusy.value) return false;
     if (!isConfigValid(value)) {
-      error.value = "请填写有效的 API 地址、API Key、模型和参数";
+      error.value = "请填写有效的 API 地址、API Key 和模型 ID";
       return false;
     }
     try {
@@ -333,6 +381,7 @@ export function useAgentChat(editor: Editor) {
   onUnmounted(() => {
     if (canListenStorage) window.removeEventListener("storage", onStorage);
     // Flush the last checkpoint before the panel instance (and its refs) is gone.
+    cancelPersist();
     sync();
     persist();
     disposed = true;
@@ -355,7 +404,6 @@ export function useAgentChat(editor: Editor) {
     isReady,
     isBusy,
     historyCount,
-    maxHistory,
     task,
     canResumeCheckpoint,
     contextUsage,

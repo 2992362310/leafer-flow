@@ -1,7 +1,6 @@
 export type McpToolName = string;
 export type McpResourceName = "document" | "selection";
 export const MCP_MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
-export const MCP_REQUEST_TIMEOUT_MS = 30_000;
 
 export interface McpToolDescriptor {
   name: McpToolName;
