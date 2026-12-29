@@ -64,11 +64,17 @@ function checkReply(reply: AnthropicReply) {
     }
 }
 
-function formatAnthropicError(status: number, body: string): string {
+function formatAnthropicError(status: number, body: string, headers?: Headers): string {
   const detail = body.trim().slice(0, 300);
+  const rateLimit = headers
+    ? ["retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset"]
+      .map((name) => { const value = headers.get(name); return value ? `${name}: ${value}` : ""; })
+      .filter(Boolean)
+      .join("，")
+    : "";
   const hint =
     status === 429
-      ? "服务端限流（Too many requests），请稍后重试或检查账号配额与调用频率"
+      ? `服务端限流（Too many requests），请稍后重试或检查账号配额与调用频率${rateLimit ? ` [${rateLimit}]` : ""}`
       : status === 401 || status === 403
         ? "API Key 无效或无权访问该模型"
         : status === 404
@@ -116,7 +122,12 @@ export async function requestAnthropic(
         if (options.signal.aborted) throw error;
         throw new Error(`无法连接 API 地址 ${endpoint}（请检查地址、网络、CORS 或代理设置）：${error instanceof Error ? error.message : "未知错误"}`, { cause: error });
     }
-    if (!response.ok) throw new Error(formatAnthropicError(response.status, await response.text()));
+    if (!response.ok) {
+      if (response.status === 429) {
+        console.warn("[Agent] Claude 429 响应头（浏览器仅能看到 CORS 暴露的头）", Object.fromEntries(response.headers.entries()));
+      }
+      throw new Error(formatAnthropicError(response.status, await response.text(), response.headers));
+    }
     if (!options.onToken) {
         const reply: AnthropicReply = await response.json();
         checkReply(reply);

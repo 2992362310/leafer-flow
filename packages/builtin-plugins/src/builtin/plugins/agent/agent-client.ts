@@ -58,11 +58,31 @@ function validateToolCalls(calls: ToolCall[]) {
   }
 }
 
-export function formatApiError(status: number, body: string): string {
+const RATE_LIMIT_HEADERS = [
+  "retry-after",
+  "x-ratelimit-limit",
+  "x-ratelimit-remaining",
+  "x-ratelimit-reset",
+  "ratelimit-limit",
+  "ratelimit-remaining",
+  "ratelimit-reset",
+];
+
+function formatRateLimitHeaders(headers?: Headers): string {
+  if (!headers) return "";
+  const parts: string[] = [];
+  for (const name of RATE_LIMIT_HEADERS) {
+    const value = headers.get(name);
+    if (value) parts.push(`${name}: ${value}`);
+  }
+  return parts.length ? ` [${parts.join("，")}]` : "";
+}
+
+export function formatApiError(status: number, body: string, headers?: Headers): string {
   const detail = body.trim().slice(0, 300);
   const hint =
     status === 429
-      ? "服务端限流（Too many requests），请稍后重试或检查账号配额与调用频率"
+      ? `服务端限流（Too many requests），请稍后重试或检查账号配额与调用频率${formatRateLimitHeaders(headers)}`
       : status === 401 || status === 403
         ? "API Key 无效或无权访问该模型"
         : status === 404
@@ -106,7 +126,12 @@ export async function requestChat(
     if (options.signal.aborted) throw error;
     throw new Error(`无法连接 API 地址 ${endpoint}（请检查地址、网络、CORS 或代理设置）：${error instanceof Error ? error.message : "未知错误"}`, { cause: error });
   }
-  if (!response.ok) throw new Error(formatApiError(response.status, await response.text()));
+  if (!response.ok) {
+    if (response.status === 429) {
+      console.warn("[Agent] API 429 响应头（浏览器仅能看到 CORS 暴露的头）", Object.fromEntries(response.headers.entries()));
+    }
+    throw new Error(formatApiError(response.status, await response.text(), response.headers));
+  }
 
   if (!options.onToken) {
     const completion: Completion = await response.json();

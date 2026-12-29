@@ -190,14 +190,14 @@ test('agent capability probe falls back to auto when a proxy rejects required to
 test('agent HTTP errors explain rate limits, auth and missing endpoints', async () => {
   const config = { apiUrl: 'https://api-inference.modelscope.cn/v1/chat/completions', apiKey: 'k', model: 'm' };
   const { requestChat } = loadAgentClient({
-    AbortSignal, fetch: async () => Response.json(
+    AbortSignal, console, fetch: async () => Response.json(
       { error: { code: 'Throttling.ServiceOverloaded', message: 'Too many requests' } },
-      { status: 429 },
+      { status: 429, headers: { 'retry-after': '12', 'x-ratelimit-limit': '60' } },
     ),
   });
   await assert.rejects(
     requestChat(config, [], { signal: new AbortController().signal }),
-    /API 请求失败 \(429\).*限流.*Throttling\.ServiceOverloaded/,
+    /API 请求失败 \(429\).*限流.*retry-after: 12.*x-ratelimit-limit: 60.*Throttling\.ServiceOverloaded/,
   );
   const { formatApiError } = loadAgentClient({ AbortSignal });
   assert.match(formatApiError(401, 'unauthorized'), /API Key 无效/);
