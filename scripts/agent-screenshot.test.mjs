@@ -20,7 +20,7 @@ function makeElement(id, x, y, width, height, extra = {}) {
   };
 }
 
-function makeEditor(children, exportImpl) {
+function makeEditor(children, exportImpl, nodeIds) {
   return {
     app: {
       tree: {
@@ -28,7 +28,10 @@ function makeEditor(children, exportImpl) {
         ...(exportImpl ? { export: exportImpl } : {}),
       },
     },
-    document: { snapshot: () => ({ id: 'doc-shot' }) },
+    document: {
+      snapshot: () => ({ id: 'doc-shot' }),
+      getNode: (id) => (!nodeIds || nodeIds.includes(id) ? { id } : undefined),
+    },
     renderer: { getId: (element) => element.id },
   };
 }
@@ -61,9 +64,21 @@ test('screenshot check detects significant overlap but ignores containers and th
   assert.equal(result.checked, 4);
   assert.equal(result.issues.length, 1);
   assert.equal(result.issues[0].code, 'overlap');
-  assert.equal(result.issues[0].severity, 'warning');
+  assert.equal(result.issues[0].severity, 'error');
   assert.equal(result.issues[0].ids.join(','), 'separate,overlap');
   assert.match(result.issues[0].message, /重叠/);
+});
+
+test('screenshot check detects small node overlaps and ignores connector bounding boxes', () => {
+  const a = makeElement('a', 0, 0, 100, 60);
+  const b = makeElement('b', 20, 56, 100, 60); // 4px overlap ~ 6.7%
+  const wire = makeElement('wire', 10, 10, 120, 120); // connector-like, no document node
+  const result = checkRenderedCanvas(makeEditor([a, b, wire], undefined, ['a', 'b']));
+  assert.equal(result.checked, 2, 'overlap checks cover document nodes only');
+  assert.equal(result.issues.length, 1);
+  assert.equal(result.issues[0].code, 'overlap');
+  assert.equal(result.issues[0].severity, 'error');
+  assert.equal(result.issues[0].ids.join(','), 'a,b');
 });
 
 test('screenshot check captures viewport PNG, samples pixels and keeps base64 out of the report', async () => {

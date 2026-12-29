@@ -34,7 +34,7 @@ interface RenderedElement {
 }
 
 const MAX_ISSUES = 20;
-const MIN_OVERLAP_RATIO = 0.12;
+const MIN_OVERLAP_RATIO = 0.05;
 const MAX_ABS_COORDINATE = 1_000_000;
 const MAX_CANVAS_PIXELS = 100_000_000;
 const INK_SAMPLE_GRID = 96;
@@ -65,6 +65,9 @@ export function checkRenderedCanvas(editor: Editor): { checked: number; issues: 
     const bounds = readBounds(item);
     if (!bounds) continue;
     const id = editor.renderer.getId(item);
+    // Only document nodes participate in overlap checks; connector bounding
+    // boxes naturally span across their endpoint nodes.
+    if (!id || !editor.document.getNode?.(id)) continue;
     if (
       !Number.isFinite(bounds.x) || !Number.isFinite(bounds.y) ||
       !Number.isFinite(bounds.width) || !Number.isFinite(bounds.height) ||
@@ -112,11 +115,11 @@ export function checkRenderedCanvas(editor: Editor): { checked: number; issues: 
       // Parent/child containment is rare; only walk the ancestor chain for real overlaps.
       if (isAncestor(a.item, b.item) || isAncestor(b.item, a.item)) continue;
       issues.push({
-        severity: "warning",
+        severity: "error",
         code: "overlap",
         ids: [a.id, b.id],
         message: `元素 ${a.id} 与 ${b.id} 重叠约 ${Math.round(ratio * 100)}%`,
-        suggestion: "用 set_style 调整 x/y 错开，或先 align/distribute 整理布局后再连接。",
+        suggestion: "按渲染包围盒宽高加至少 28px 间距，用 set_style 逐个错开 x/y，或先 align/distribute 整理布局后再连接。",
       });
     }
   }

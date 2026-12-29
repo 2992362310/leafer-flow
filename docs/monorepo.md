@@ -212,7 +212,7 @@ import { usePanelDock, usePanelController } from "@leafer-flow/ui/composables";
 - 保存、重新加载与自动恢复后，连接线绑定、标签偏移、自定义数据和文档设置保持。
 - 插入模板后，布局与连线策略生效，且能撤销、保存与恢复。
 - 移动节点或加入遮挡后，自动端点会按完整路径重新择优；显式 `side`/`percent` 作为约束参与联合打分，`linkPoint` 不被改写；mixed 节点/自由点端点同样联合打分。端点拖拽与手动绘制命中容器内子节点时直接绑定该子节点，最近吸附递归扫描嵌套节点。菱形等非矩形节点收敛到四向中点。
-- Agent 的 `connect_elements` / `DocumentCommands.connectNodes()` 落盘为 `auto` 端点，运行时基于真实渲染边界、障碍物和已有连线重新打分，不把文档层的一次性端口固化成显式端口；已有连线可用 `optimize_connectors` 只重算选中的连线。
+- Agent 的 `connect_elements` / `DocumentCommands.connectNodes()` 落盘为 `auto` 端点，运行时基于真实渲染边界、障碍物和已有连线重新打分，不把文档层的一次性端口固化成显式端口；已有连线可用 `optimize_connectors` 只重算选中的连线。`create_shape` / `batch_create_shapes` 省略宽高时取 `toolDefinitions` 的图形库默认尺寸（`flow_document` 132×82 等），批量间距按真实尺寸再加 30/28px；`screenshot_check` 只比较文档节点包围盒，重叠达到 5% 即报 `error`，要求 Agent 修复全部重叠后复查。
 
 ## 验证状态
 

@@ -58,6 +58,22 @@ const SHAPE_TOOLS: Record<string, string> = Object.fromEntries(
   toolDefinitions.map((definition) => [shapeAlias(definition.tool), definition.tool]),
 );
 
+/** Per-shape library defaults (e.g. flow_document is 132x82, not 120x72). */
+const SHAPE_SIZES: Record<string, { width: number; height: number }> = Object.fromEntries(
+  toolDefinitions
+    .filter((definition) => definition.library
+      && typeof definition.library.width === "number"
+      && typeof definition.library.height === "number")
+    .map((definition) => [definition.tool, {
+      width: definition.library!.width!,
+      height: definition.library!.height!,
+    }]),
+);
+
+function shapeDefaultSize(tool: string): { width: number; height: number } {
+  return SHAPE_SIZES[tool] ?? { width: 120, height: 72 };
+}
+
 const TARGET_IDS_PARAMETER: ToolParameter = {
   type: "array",
   items: { type: "string" },
@@ -712,11 +728,12 @@ const AGENT_TOOLS: AgentTool[] = [
       const shapeType = args.shape_type as string;
       const tool = SHAPE_TOOLS[shapeType];
       if (!Object.hasOwn(SHAPE_TOOLS, shapeType)) throw new Error(`不支持的图形类型: ${shapeType}`);
+      const defaults = shapeDefaultSize(tool);
 
       const x = typeof args.x === "number" ? args.x : 200;
       const y = typeof args.y === "number" ? args.y : 200;
-      const width = typeof args.width === "number" ? args.width : 120;
-      const height = typeof args.height === "number" ? args.height : 72;
+      const width = typeof args.width === "number" ? args.width : defaults.width;
+      const height = typeof args.height === "number" ? args.height : defaults.height;
 
       const element = editor.createShape({
         tool,
@@ -801,15 +818,18 @@ const AGENT_TOOLS: AgentTool[] = [
       const texts = Array.isArray(args.texts) ? (args.texts as string[]) : [];
       const startX = typeof args.start_x === "number" ? args.start_x : 100;
       const startY = typeof args.start_y === "number" ? args.start_y : 100;
-      const width = typeof args.width === "number" ? args.width : 120;
-      const height = typeof args.height === "number" ? args.height : 72;
-      const spacingX = Math.max(width + 30, typeof args.spacing_x === "number" ? args.spacing_x : 0);
-      const spacingY = Math.max(height + 28, typeof args.spacing_y === "number" ? args.spacing_y : 0);
+      const requestedSpacingX = typeof args.spacing_x === "number" ? args.spacing_x : 0;
+      const requestedSpacingY = typeof args.spacing_y === "number" ? args.spacing_y : 0;
       const columns =
         args.columns === 0 ? count : typeof args.columns === "number" ? args.columns : 5;
 
       const tool = SHAPE_TOOLS[shapeType];
       if (!Object.hasOwn(SHAPE_TOOLS, shapeType)) throw new Error(`不支持的图形类型: ${shapeType}`);
+      const defaults = shapeDefaultSize(tool);
+      const shapeWidth = typeof args.width === "number" ? args.width : defaults.width;
+      const shapeHeight = typeof args.height === "number" ? args.height : defaults.height;
+      const stepX = Math.max(shapeWidth + 30, requestedSpacingX);
+      const stepY = Math.max(shapeHeight + 28, requestedSpacingY);
 
       let created = 0;
       const ids: string[] = [];
@@ -818,10 +838,10 @@ const AGENT_TOOLS: AgentTool[] = [
         const row = Math.floor(i / columns);
         return {
           tool,
-          x: startX + col * spacingX,
-          y: startY + row * spacingY,
-          width,
-          height,
+          x: startX + col * stepX,
+          y: startY + row * stepY,
+          width: shapeWidth,
+          height: shapeHeight,
           text: texts[i],
         };
       }), { select: false });
@@ -832,7 +852,7 @@ const AGENT_TOOLS: AgentTool[] = [
       return JSON.stringify({
         message: `已批量创建 ${created}/${count} 个 ${shapeType} 图形`,
         ids,
-        layout: { columns, spacing_x: spacingX, spacing_y: spacingY },
+        layout: { columns, spacing_x: stepX, spacing_y: stepY },
       });
     },
   },

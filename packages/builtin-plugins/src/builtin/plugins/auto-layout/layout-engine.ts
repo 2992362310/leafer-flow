@@ -8,6 +8,8 @@ export interface LayoutOptions {
     marginX: number;
     marginY: number;
     skipLocked: boolean;
+    /** Rendered bounding box provider (id -> width/height) for accurate node spacing. */
+    boundsProvider?: (id: string) => { width: number; height: number } | undefined;
 }
 
 export interface LayoutResult {
@@ -100,11 +102,15 @@ function layoutSiblingNodes(
         marginy: options.marginY,
     });
     graph.setDefaultEdgeLabel(() => ({}));
+    const sizeOf = (node: DocumentNode) => {
+        const rendered = options.boundsProvider?.(node.id);
+        return {
+            width: positiveDimension(rendered?.width ?? node.data.width, 120),
+            height: positiveDimension(rendered?.height ?? node.data.height, 60),
+        };
+    };
     for (const node of nodes) {
-        graph.setNode(node.id, {
-            width: positiveDimension(node.data.width, 120),
-            height: positiveDimension(node.data.height, 60),
-        });
+        graph.setNode(node.id, sizeOf(node));
     }
     for (const edge of edges) {
         if ("nodeId" in edge.from && "nodeId" in edge.to) graph.setEdge(edge.from.nodeId, edge.to.nodeId);
@@ -114,9 +120,10 @@ function layoutSiblingNodes(
     for (const node of nodes) {
         const result = graph.node(node.id);
         if (!result) continue;
+        const size = sizeOf(node);
         positions[node.id] = {
-            x: result.x - positiveDimension(node.data.width, 120) / 2,
-            y: result.y - positiveDimension(node.data.height, 60) / 2,
+            x: result.x - size.width / 2,
+            y: result.y - size.height / 2,
         };
     }
 }

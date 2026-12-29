@@ -1538,3 +1538,24 @@ test('agent canvas tools use the document index for keyword, id and adjacency qu
   assert.equal(related.edges.length, 1);
   assert.equal(related.edges[0].id, 'e1');
 });
+
+test('shape creation tools use per-shape library defaults and non-overlapping spacing', () => {
+  const tools = loadAgentTools().getAgentTools();
+  const single = [];
+  const batch = [];
+  const editor = {
+    createShape(spec) { single.push(spec); return { id: 'created' }; },
+    createShapes(specs) { batch.push(...specs); return specs.map((spec, index) => ({ id: `created-${index}` })); },
+    renderer: { getId: element => element.id },
+  };
+  const create = tools.find(tool => tool.name === 'create_shape');
+  const batchCreate = tools.find(tool => tool.name === 'batch_create_shapes');
+  create.execute(editor, { shape_type: 'flow_document', text: '文档' });
+  assert.equal(single[0].width, 132);
+  assert.equal(single[0].height, 82);
+  const result = JSON.parse(batchCreate.execute(editor, { shape_type: 'flow_document', count: 2, columns: 1 }));
+  assert.equal(result.layout.spacing_y, 110);
+  assert.equal(batch[0].y, 100);
+  assert.equal(batch[1].y, 210);
+  assert.equal(batch[0].height, 82);
+});

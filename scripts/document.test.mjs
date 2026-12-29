@@ -78,6 +78,15 @@ test('auto layout calculates positions from document edges without mutating its 
   const locked = structuredClone(input);
   locked.nodes.forEach(node => { node.data.locked = true; });
   assert.match(layout.autoLayout(locked, ['start', 'end']).message, /锁定/);
+  const rendered = layout.autoLayout(input, ['start', 'end'], {
+    marginX: 0,
+    marginY: 0,
+    rankSep: 0,
+    nodeSep: 0,
+    boundsProvider: id => ({ width: 80, height: id === 'start' ? 160 : 40 }),
+  });
+  assert.equal(rendered.success, true);
+  assert.ok(rendered.positions.end.y - rendered.positions.start.y >= 160, 'rendered bounds drive dagre spacing');
 });
 
 test('template flow graphs become one document transaction with mapped endpoints, labels and settings', () => {

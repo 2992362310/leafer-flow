@@ -19,6 +19,23 @@ function collectVisibleNodeIds(editor: Editor): string[] {
   return ids;
 }
 
+function renderedBoundsProvider(editor: Editor) {
+  return (id: string) => {
+    const runtime = editor.renderer.getNode(id);
+    if (!runtime?.getBounds) return undefined;
+    try {
+      const bounds = runtime.getBounds("box", "page");
+      if (bounds && Number.isFinite(bounds.width) && Number.isFinite(bounds.height)
+        && bounds.width > 0 && bounds.height > 0) {
+        return { width: bounds.width, height: bounds.height };
+      }
+    } catch {
+      // Layouter may throw before the first layout pass; fall back to document dimensions.
+    }
+    return undefined;
+  };
+}
+
 function runSelectionAutoLayout(editor: Editor, direction?: "TB" | "LR" | "BT" | "RL") {
   const selected = editor.app.editor.list ?? [];
   if (!selected.length) {
@@ -26,7 +43,10 @@ function runSelectionAutoLayout(editor: Editor, direction?: "TB" | "LR" | "BT" |
   }
 
   const ids = selected.map((item) => editor.renderer.getId(item));
-  const result = autoLayout(editor.document.snapshot(), ids, direction ? { direction } : undefined);
+  const result = autoLayout(editor.document.snapshot(), ids, {
+    ...(direction ? { direction } : {}),
+    boundsProvider: renderedBoundsProvider(editor),
+  });
   if (result.success && result.movedCount && result.positions) {
     editor.documentCommands.updateNodes(Object.fromEntries(
       Object.entries(result.positions).map(([id, point]) => [id, { x: point.x, y: point.y }]),
@@ -37,7 +57,10 @@ function runSelectionAutoLayout(editor: Editor, direction?: "TB" | "LR" | "BT" |
 
 function runGlobalAutoLayout(editor: Editor, direction?: "TB" | "LR" | "BT" | "RL") {
   const ids = collectVisibleNodeIds(editor);
-  const result = autoLayout(editor.document.snapshot(), ids, direction ? { direction } : undefined);
+  const result = autoLayout(editor.document.snapshot(), ids, {
+    ...(direction ? { direction } : {}),
+    boundsProvider: renderedBoundsProvider(editor),
+  });
   if (result.success && result.movedCount && result.positions) {
     editor.documentCommands.updateNodes(Object.fromEntries(
       Object.entries(result.positions).map(([id, point]) => [id, { x: point.x, y: point.y }]),

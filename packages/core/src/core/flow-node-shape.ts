@@ -172,9 +172,12 @@ export function updateFlowNodeShape(
   }
 
   if (kind === "document") {
+    // Keep the wavy bottom strictly within [0, height] so document bounds match
+    // the declared height used by layout, spacing and overlap checks.
     const wave = Math.min(18, height * 0.18);
+    const bottom = height - wave;
     (shape as Path).path =
-      `M 0 0 L ${width} 0 L ${width} ${height - wave} Q ${width * 0.75} ${height + wave} ${width * 0.5} ${height - wave / 2} Q ${width * 0.25} ${height - wave * 1.5} 0 ${height - wave / 2} Z`;
+      `M 0 0 L ${width} 0 L ${width} ${bottom} Q ${width * 0.75} ${bottom + wave * 0.35} ${width * 0.5} ${bottom + wave * 0.5} Q ${width * 0.25} ${bottom - wave * 0.5} 0 ${bottom + wave * 0.5} Z`;
     return;
   }
 

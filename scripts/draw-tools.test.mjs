@@ -158,3 +158,11 @@ test('continuous draw re-arms the drawing tool and Esc/V returns to select', asy
   assert.equal(activeTool.value, 'select', 'disabled continuous draw returns to select');
   assert.equal(executions.length, before, 'disabled continuous draw does not re-arm');
 });
+
+test('document flow node wavy bottom stays inside declared height', () => {
+  const shape = new StubElement();
+  flowNodeShape.updateFlowNodeShape(shape, 'document', 132, 82);
+  const yValues = shape.path.match(/-?\d+(?:\.\d+)?/g).map(Number).filter((_, index) => index % 2 === 1);
+  assert.ok(Math.max(...yValues) <= 82, 'wave path does not exceed declared height');
+  assert.ok(Math.max(...yValues) >= 70, 'wave remains visible near the bottom');
+});
