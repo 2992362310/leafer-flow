@@ -996,3 +996,23 @@ test('command batch leaves an outer transaction to its caller', async () => {
   assert.match(result.message, /外层事务接管/);
   assert.equal(JSON.stringify(events), JSON.stringify([]));
 });
+
+test('autosave chunked serialization preserves large documents and yields between chunks', async () => {
+  const nodes = Array.from({ length: 1600 }, (_, index) => ({
+    id: `n-${index}`, type: 'Task', version: 1,
+    data: { x: index * 100, y: 0, width: 80, height: 40, text: `步骤 ${index}` }, children: [],
+  }));
+  const content = {
+    schema: 'leafer-flow.document', version: 6, id: 'doc-large',
+    nodes, edges: [], assets: {}, settings: {},
+  };
+  const state = createAutoSave({ setTimeout });
+  state.autoSave.document.snapshot = () => content;
+  state.setRevision(1);
+  const saved = await state.autoSave.save();
+  assert.equal(saved, true);
+  assert.equal(state.writes, 1);
+  const parsed = JSON.parse(state.storage.get('leafer-flow.document.v6'));
+  assert.equal(parsed.nodes.length, 1600);
+  assert.equal(parsed.nodes[1599].data.text, '步骤 1599');
+});

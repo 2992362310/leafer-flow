@@ -1,4 +1,5 @@
-import { createDocument, validateDocument, type DocumentEdge, type DocumentNode, type EditorDocument } from "./model";
+import { DocumentIndex } from "./document-index";
+import { createDocument, validateDocument, validateDocumentChange, type DocumentEdge, type DocumentNode, type EditorDocument } from "./model";
 import { clone, produce } from "./persistent";
 
 export type DocumentChangeOrigin = "command" | "interaction" | "load" | "history";
@@ -20,14 +21,18 @@ export class DocumentStore {
     private revisionValue = 0;
     private projection?: DocumentProjection;
     private beforeTransaction?: () => void;
-    private nodePaths = new WeakMap<EditorDocument, Map<string, number[]>>();
+    private indexValue: DocumentIndex;
 
     constructor(initial: EditorDocument = createDocument()) {
         validateDocument(initial);
         this.state = clone(initial);
+        this.indexValue = new DocumentIndex(this.state);
     }
 
     get revision() { return this.revisionValue; }
+
+    /** Derived lookup index; never serialized into the document or history. */
+    get index() { return this.indexValue; }
 
     /** Shared immutable root. Callers must never mutate it. */
     snapshot(): EditorDocument {
@@ -35,44 +40,21 @@ export class DocumentStore {
     }
 
     getNode(id: string): DocumentNode | undefined {
-        const find = (nodes: DocumentNode[]): DocumentNode | undefined => {
-            for (const node of nodes) {
-                if (node.id === id) return node;
-                const child = find(node.children);
-                if (child) return child;
-            }
-        };
-        const node = find(this.state.nodes);
-        return node;
+        return this.indexValue.getNode(id)?.node;
     }
 
     /** Read a single edge by id without snapshotting the whole document. */
     getEdge(id: string): DocumentEdge | undefined {
-        return this.state.edges.find((item) => item.id === id);
+        return this.indexValue.getEdge(id);
     }
 
     /**
-     * Child-index path to a node in the shared snapshot. Cached per root, so a
-     * mostly-shared document pays for the scan only once. Commands use it to
-     * reach a node inside a draft by a handful of indexed hops instead of
-     * scanning (and proxying) every node on each edit.
+     * Child-index path to a node in the shared snapshot. Maintained by the
+     * incremental index so commands reach a node by indexed hops without
+     * scanning the tree on every new root.
      */
     getNodePath(id: string): number[] | undefined {
-        let index = this.nodePaths.get(this.state);
-        if (!index) {
-            index = new Map<string, number[]>();
-            const visit = (nodes: DocumentNode[], path: number[]) => {
-                for (let i = 0; i < nodes.length; i++) {
-                    const node = nodes[i];
-                    const next = [...path, i];
-                    index!.set(node.id, next);
-                    visit(node.children, next);
-                }
-            };
-            visit(this.state.nodes, []);
-            this.nodePaths.set(this.state, index);
-        }
-        return index.get(id);
+        return this.indexValue.getNode(id)?.path;
     }
 
     connect(projection: DocumentProjection) {
@@ -116,11 +98,15 @@ export class DocumentStore {
     private commit(next: EditorDocument, origin: DocumentChangeOrigin, label: string, trusted: boolean): boolean {
         // 持久化内核保证未变更的 state 复用同一引用；同一棵树无需校验或投影。
         if (next === this.state) return false;
-        if (!trusted) validateDocument(next);
         const previous = this.state;
+        if (!trusted) validateDocumentChange(previous, next, this.indexValue);
+        // Patch the derived index before projecting so the renderer can reuse
+        // its cached maps; on projection failure restore the previous index.
+        this.indexValue.patch(previous, next, trusted);
         try {
             this.projection?.apply(next, origin);
         } catch (error) {
+            this.indexValue.rebuild(previous);
             try {
                 this.projection?.apply(previous, "history");
             } catch (rollbackError) {

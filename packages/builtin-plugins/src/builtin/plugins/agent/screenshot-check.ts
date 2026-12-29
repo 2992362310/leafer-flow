@@ -36,7 +36,8 @@ interface RenderedElement {
 const MAX_ISSUES = 20;
 const MIN_OVERLAP_RATIO = 0.12;
 const MAX_ABS_COORDINATE = 1_000_000;
-const MAX_SAMPLED_PIXELS = 4_000_000;
+const MAX_CANVAS_PIXELS = 100_000_000;
+const INK_SAMPLE_GRID = 96;
 
 function isAncestor(ancestor: IUI, node: IUI): boolean {
   let parent = node.parent;
@@ -133,22 +134,49 @@ function measureCanvasInk(canvas: unknown): number | undefined {
   const height = target?.pixelHeight ?? 0;
   const context = target?.context;
   if (!context || typeof context.getImageData !== "function" || !width || !height) return undefined;
-  if (width * height > MAX_SAMPLED_PIXELS) return undefined;
-  let data: Uint8ClampedArray;
-  try {
-    data = context.getImageData(0, 0, width, height).data;
-  } catch {
-    return undefined;
+  if (width * height > MAX_CANVAS_PIXELS) return undefined;
+  const sampleWidth = Math.min(width, INK_SAMPLE_GRID);
+  const sampleHeight = Math.min(height, INK_SAMPLE_GRID);
+  const isInked = (data: Uint8ClampedArray, offset: number) =>
+    data[offset] < 240 || data[offset + 1] < 240 || data[offset + 2] < 240;
+
+  // Downsample on the GPU/native canvas first so only a tiny 96x96 buffer is
+  // read back instead of the full-resolution screenshot.
+  const source = (context as CanvasRenderingContext2D & { canvas?: HTMLCanvasElement }).canvas;
+  if (source && typeof document !== "undefined" && typeof document.createElement === "function") {
+    try {
+      const small = document.createElement("canvas");
+      small.width = sampleWidth;
+      small.height = sampleHeight;
+      const smallContext = small.getContext?.("2d");
+      if (smallContext && typeof smallContext.drawImage === "function") {
+        smallContext.drawImage(source, 0, 0, width, height, 0, 0, sampleWidth, sampleHeight);
+        const data = smallContext.getImageData(0, 0, sampleWidth, sampleHeight).data;
+        let ink = 0;
+        for (let index = 0; index < sampleWidth * sampleHeight; index++) {
+          if (isInked(data, index * 4)) ink++;
+        }
+        return Number((ink / (sampleWidth * sampleHeight)).toFixed(4));
+      }
+    } catch {
+      // Fall through to strip sampling when offscreen downsampling is unavailable.
+    }
   }
-  const stepX = Math.max(1, Math.floor(width / Math.min(width, 96)));
-  const stepY = Math.max(1, Math.floor(height / Math.min(height, 96)));
-  const stride = width * 4;
+
+  // Fallback: read one pixel row per sampled Y instead of the whole canvas.
   let ink = 0;
   let total = 0;
-  for (let y = 0; y < height; y += stepY) {
-    for (let x = 0; x < width; x += stepX) {
-      const offset = y * stride + x * 4;
-      if (data[offset] < 240 || data[offset + 1] < 240 || data[offset + 2] < 240) ink++;
+  for (let row = 0; row < sampleHeight; row++) {
+    const y = Math.min(height - 1, Math.floor(row * height / sampleHeight));
+    let data: Uint8ClampedArray;
+    try {
+      data = context.getImageData(0, y, width, 1).data;
+    } catch {
+      return undefined;
+    }
+    for (let col = 0; col < sampleWidth; col++) {
+      const x = Math.min(width - 1, Math.floor(col * width / sampleWidth));
+      if (isInked(data, x * 4)) ink++;
       total++;
     }
   }

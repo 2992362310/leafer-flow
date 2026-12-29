@@ -738,3 +738,44 @@ test('curved text and swimlane are first-class container nodes', () => {
   }, swimlaneId);
   assert.equal(document.getNode(swimlaneId).children[0].id, 'lane-child');
 });
+
+test('document index stays consistent across edits, reparenting, undo and queries', () => {
+  const { document, commands } = createDocumentRuntime();
+  const { HistoryManager } = loadModule('packages/core/src/core/history.ts');
+  const history = new HistoryManager(document);
+  commands.insertNode({ id: 'g', type: 'Group', version: 1, data: { name: '审批分组' }, children: [] });
+  commands.insertNode({ id: 'a', type: 'Task', version: 1, data: { kind: 'approve', text: '审批节点' }, children: [] });
+  commands.insertNode({ id: 'b', type: 'Task', version: 1, data: { kind: 'submit', text: '提交申请' }, children: [] });
+  commands.insertEdge({ id: 'e', parentId: null, from: { nodeId: 'a', port: {} }, to: { nodeId: 'b', port: {} }, data: {} });
+  const index = document.index;
+  assert.equal(index.getNode('a')?.parentId, null);
+  assert.deepEqual([...index.getNode('a').path], [1]);
+  assert.equal(index.getEdge('e')?.id, 'e');
+  assert.deepEqual([...index.getEdgeIdsForNode('a')], ['e']);
+  assert.deepEqual([...index.getEdgeIdsForNode('b')], ['e']);
+  assert.equal(index.getEdgesForNodes(['b']).length, 1);
+  assert.equal(index.queryNodes({ query: '审批' }).total, 2);
+  assert.equal(index.queryNodes({ query: '审批节点' }).nodes[0].node.id, 'a');
+  assert.equal(index.queryNodes({ kind: 'approve' }).total, 1);
+  assert.equal(index.queryNodes({ ids: ['b', 'a'] }).nodes.map(item => item.node.id).join(','), 'a,b');
+  assert.equal(index.getOverview().kinds.approve, 1);
+  assert.equal(index.getOverview().labels.size, 0);
+
+  commands.placeElement('a', 'g', 'inside');
+  assert.equal(index.getNode('a')?.parentId, 'g');
+  assert.deepEqual([...index.getNode('a').path], [0, 0]);
+  assert.equal(document.getNode('a')?.data.text, '审批节点');
+  assert.equal(index.queryNodes({ query: '审批' }).total, 2);
+
+  commands.updateNode('a', { text: '财务复核' });
+  assert.equal(index.queryNodes({ query: '审批' }).total, 1);
+  assert.equal(index.queryNodes({ query: '复核' }).nodes[0].node.id, 'a');
+  assert.equal(index.getNode('a')?.node, document.getNode('a'));
+
+  const revision = document.revision;
+  history.undo();
+  assert.equal(document.revision, revision + 1);
+  assert.equal(index.getNode('a')?.node, document.getNode('a'));
+  assert.equal(index.queryNodes({ query: '审批节点' }).total, 1);
+  assert.equal(index.getOverview().edgeCount, 1);
+});

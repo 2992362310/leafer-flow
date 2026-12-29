@@ -33,6 +33,40 @@ function serializeDocument(value: unknown): string {
   return encode(value) ?? "null";
 }
 
+const ASYNC_NODE_THRESHOLD = 1500;
+const ASYNC_CHUNK_NODES = 256;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    const schedule = (globalThis as { setTimeout?: (callback: () => void, delay?: number) => unknown }).setTimeout;
+    if (typeof schedule === "function") schedule(resolve, 0);
+    else Promise.resolve().then(resolve);
+  });
+}
+
+/**
+ * Large documents pre-encode changed subtrees in chunks so a single save never
+ * blocks the main thread for the whole tree. Unchanged subtrees already hit the
+ * identity cache in serializeDocument.
+ */
+async function serializeDocumentAsync(value: unknown): Promise<string> {
+  const document = value as { nodes?: unknown[]; edges?: unknown; assets?: unknown; settings?: unknown } | null;
+  if (!document || !Array.isArray(document.nodes) || document.nodes.length <= ASYNC_NODE_THRESHOLD) {
+    return serializeDocument(value);
+  }
+  // Warm the fragment cache in slices; serializeDocument() then reuses every
+  // cached fragment for the final JSON string.
+  for (let index = 0; index < document.nodes.length; index++) {
+    serializeDocument(document.nodes[index]);
+    // oxlint-disable-next-line no-await-in-loop
+    if (index % ASYNC_CHUNK_NODES === ASYNC_CHUNK_NODES - 1) await yieldToEventLoop();
+  }
+  serializeDocument(document.edges);
+  serializeDocument(document.assets);
+  serializeDocument(document.settings);
+  return serializeDocument(value);
+}
+
 export class AutoSave {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private _lastSaveOk = true;
@@ -78,8 +112,8 @@ export class AutoSave {
       if (revision === this.pendingRevision && this.pendingSave) return this.pendingSave;
     }
 
-    const json = serializeDocument(this.document.snapshot());
-    const task = this.writeQueue.then(() => this.persist(json));
+    const pendingJson = serializeDocumentAsync(this.document.snapshot());
+    const task = this.writeQueue.then(async () => this.persist(await pendingJson));
     this.writeQueue = task;
     this.saves.add(task);
     void task.then((ok) => {

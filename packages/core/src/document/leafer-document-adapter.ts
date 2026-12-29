@@ -12,6 +12,7 @@ import {
     CONNECTOR_LABEL_OFFSET_X_PROP,
     CONNECTOR_LABEL_OFFSET_Y_PROP,
 } from "../core/connector-labels";
+import type { DocumentIndex } from "./document-index";
 import type { DocumentEdge, DocumentEndpoint, DocumentNode, EditorDocument, JsonObject } from "./model";
 import type { NodeTypeRegistry } from "../core/node-type-registry";
 import type { ResourceService } from "./resources";
@@ -28,40 +29,27 @@ function findDocumentNode(nodes: DocumentNode[], id: string): DocumentNode | und
     return undefined;
 }
 
-function indexNodes(nodes: DocumentNode[]): Map<string, DocumentNode> {
-    const result = new Map<string, DocumentNode>();
-    const visit = (items: DocumentNode[]) => {
-        for (const node of items) {
-            result.set(node.id, node);
-            visit(node.children);
-        }
-    };
-    visit(nodes);
-    return result;
+interface KeyedMaps {
+    nodes: Map<string, DocumentNode>;
+    parents: Map<string, string | null>;
+    depths: Map<string, number>;
+    edges: Map<string, DocumentEdge>;
 }
 
-function nodeParents(nodes: DocumentNode[]): Map<string, string | null> {
-    const result = new Map<string, string | null>();
-    const visit = (items: DocumentNode[], parentId: string | null) => {
+function buildKeyedMaps(nodes: DocumentNode[], edges: DocumentEdge[]): KeyedMaps {
+    const byId = new Map<string, DocumentNode>();
+    const parents = new Map<string, string | null>();
+    const depths = new Map<string, number>();
+    const visit = (items: DocumentNode[], parentId: string | null, depth: number) => {
         for (const node of items) {
-            result.set(node.id, parentId);
-            visit(node.children, node.id);
+            byId.set(node.id, node);
+            parents.set(node.id, parentId);
+            depths.set(node.id, depth);
+            visit(node.children, node.id, depth + 1);
         }
     };
-    visit(nodes, null);
-    return result;
-}
-
-function nodeDepths(nodes: DocumentNode[]): Map<string, number> {
-    const result = new Map<string, number>();
-    const visit = (items: DocumentNode[], depth: number) => {
-        for (const node of items) {
-            result.set(node.id, depth);
-            visit(node.children, depth + 1);
-        }
-    };
-    visit(nodes, 0);
-    return result;
+    visit(nodes, null, 0);
+    return { nodes: byId, parents, depths, edges: new Map(edges.map((edge) => [edge.id, edge])) };
 }
 
 /** Persistent document state shares identity for every untouched subtree. */
@@ -78,6 +66,8 @@ export class LeaferDocumentAdapter {
     private transforms = new WeakMap<IUI, Record<string, unknown>>();
     private childOffsets = new Map<string, number>();
     private connectorById = new Map<string, Connector>();
+    private index?: DocumentIndex;
+    private lastKeyedMaps?: KeyedMaps;
     private projecting = false;
 
     constructor(
@@ -86,6 +76,8 @@ export class LeaferDocumentAdapter {
         private resources: ResourceService,
         private onConnectorEndpointEditEnd?: () => void,
     ) { }
+
+    setDocumentIndex(index: DocumentIndex) { this.index = index; }
 
     get isProjecting() { return this.projecting; }
 
@@ -313,13 +305,22 @@ export class LeaferDocumentAdapter {
         if (previous.id !== next.id || previous.schema !== next.schema || previous.version !== next.version) return false;
         if (!sameValue(previous.assets, next.assets) || !sameValue(previous.settings, next.settings)) return false;
 
-        const prevNodes = indexNodes(previous.nodes);
-        const nextNodes = indexNodes(next.nodes);
-        const parents = nodeParents(next.nodes);
-        const depths = nodeDepths(next.nodes);
-        const prevDepths = nodeDepths(previous.nodes);
-        const prevEdges = new Map(previous.edges.map((edge) => [edge.id, edge]));
-        const nextEdges = new Map(next.edges.map((edge) => [edge.id, edge]));
+        const nextMaps: KeyedMaps = this.index ? {
+            nodes: this.index.getNodeMap(),
+            parents: this.index.getParentMap(),
+            depths: this.index.getDepthMap(),
+            edges: this.index.getEdgeMap(),
+        } : buildKeyedMaps(next.nodes, next.edges);
+        const prevMaps = this.lastKeyedMaps && previous === this.lastRendered
+            ? this.lastKeyedMaps
+            : buildKeyedMaps(previous.nodes, previous.edges);
+        const prevNodes = prevMaps.nodes;
+        const nextNodes = nextMaps.nodes;
+        const parents = nextMaps.parents;
+        const depths = nextMaps.depths;
+        const prevDepths = prevMaps.depths;
+        const prevEdges = prevMaps.edges;
+        const nextEdges = nextMaps.edges;
 
         const dataNodes = new Set<string>();
         const nodePatches = new Map<string, Record<string, unknown>>();
@@ -410,6 +411,7 @@ export class LeaferDocumentAdapter {
             this.syncLabels(next, runtimes);
             syncConnectorLabels(this.app);
             this.lastRendered = next;
+            this.lastKeyedMaps = nextMaps;
             return true;
         } finally {
             this.projecting = false;

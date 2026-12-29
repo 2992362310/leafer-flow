@@ -237,7 +237,8 @@ function createDocumentRuntime(limits = {}) {
     crypto, structuredClone, URL, Blob, Uint8Array, TextEncoder, TransformStream,
   });
   const model = loadModule('packages/core/src/document/model.ts', { './resources': resourceModule }, { crypto });
-  const { DocumentStore } = loadModule('packages/core/src/document/document-store.ts', { './model': model }, { structuredClone });
+  const documentIndex = loadModule('packages/core/src/document/document-index.ts');
+  const { DocumentStore } = loadModule('packages/core/src/document/document-store.ts', { './model': model, './document-index': documentIndex }, { structuredClone });
   const operations = loadModule('packages/core/src/document/element-operations.ts', {}, { crypto });
   const flowGraph = loadModule('packages/core/src/core/flow-graph.ts');
   const connectorRouting = loadModule('packages/core/src/core/connector-routing.ts');

@@ -1,5 +1,5 @@
 import type Editor from "@leafer-flow/core/editor";
-import type { DocumentNode } from "@leafer-flow/core";
+import type { DocumentEdge, DocumentNode } from "@leafer-flow/core";
 import { ACTION_NAME } from "@leafer-flow/core/constants";
 import { toolDefinitions } from "@leafer-flow/core/tool-definitions";
 import { getConnectorRouteType } from "@leafer-flow/core/core/drawing-settings";
@@ -9,6 +9,43 @@ import { TemplateRegistry } from "../../templates/registry";
 import { getAgentSkills } from "./agent-skills";
 import { validateUserAnswer, type AgentToolContext } from "./agent-question";
 import { runScreenshotCheck } from "./screenshot-check";
+
+/** Structural view of DocumentStore's derived index (falls back when absent). */
+interface IndexedNodeView {
+  node: DocumentNode;
+  parentId: string | null;
+  kind: string;
+  dataKind: string;
+  name: string;
+  text: string;
+  childCount: number;
+}
+
+interface CanvasIndex {
+  getNode(id: string): IndexedNodeView | undefined;
+  getEdge(id: string): DocumentEdge | undefined;
+  getEdgesForNodes(ids: readonly string[]): DocumentEdge[];
+  getNodesByGrams(grams: readonly string[]): IndexedNodeView[];
+  getOverview(): {
+    nodeCount: number;
+    edgeCount: number;
+    kinds: Record<string, number>;
+    groupCount: number;
+    groups: Array<{ id: string; name?: string; childCount: number }>;
+    labels: Map<string, string>;
+  };
+  queryNodes(options: {
+    query?: string;
+    kind?: string;
+    ids?: readonly string[];
+    offset?: number;
+    limit?: number;
+  }): { nodes: IndexedNodeView[]; total: number };
+}
+
+function getCanvasIndex(editor: Editor): CanvasIndex | undefined {
+  return (editor.document as unknown as { index?: CanvasIndex }).index;
+}
 
 function shapeAlias(tool: string): string {
   if (tool.startsWith("draw_") || tool.startsWith("flow_") || tool.startsWith("bpmn_") || tool.startsWith("arch_")) {
@@ -77,7 +114,58 @@ function normalizeOffset(value: unknown): number {
  * Breadth-first summary so a bounded snapshot reveals root structure before
  * deeply nested children; all matching nodes are counted for overview/pagination.
  */
-function summarizeCanvasNodes(nodes: DocumentNode[], options: CanvasNodeQuery | number = {}) {
+interface CachedNodeSummary {
+  text: string;
+  label: string;
+  fields: Record<string, unknown>;
+}
+
+// Document nodes are immutable while their snapshot root is alive: cache the
+// recursive text lookup and summary fields per node reference so pagination,
+// keyword queries and intent snapshots share the work.
+const nodeSummaryCache = new WeakMap<DocumentNode, CachedNodeSummary>();
+function cachedNodeSummary(node: DocumentNode): CachedNodeSummary {
+  const cached = nodeSummaryCache.get(node);
+  if (cached) return cached;
+  const text = findNodeText(node);
+  const { x, y, width, height, kind, name } = node.data;
+  const value: CachedNodeSummary = {
+    text,
+    label: node.label && text ? text.slice(0, 100) : "",
+    fields: {
+      id: node.id,
+      type: node.type,
+      ...(typeof kind === "string" ? { kind } : {}),
+      ...(typeof name === "string" ? { name } : {}),
+      ...(text ? { text: text.slice(0, 160) } : {}),
+      ...(typeof x === "number" ? { x } : {}),
+      ...(typeof y === "number" ? { y } : {}),
+      ...(typeof width === "number" ? { width } : {}),
+      ...(typeof height === "number" ? { height } : {}),
+    },
+  };
+  nodeSummaryCache.set(node, value);
+  return value;
+}
+
+function summaryFromIndexedNode(entry: IndexedNodeView): Record<string, unknown> {
+  const { node } = entry;
+  const { x, y, width, height } = node.data;
+  return {
+    id: node.id,
+    parentId: entry.parentId,
+    type: node.type,
+    ...(typeof node.data.kind === "string" ? { kind: node.data.kind } : {}),
+    ...(typeof node.data.name === "string" ? { name: node.data.name } : {}),
+    ...(entry.text ? { text: entry.text.slice(0, 160) } : {}),
+    ...(typeof x === "number" ? { x } : {}),
+    ...(typeof y === "number" ? { y } : {}),
+    ...(typeof width === "number" ? { width } : {}),
+    ...(typeof height === "number" ? { height } : {}),
+  };
+}
+
+function summarizeCanvasNodes(editor: Editor, options: CanvasNodeQuery | number = {}) {
   const query = typeof options === "number" ? {} : options;
   const limit = query.limit ?? (typeof options === "number" ? options : MAX_CANVAS_INFO_NODES);
   const offset = normalizeOffset(query.offset);
@@ -90,13 +178,23 @@ function summarizeCanvasNodes(nodes: DocumentNode[], options: CanvasNodeQuery | 
   const kinds: Record<string, number> = {};
   const groups: Array<{ id: string; name?: string; childCount: number }> = [];
   let groupCount = 0;
-  const queue: Array<{ node: DocumentNode; parentId: string | null }> = nodes.map((node) => ({ node, parentId: null }));
+  const canvasIndex = getCanvasIndex(editor);
+  if (canvasIndex) {
+    const overview = canvasIndex.getOverview();
+    for (const [id, label] of overview.labels) labels.set(id, label);
+    Object.assign(kinds, overview.kinds);
+    groups.push(...overview.groups);
+    groupCount = overview.groupCount;
+    const found = canvasIndex.queryNodes({ limit, offset, query: keyword || undefined, ids: query.ids });
+    total = found.total;
+    for (const entry of found.nodes) summaries.push(summaryFromIndexedNode(entry));
+    return { summaries, total, labels, kinds, groups, groupCount };
+  }
+  const queue: Array<{ node: DocumentNode; parentId: string | null }> = editor.document.snapshot().nodes.map((node) => ({ node, parentId: null }));
   for (let index = 0; index < queue.length; index++) {
     const { node, parentId } = queue[index];
-    if (node.label) {
-      const label = findNodeText(node);
-      if (label) labels.set(node.label.edgeId, label.slice(0, 100));
-    }
+    const info = cachedNodeSummary(node);
+    if (info.label) labels.set(node.label!.edgeId, info.label);
     if ((!wantedIds || wantedIds.has(node.id)) && matchesNodeQuery(node, keyword)) {
       total++;
       const key = String(node.data.kind ?? node.type);
@@ -107,20 +205,7 @@ function summarizeCanvasNodes(nodes: DocumentNode[], options: CanvasNodeQuery | 
         if (groups.length < 20) groups.push({ id: node.id, ...(name ? { name } : {}), childCount: node.children.length });
       }
       if (matched >= offset && summaries.length < limit) {
-        const { x, y, width, height, kind, name } = node.data;
-        const text = findNodeText(node);
-        summaries.push({
-          id: node.id,
-          parentId,
-          type: node.type,
-          ...(typeof kind === "string" ? { kind } : {}),
-          ...(typeof name === "string" ? { name } : {}),
-          ...(text ? { text: text.slice(0, 160) } : {}),
-          ...(typeof x === "number" ? { x } : {}),
-          ...(typeof y === "number" ? { y } : {}),
-          ...(typeof width === "number" ? { width } : {}),
-          ...(typeof height === "number" ? { height } : {}),
-        });
+        summaries.push({ id: node.id, parentId, ...info.fields });
       }
       matched++;
     }
@@ -129,11 +214,166 @@ function summarizeCanvasNodes(nodes: DocumentNode[], options: CanvasNodeQuery | 
   return { summaries, total, labels, kinds, groups, groupCount };
 }
 
+const TEXT_ONLY_INTENT = /文字|文本|标题|内容|改名|色|样式|字体|填充|边框|透明度/;
+
+function compactEndpoint(endpoint: DocumentEdge["from"] | DocumentEdge["to"]): unknown {
+  if (endpoint && typeof endpoint === "object" && "nodeId" in endpoint) {
+    const port = endpoint.port && typeof endpoint.port === "object" ? endpoint.port as Record<string, unknown> : {};
+    return {
+      nodeId: endpoint.nodeId,
+      ...(typeof port.side === "string" ? { side: port.side } : {}),
+      ...(typeof port.percent === "number" ? { percent: port.percent } : {}),
+    };
+  }
+  return endpoint;
+}
+
+/**
+ * Build a compact, intent-focused canvas snapshot: score candidates from the
+ * document index (or BFS fallback), include their ancestor chain and related
+ * edges, and project only the fields relevant to the instruction.
+ */
+export function buildIntentCanvasSnapshot(
+  editor: Editor,
+  intent: string,
+  hintIds: readonly string[] = [],
+  maxNodes = 24,
+  maxEdges = 32,
+): string {
+  const document = editor.document.snapshot();
+  const index = getCanvasIndex(editor);
+  const text = String(intent ?? "").slice(0, 160).toLowerCase();
+  const bigrams: string[] = [];
+  const bigramSet = new Set<string>();
+  for (let position = 0; position + 1 < text.length; position++) {
+    const pair = text.slice(position, position + 2);
+    if (!/[\s\p{P}\p{S}]/u.test(pair) && !bigramSet.has(pair)) {
+      bigramSet.add(pair);
+      bigrams.push(pair);
+    }
+  }
+  const selectedIds = new Set(
+    (editor.app.editor.list ?? []).map((element) => editor.renderer.getId(element)).filter(Boolean),
+  );
+  const hintSet = new Set(hintIds);
+  const overview = index ? index.getOverview() : undefined;
+  const fallback = overview ? undefined : cachedCanvasSummary(editor, {
+    limit: MAX_CANVAS_INFO_NODES,
+    offset: 0,
+  });
+  const summaries = fallback?.summaries ?? [];
+  const total = overview ? overview.nodeCount : fallback!.total;
+  const labels = overview ? overview.labels : fallback!.labels;
+  const kinds = overview ? overview.kinds : fallback!.kinds;
+  const groups = overview ? overview.groups : fallback!.groups;
+  const groupCount = overview ? overview.groupCount : fallback!.groupCount;
+  const byId = new Map(summaries.map((node) => [String(node.id), node]));
+  const parentOf = (id: string): Record<string, unknown> | undefined => {
+    if (index) {
+      const entry = index.getNode(id);
+      return entry ? summaryFromIndexedNode(entry) : undefined;
+    }
+    return byId.get(id);
+  };
+  const scoreCandidate = (node: Record<string, unknown>): number => {
+    const id = String(node.id);
+    let score = 0;
+    if (hintSet.has(id)) score += 10;
+    if (selectedIds.has(id)) score += 6;
+    const haystack = [id, node.type, node.kind, node.name, node.text]
+      .filter((value): value is string => typeof value === "string")
+      .join(" ")
+      .toLowerCase();
+    let matches = 0;
+    for (const gram of bigrams) if (haystack.includes(gram)) matches++;
+    return score + Math.min(matches, 5);
+  };
+  const candidateMap = new Map<string, Record<string, unknown>>();
+  if (index) {
+    for (const entry of index.getNodesByGrams(bigrams)) {
+      candidateMap.set(entry.node.id, summaryFromIndexedNode(entry));
+    }
+    for (const id of [...hintSet, ...selectedIds]) {
+      const entry = index.getNode(id);
+      if (entry) candidateMap.set(id, summaryFromIndexedNode(entry));
+    }
+  } else {
+    for (const node of summaries) candidateMap.set(String(node.id), node);
+  }
+  const scored = [...candidateMap.values()]
+    .map((node, order) => ({ node, order, score: scoreCandidate(node) }))
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score || a.order - b.order);
+  const intentRanked = scored.length > 0;
+  const bfsFallback = index
+    ? index.queryNodes({ limit: maxNodes, offset: 0 }).nodes.map(summaryFromIndexedNode)
+    : summaries.slice(0, maxNodes);
+  const chosen = intentRanked ? scored.slice(0, maxNodes).map((entry) => entry.node) : bfsFallback;
+  const chosenIds = new Set(chosen.map((node) => String(node.id)));
+  for (const node of [...chosen]) {
+    let parentId = typeof node.parentId === "string" ? node.parentId : "";
+    while (parentId && chosenIds.size < maxNodes && !chosenIds.has(parentId)) {
+      const parent = parentOf(parentId);
+      if (!parent) break;
+      chosen.push(parent);
+      chosenIds.add(parentId);
+      parentId = typeof parent.parentId === "string" ? parent.parentId : "";
+    }
+  }
+  const endpointId = (endpoint: unknown): string =>
+    endpoint && typeof endpoint === "object" && "nodeId" in endpoint && typeof endpoint.nodeId === "string"
+      ? endpoint.nodeId
+      : "";
+  const relevantEdges = index
+    ? index.getEdgesForNodes([...chosenIds])
+    : document.edges.filter((edge) => chosenIds.has(endpointId(edge.from)) || chosenIds.has(endpointId(edge.to)));
+  const compactNodes = TEXT_ONLY_INTENT.test(text)
+    ? chosen.map((node) => {
+      const copy: Record<string, unknown> = { ...node };
+      delete copy.width;
+      delete copy.height;
+      return copy;
+    })
+    : chosen;
+  const edges = relevantEdges.slice(0, maxEdges).map((edge) => ({
+    id: edge.id,
+    parentId: edge.parentId,
+    from: compactEndpoint(edge.from),
+    to: compactEndpoint(edge.to),
+    routeType: edge.data.routeType ?? document.settings.connectorRouteType ?? "orthogonal",
+    ...(labels.has(edge.id) ? { label: labels.get(edge.id) } : {}),
+  }));
+  const truncatedNodes = total > chosen.length;
+  const truncatedEdges = relevantEdges.length > edges.length;
+  return JSON.stringify({
+    documentId: document.id,
+    rootNodeCount: document.nodes.length,
+    nodeCount: total,
+    edgeCount: document.edges.length,
+    zoomPercent: Math.round((editor.app.tree.scaleX || 1) * 100),
+    selectedIds: [...selectedIds],
+    nodeKinds: kinds,
+    groupCount,
+    groups,
+    ...(index ? { snapshotMode: intentRanked ? "intent" : "bfs" } : {}),
+    nodes: compactNodes,
+    edges,
+    ...(truncatedNodes && !intentRanked ? { nextOffsetNodes: chosen.length } : {}),
+    ...(truncatedEdges ? { relatedNodeIds: [...chosenIds], relatedEdgeCount: relevantEdges.length } : {}),
+    ...(truncatedNodes || truncatedEdges
+      ? { lookupHint: "按关键词/文档 ID 用 search_elements 或 get_canvas_info 精确定位，不要用本快照节点数做 BFS 页偏移" }
+      : {}),
+    truncated: truncatedNodes || truncatedEdges,
+  });
+}
+
 // Document snapshots are shared immutable roots: reuse BFS summaries and node
 // lookups while the canvas has not changed, avoiding repeated full-tree scans.
 const canvasSummaryCache = new WeakMap<DocumentNode[], Map<string, ReturnType<typeof summarizeCanvasNodes>>>();
 const CANVAS_SUMMARY_CACHE_LIMIT = 32;
-function cachedCanvasSummary(nodes: DocumentNode[], options: CanvasNodeQuery | number) {
+function cachedCanvasSummary(editor: Editor, options: CanvasNodeQuery | number) {
+  if (getCanvasIndex(editor)) return summarizeCanvasNodes(editor, options);
+  const nodes = editor.document.snapshot().nodes;
   const key = JSON.stringify(options);
   let byKey = canvasSummaryCache.get(nodes);
   if (!byKey) {
@@ -142,31 +382,32 @@ function cachedCanvasSummary(nodes: DocumentNode[], options: CanvasNodeQuery | n
   }
   const cached = byKey.get(key);
   if (cached) return cached;
-  const result = summarizeCanvasNodes(nodes, options);
+  const result = summarizeCanvasNodes(editor, options);
   if (byKey.size >= CANVAS_SUMMARY_CACHE_LIMIT) byKey.clear();
   byKey.set(key, result);
   return result;
 }
 
+// DocumentStore uses structural sharing: unchanged child arrays keep their
+// reference across revisions, so caching the index per subtree array avoids
+// rebuilding the whole node index after every edit.
 const nodeIndexCache = new WeakMap<DocumentNode[], Map<string, DocumentNode>>();
 function getNodeIndex(nodes: DocumentNode[]): Map<string, DocumentNode> {
-  let index = nodeIndexCache.get(nodes);
-  if (index) return index;
-  index = new Map();
-  const visit = (list: DocumentNode[]) => {
-    for (const node of list) {
-      index!.set(node.id, node);
-      visit(node.children);
+  const cached = nodeIndexCache.get(nodes);
+  if (cached) return cached;
+  const index = new Map<string, DocumentNode>();
+  for (const node of nodes) {
+    index.set(node.id, node);
+    if (node.children.length) {
+      for (const [id, child] of getNodeIndex(node.children)) index.set(id, child);
     }
-  };
-  visit(nodes);
+  }
   nodeIndexCache.set(nodes, index);
   return index;
 }
 
 function findDocumentNode(editor: Editor, id: string): DocumentNode | undefined {
-  const nodes = editor.document.snapshot?.()?.nodes;
-  return (Array.isArray(nodes) ? getNodeIndex(nodes).get(id) : undefined) ?? editor.document.getNode(id);
+  return getCanvasIndex(editor)?.getNode(id)?.node ?? editor.document.getNode(id);
 }
 
 function getTargetIds(editor: Editor, args: Record<string, unknown>): string[] {
@@ -181,9 +422,12 @@ function getTargetIds(editor: Editor, args: Record<string, unknown>): string[] {
     throw new Error("ids 必须是非空文档 ID 数组");
   }
   const ids = [...new Set(args.ids as string[])];
-  const edges = new Set(editor.document.snapshot().edges.map((edge) => edge.id));
+  const index = getCanvasIndex(editor);
+  const edges = index ? undefined : new Set(editor.document.snapshot().edges.map((edge) => edge.id));
   for (const id of ids) {
-    if (!findDocumentNode(editor, id) && !edges.has(id)) throw new Error(`目标不存在: ${id}`);
+    if (!findDocumentNode(editor, id) && !(index ? index.getEdge(id) : edges!.has(id))) {
+      throw new Error(`目标不存在: ${id}`);
+    }
   }
   return ids;
 }
@@ -645,9 +889,13 @@ const AGENT_TOOLS: AgentTool[] = [
         edges: data.graph.edges.map((edge) => ({ ...edge })),
       };
 
-      insertTemplateFlow(editor, transformedGraph, getTemplateStyle, data.settings);
-      const scaleStr = scale !== 1 ? ` (缩放 ${Math.round(scale * 100)}%)` : "";
-      return `已插入 ${templateType} 模板${scaleStr}`;
+      const inserted = insertTemplateFlow(editor, transformedGraph, getTemplateStyle, data.settings);
+      return JSON.stringify({
+        message: `已插入 ${templateType} 模板${scale !== 1 ? ` (缩放 ${Math.round(scale * 100)}%)` : ""}`,
+        nodeIds: inserted?.nodeIds ?? [],
+        edgeCount: inserted?.edgeCount ?? 0,
+        labelCount: inserted?.labelCount ?? 0,
+      });
     },
   },
 
@@ -826,7 +1074,7 @@ const AGENT_TOOLS: AgentTool[] = [
       const maxEdges = typeof args.max_edges === "number" ? args.max_edges : MAX_CANVAS_INFO_EDGES;
       const offsetNodes = normalizeOffset(args.offset_nodes);
       const offsetEdges = normalizeOffset(args.offset_edges);
-      const { summaries: nodes, total: nodeCount, labels, kinds, groups, groupCount } = cachedCanvasSummary(document.nodes, {
+      const { summaries: nodes, total: nodeCount, labels, kinds, groups, groupCount } = cachedCanvasSummary(editor, {
         limit: maxNodes,
         offset: offsetNodes,
         query: typeof args.query === "string" ? args.query : undefined,
@@ -842,8 +1090,9 @@ const AGENT_TOOLS: AgentTool[] = [
         endpoint && typeof endpoint === "object" && "nodeId" in endpoint && typeof endpoint.nodeId === "string"
           ? endpoint.nodeId
           : "";
+      const index = getCanvasIndex(editor);
       const matchingEdges = relatedIds
-        ? document.edges.filter((edge) => relatedIds.has(endpointId(edge.from)) || relatedIds.has(endpointId(edge.to)))
+        ? (index ? index.getEdgesForNodes([...relatedIds]) : document.edges.filter((edge) => relatedIds.has(endpointId(edge.from)) || relatedIds.has(endpointId(edge.to))))
         : document.edges;
       const edges = matchingEdges.slice(offsetEdges, offsetEdges + maxEdges).map((edge) => ({
         id: edge.id,
@@ -889,12 +1138,13 @@ const AGENT_TOOLS: AgentTool[] = [
       const ids = [
         ...new Set((editor.app.editor.list ?? []).map((element) => editor.renderer.getId(element))),
       ];
+      const index = getCanvasIndex(editor);
       const document = editor.document.snapshot();
-      const edges = new Map(document.edges.map((edge) => [edge.id, edge]));
-      const nodes = Array.isArray(document.nodes) ? getNodeIndex(document.nodes) : undefined;
+      const edges = index ? undefined : new Map(document.edges.map((edge) => [edge.id, edge]));
+      const nodes = index ? undefined : (Array.isArray(document.nodes) ? getNodeIndex(document.nodes) : undefined);
       // 投影到摘要字段，避免返回递归渲染子树和完整 data 撑爆工具结果与 context。
       const elements = ids.slice(0, 50).map((id) => {
-        const edge = edges.get(id);
+        const edge = index ? index.getEdge(id) : edges!.get(id);
         if (edge) {
           return {
             id: edge.id,
@@ -904,7 +1154,7 @@ const AGENT_TOOLS: AgentTool[] = [
             ...(edge.data.routeType ? { routeType: edge.data.routeType } : {}),
           };
         }
-        const node = nodes?.get(id) ?? editor.document.getNode(id);
+        const node = index ? index.getNode(id)?.node : nodes?.get(id) ?? editor.document.getNode(id);
         if (!node) return undefined;
         const { x, y, width, height, kind, name } = node.data;
         const text = findNodeText(node);
@@ -973,6 +1223,32 @@ const AGENT_TOOLS: AgentTool[] = [
       const matches: Array<Record<string, unknown>> = [];
       let total = 0;
       let seen = 0;
+      const canvasIndex = getCanvasIndex(editor);
+      if (canvasIndex) {
+        const found = canvasIndex.queryNodes({ query, kind, offset, limit });
+        total = found.total;
+        for (const entry of found.nodes) {
+          const { node } = entry;
+          matches.push({
+            id: node.id,
+            parentId: entry.parentId,
+            type: node.type,
+            name: entry.name,
+            text: entry.text.slice(0, 100),
+            x: node.data.x ?? 0,
+            y: node.data.y ?? 0,
+            width: node.data.width,
+            height: node.data.height,
+          });
+        }
+        const truncated = total > offset + matches.length;
+        return JSON.stringify({
+          matches,
+          total,
+          truncated,
+          ...(truncated ? { nextOffset: offset + matches.length } : {}),
+        });
+      }
       const queue: Array<{ node: DocumentNode; parentId: string | null }> =
         editor.document.snapshot().nodes.map((node) => ({ node, parentId: null }));
       for (let index = 0; index < queue.length; index++) {

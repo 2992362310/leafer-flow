@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadModule, uiVue, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient, withTimeout } from './runtime-helpers.mjs';
+import { loadModule, uiVue, loadAgentTools, loadMcpBrowser, createAgentService, loadAgentClient, createDocumentRuntime, withTimeout } from './runtime-helpers.mjs';
 
 test('MCP browser derives granted tools and target requirements from Agent metadata', async () => {
   const { getMcpToolDescriptors, executeMcpRequest } = loadMcpBrowser();
@@ -336,6 +336,28 @@ test('agent panel checkpoints an in-flight turn and restores it after interrupti
   assert.equal(panel.hasRestoredHistory.value, false);
 });
 
+test('agent wire request folds bulky read-only results while the journal keeps full results', async () => {
+  const service = createAgentService();
+  const bigResult = '画布节点信息'.repeat(200);
+  const call = { id: 'call-1', type: 'function', function: { name: 'get_canvas_info', arguments: '{}' } };
+  service.restoreHistory([
+    { role: 'user', content: '查询画布' },
+    { role: 'assistant', content: '', tool_calls: [call] },
+    { role: 'tool', tool_call_id: 'call-1', content: JSON.stringify({ name: 'get_canvas_info', arguments: {}, success: true, documentId: 'doc-1', revision: 7, result: bigResult }) },
+  ]);
+  let wire;
+  service.requestChat = async (_config, messages) => {
+    wire = messages;
+    return { content: '完成', toolCalls: [] };
+  };
+  await service.processMessage('继续');
+  const folded = wire.find(message => message.role === 'tool' && message.tool_call_id === 'call-1');
+  assert.match(folded.content, /get_canvas_info 查询结果已折叠/);
+  assert.match(folded.content, /"documentId":"doc-1"/);
+  assert.equal(folded.content.includes(bigResult), false);
+  assert.equal(service.getHistory().some(message => message.role === 'tool' && message.content.includes(bigResult)), true);
+});
+
 test('agent panel can resend a message directly from history', async () => {
   const config = { apiUrl: 'https://proxy.test/v1/chat/completions', apiKey: 'k', model: 'm' };
   const received = [];
@@ -484,10 +506,10 @@ test('agent drawing guidance inspects context and does not default to templates'
   const response = await service.processMessage('画流程图');
   assert.doesNotMatch(response.content, /^处理消息时出错/);
   assert.match(systemPrompt, /画布真相只有一份/);
-  assert.match(systemPrompt, /请求中仅按需附带带 documentId 和 revision 的画布快照/);
+  assert.match(systemPrompt, /按需附带带 documentId\/revision 的快照/);
   assert.match(systemPrompt, /不要为了“了解画布”或“复查刚做的操作”重复调用 get_canvas_info/);
-  assert.match(systemPrompt, /只修复差异，不要重复执行整批操作/);
-  assert.match(systemPrompt, /模板不是默认绘制方式/);
+  assert.match(systemPrompt, /只修复差异，不重复已成功的工具/);
+  assert.match(systemPrompt, /模板不是默认方式/);
   assert.doesNotMatch(systemPrompt, /流程图优先使用 insert_template/);
   const { getAgentSkills } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-skills.ts');
   const workflow = getAgentSkills().find(skill => skill.name === 'create_flowchart');
@@ -817,6 +839,41 @@ test('agent configuration keeps only URL/Key/Model and ignores legacy fields', (
   assert.equal(configModule.loadAgentConfig().apiUrl, 'https://api.anthropic.com/v1/chat/completions');
   stored = JSON.stringify({ provider: 'custom', apiUrl: 'https://proxy.test/v1/chat/completions', apiKey: 'k', model: 'm', rememberApiKey: true });
   assert.equal(configModule.loadAgentConfig().apiUrl, 'https://proxy.test/v1/chat/completions');
+});
+
+test('agent intent snapshot prioritizes nodes mentioned in the user instruction', () => {
+  const { buildIntentCanvasSnapshot } = loadAgentTools();
+  const nodes = Array.from({ length: 30 }, (_, index) => ({
+    id: `filler-${index}`, type: 'Task', version: 1,
+    data: { x: index * 140, y: 0, width: 120, height: 72, text: `普通步骤 ${index}` }, children: [],
+  }));
+  nodes.push({
+    id: 'approval-id', type: 'Task', version: 1,
+    data: { x: 5000, y: 0, width: 120, height: 72, text: '审批节点' }, children: [],
+  });
+  const document = {
+    id: 'doc-intent', nodes,
+    edges: [{
+      id: 'edge-approval', parentId: null,
+      from: { nodeId: 'filler-29', port: { side: 'right', percent: 0.5 } },
+      to: { nodeId: 'approval-id', port: { side: 'left', percent: 0.5 } },
+      data: { routeType: 'orthogonal' },
+    }],
+  };
+  const editor = {
+    document: { snapshot: () => document },
+    app: { tree: { scaleX: 1 }, editor: { list: [] } },
+    renderer: { getId: element => element.id },
+  };
+  const snapshot = JSON.parse(buildIntentCanvasSnapshot(editor, '把审批节点改成橙色'));
+  assert.equal(snapshot.nodeCount, 31);
+  assert.ok(snapshot.nodes.some(node => node.id === 'approval-id'));
+  assert.equal(snapshot.edges.length, 1);
+  assert.equal(snapshot.edges[0].id, 'edge-approval');
+  assert.equal(snapshot.truncated, true);
+  const generic = JSON.parse(buildIntentCanvasSnapshot(editor, '重新梳理画布元素'));
+  assert.equal(generic.nodes.length, 24);
+  assert.equal(generic.truncated, true);
 });
 
 test('agent canvas info returns bounded logical nodes, text, connections and truncation metadata', () => {
@@ -1284,4 +1341,200 @@ test('agent long tasks keep full tool results and resume with a hint without cap
   assert.equal(resumed.toolCalls.length, 0);
   assert.ok(prompts[promptCount].includes('[任务续跑]'));
   assert.equal(service.getHistory().some(message => message.content.includes('[任务续跑]')), false);
+});
+
+test('agent insert_template reports created document IDs for follow-up edits', async () => {
+  const { getAgentTools } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-tools.ts', {
+    './screenshot-check': {},
+    '@leafer-flow/core/constants': { ACTION_NAME: {} },
+    '@leafer-flow/core/tool-definitions': { toolDefinitions: [] },
+    '@leafer-flow/core/core/drawing-settings': { getConnectorRouteType: () => 'orthogonal' },
+    '../../../templates/defs': {
+      getTemplateStyle: () => ({}),
+      templateMap: { demo: () => ({ graph: { nodes: [], edges: [] } }) },
+    },
+    '../../../templates/insert': {
+      insertTemplateFlow: () => ({ nodeIds: ['node-template-1', 'node-template-2'], edgeCount: 1, labelCount: 0 }),
+    },
+    '../../templates/registry': { TemplateRegistry: { isValidKind: kind => kind === 'demo' } },
+    './agent-skills': { getAgentSkills: () => [] },
+    './agent-question': { validateUserAnswer: () => true },
+  }, { crypto });
+  const tool = getAgentTools().find(candidate => candidate.name === 'insert_template');
+  const result = JSON.parse(await tool.execute({}, { template_type: 'demo' }));
+  assert.deepEqual([...result.nodeIds], ['node-template-1', 'node-template-2']);
+  assert.equal(result.edgeCount, 1);
+  assert.equal(result.labelCount, 0);
+});
+
+test('agent checkpoint carries key document IDs across turns on the same document', () => {
+  const { createAgentTask, recordToolResult } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-task.ts');
+  const first = createAgentTask('画流程', { documentId: 'doc-1', revision: 3 });
+  const updated = recordToolResult(first, 'call-1', {
+    name: 'insert_template', arguments: {}, success: true,
+    documentId: 'doc-1', revision: 4,
+    result: JSON.stringify({ nodeIds: ['node-template-1', 'node-template-2'], edgeCount: 1 }),
+  });
+  const second = createAgentTask('把节点改成橙色', { documentId: 'doc-1', revision: 4 }, updated);
+  assert.deepEqual([...second.keyEntityIds], ['node-template-1', 'node-template-2']);
+  const otherDocument = createAgentTask('另一张画布', { documentId: 'doc-2' }, updated);
+  assert.deepEqual([...otherDocument.keyEntityIds], []);
+});
+
+test('agent runs consecutive read-only tool calls concurrently', async () => {
+  const service = createAgentService({}, loadAgentTools());
+  let active = 0;
+  let maxActive = 0;
+  service.executeToolCall = async (call) => {
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    active--;
+    return { name: call.function.name, arguments: {}, success: true, result: 'ok' };
+  };
+  let round = 0;
+  service.requestChat = async () => ++round === 1 ? {
+    content: '',
+    toolCalls: [
+      { id: 'read-1', type: 'function', function: { name: 'get_canvas_info', arguments: '{}' } },
+      { id: 'read-2', type: 'function', function: { name: 'list_skills', arguments: '{}' } },
+    ],
+  } : { content: '完成', toolCalls: [] };
+  const reply = await service.processMessage('查询画布与技能');
+  assert.equal(maxActive, 2);
+  assert.equal(reply.toolCalls.length, 2);
+  assert.ok(reply.toolCalls.every(result => result.success));
+});
+
+test('agent wire schema omits duplicate shape enum while local validation keeps it', async () => {
+  const service = createAgentService({}, loadAgentTools());
+  let wireTools;
+  service.requestChat = async (_config, _messages, options) => {
+    wireTools = options.tools;
+    return { content: '完成', toolCalls: [] };
+  };
+  await service.processMessage('画一个矩形');
+  const batch = wireTools.find(tool => tool.function.name === 'batch_create_shapes');
+  const single = wireTools.find(tool => tool.function.name === 'create_shape');
+  assert.equal(batch.function.parameters.properties.shape_type.enum, undefined);
+  assert.ok(single.function.parameters.properties.shape_type.enum.length > 40);
+  const { getAgentTools, validateToolArguments } = loadAgentTools();
+  assert.throws(
+    () => validateToolArguments(getAgentTools().find(tool => tool.name === 'batch_create_shapes'), { shape_type: 'not-a-shape', count: 1 }),
+    /不支持的参数值/,
+  );
+});
+
+test('agent wire request folds older bulky tool call arguments without duplicate folded result arguments', async () => {
+  const service = createAgentService({}, loadAgentTools());
+  const bigText = '文本'.repeat(700);
+  const bigArgs = JSON.stringify({ shape_type: 'rect', count: 1, start_x: 100, texts: [bigText] });
+  const bulkQuery = '画布信息'.repeat(200);
+  service.restoreHistory([
+    { role: 'user', content: '开始' },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'batch_create_shapes', arguments: bigArgs } }] },
+    { role: 'tool', tool_call_id: 'c1', content: JSON.stringify({ name: 'batch_create_shapes', arguments: { shape_type: 'rect', count: 1 }, success: true, documentId: 'doc-1', revision: 2, result: 'ok' }) },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'c2', type: 'function', function: { name: 'get_canvas_info', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'c2', content: JSON.stringify({ name: 'get_canvas_info', arguments: {}, success: true, documentId: 'doc-1', revision: 2, result: bulkQuery }) },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'c3', type: 'function', function: { name: 'get_selection_info', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'c3', content: JSON.stringify({ name: 'get_selection_info', arguments: {}, success: true, documentId: 'doc-1', revision: 2, result: '{}' }) },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'c4', type: 'function', function: { name: 'list_skills', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'c4', content: JSON.stringify({ name: 'list_skills', arguments: {}, success: true, documentId: 'doc-1', revision: 2, result: '[]' }) },
+  ]);
+  let wire;
+  service.requestChat = async (_config, messages) => {
+    wire = messages;
+    return { content: '完成', toolCalls: [] };
+  };
+  await service.processMessage('继续');
+  const olderCall = wire.find(message => message.role === 'assistant' && message.tool_calls?.some(call => call.id === 'c1'));
+  const foldedArguments = JSON.parse(olderCall.tool_calls[0].function.arguments);
+  assert.equal(foldedArguments.folded, true);
+  assert.equal(foldedArguments.shape_type, 'rect');
+  assert.equal(foldedArguments.texts, undefined);
+  const foldedResult = JSON.parse(wire.find(message => message.role === 'tool' && message.tool_call_id === 'c2').content);
+  assert.deepEqual(foldedResult.arguments, {});
+  assert.match(foldedResult.result, /get_canvas_info 查询结果已折叠/);
+  assert.equal(service.getHistory().some(message => JSON.stringify(message).includes(bigText)), true);
+});
+
+test('agent node index resolves nested nodes through structurally shared subtrees', () => {
+  const tool = loadAgentTools().getAgentTools().find(candidate => candidate.name === 'get_canvas_info');
+  const sharedChildren = [
+    { id: 'nested-text', type: 'Text', version: 1, data: { text: '保留文本' }, children: [] },
+  ];
+  const group = { id: 'group-1', type: 'Group', version: 1, data: { name: '分组' }, children: sharedChildren };
+  let document = { id: 'doc-index', nodes: [group], edges: [] };
+  const editor = {
+    document: { snapshot: () => document },
+    app: { tree: { children: [], scaleX: 1 }, editor: { list: [] } },
+    renderer: { getId: element => element.id },
+  };
+  const first = JSON.parse(tool.execute(editor, { ids: ['nested-text'] }));
+  assert.equal(first.nodes.length, 1);
+  assert.equal(first.nodes[0].id, 'nested-text');
+  document = {
+    id: 'doc-index',
+    nodes: [group, { id: 'added-node', type: 'Task', version: 1, data: { text: '新增' }, children: [] }],
+    edges: [],
+  };
+  const second = JSON.parse(tool.execute(editor, { ids: ['nested-text', 'added-node'] }));
+  assert.equal(second.nodes.length, 2);
+  assert.ok(second.nodes.some(node => node.id === 'nested-text'));
+  assert.ok(second.nodes.some(node => node.id === 'added-node'));
+});
+
+test('agent intent snapshot finds targets beyond the first 80 nodes via the document index', () => {
+  const { buildIntentCanvasSnapshot } = loadAgentTools();
+  const { document, commands } = createDocumentRuntime();
+  for (let index = 0; index < 120; index++) {
+    commands.insertNode({ id: `filler-${index}`, type: 'Task', version: 1, data: { x: index * 140, y: 0, width: 120, height: 72, text: `普通步骤 ${index}` }, children: [] });
+  }
+  commands.insertNode({ id: 'approval-late', type: 'Task', version: 1, data: { x: 9000, y: 0, width: 120, height: 72, text: '审批节点' }, children: [] });
+  commands.insertEdge({ id: 'edge-late', parentId: null, from: { nodeId: 'filler-119', port: { side: 'right', percent: 0.5, extra: 'ignored' } }, to: { nodeId: 'approval-late', port: { side: 'left', percent: 0.5 } }, data: {} });
+  const editor = {
+    document,
+    app: { tree: { scaleX: 1 }, editor: { list: [] } },
+    renderer: { getId: element => element.id },
+  };
+  const snapshot = JSON.parse(buildIntentCanvasSnapshot(editor, '把审批节点改成橙色'));
+  assert.equal(snapshot.nodeCount, 121);
+  assert.equal(snapshot.snapshotMode, 'intent');
+  assert.ok(snapshot.nodes.some(node => node.id === 'approval-late'));
+  assert.equal(snapshot.nextOffsetNodes, undefined);
+  assert.match(snapshot.lookupHint, /search_elements/);
+  assert.equal(snapshot.edges[0].id, 'edge-late');
+  assert.equal(snapshot.edges[0].from.extra, undefined);
+  assert.equal(snapshot.edges[0].from.side, 'right');
+  assert.equal(snapshot.nodes.find(node => node.id === 'approval-late').width, undefined, 'text/style intent omits geometry size');
+  const layout = JSON.parse(buildIntentCanvasSnapshot(editor, '重新排列审批节点的位置'));
+  assert.ok(layout.nodes.some(node => node.id === 'approval-late' && node.width === 120));
+  const generic = JSON.parse(buildIntentCanvasSnapshot(editor, '查看画布'));
+  assert.equal(generic.snapshotMode, 'bfs');
+  assert.equal(generic.nodes.length, 24);
+  assert.equal(generic.nextOffsetNodes, 24);
+});
+
+test('agent canvas tools use the document index for keyword, id and adjacency queries', () => {
+  const tools = loadAgentTools().getAgentTools();
+  const { document, commands } = createDocumentRuntime();
+  commands.insertNode({ id: 'n1', type: 'Task', version: 1, data: { kind: 'approve', text: '审批' }, children: [] });
+  commands.insertNode({ id: 'n2', type: 'Task', version: 1, data: { kind: 'submit', text: '提交' }, children: [] });
+  commands.insertEdge({ id: 'e1', parentId: null, from: { nodeId: 'n1', port: {} }, to: { nodeId: 'n2', port: {} }, data: {} });
+  const editor = {
+    document,
+    app: { tree: { children: [], scaleX: 1 }, editor: { list: [] } },
+    renderer: { getId: element => element.id },
+  };
+  const info = tools.find(tool => tool.name === 'get_canvas_info');
+  const search = tools.find(tool => tool.name === 'search_elements');
+  const byQuery = JSON.parse(info.execute(editor, { query: '审批' }));
+  assert.equal(byQuery.nodes.length, 1);
+  assert.equal(byQuery.nodes[0].id, 'n1');
+  const byKind = JSON.parse(search.execute(editor, { kind: 'submit' }));
+  assert.equal(byKind.total, 1);
+  assert.equal(byKind.matches[0].id, 'n2');
+  const related = JSON.parse(info.execute(editor, { related_node_ids: ['n1'] }));
+  assert.equal(related.edges.length, 1);
+  assert.equal(related.edges[0].id, 'e1');
 });

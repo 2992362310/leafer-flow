@@ -4,6 +4,9 @@
 
 ### Added
 
+- **增量校验、增量投影索引与分块保存**：`DocumentStore.commit` 改用 `validateDocumentChange()` 按索引只校验变更路径（万级节点单次编辑约 0.6ms，全量校验约 36ms），并在投影前同步索引、失败时回滚；`LeaferDocumentAdapter.keyedPatch()` 复用索引缓存的节点/父级/深度/边 Map 与上一轮 maps；`AutoSave` 对超过 1500 节点的文档按 256 节点分块预编码并让出事件循环，避免长阻塞。
+- **派生文档索引与选择性快照**：`DocumentStore` 新增随 `commit` 沿结构性共享路径增量维护的 `DocumentIndex`（ID/父级路径/双向边邻接/二元组倒排索引/概览），`getNode`、`getEdge`、`getNodePath` 与 Agent 的 `get_canvas_info`、`search_elements`、`getTargetIds` 改为查索引；按需快照从全量候选中按意图打分、按任务投影字段，修正 intent 模式下误导性的 BFS 分页偏移并给出 `lookupHint` / `relatedNodeIds`。万级节点下增量索引补丁约 0.7ms、关键词查询约 0.3ms（全量重建约 59ms）。
+- **Agent 上下文与工具调用效率优化**：固定 system 静态前缀（提示词 + 精炼摘要）并后置检查点/快照以利于前缀缓存，精简提示词与工具 Schema（省略重复的形状枚举、空结构字段）；网络请求折叠大体积只读查询结果与旧轮次大体积 `tool_calls.arguments`（最近两轮保持原样），持久化历史与 `tool_call_id` 配对不变；按需快照改为按用户指令、选区与任务关键 ID 打分选取相关节点及关联连线，无命中时回退广度优先；`insert_template` 返回新节点 ID、连续只读工具并发执行、同文档连续任务继承关键文档 ID；单节点摘要按引用缓存、节点索引按结构性共享子树增量缓存，截图空白采样降采样到 96×96 后再读取像素。
 - **Agent 任务检查点与按需快照**：新增 `agent-task.ts` 作为任务状态机真相（目标、已完成文档 ID、失败记录、`documentId/revision` 锚点），按文档持久化且绝不保存画布副本；协议请求由静态 system、紧凑任务检查点与按需快照临时组装，不再每轮重复注入画布快照。上游超时后任务进入 `interrupted`，面板显示检查点进度与「从检查点继续」按钮，续跑携带检查点与最新快照接着做。
 - **连续绘制与图形库交互优化**：图形库新增「连续绘制」开关（默认开启，状态持久化），从图形库选好工具后可连续绘制同类图形，不必每画一个就回图形库重选；按 `Esc` / `V` 返回选择工具，切回选择模式时清除强制光标。
 - **Agent 截图自校验**：新增只读工具 `screenshot_check`，截取画布可见区域 PNG 并在面板展示/下载（base64 不进入模型上下文），同时采样截图像素判断空白画面、基于渲染包围盒检查节点重叠与异常坐标，返回结构化问题报告；`SYSTEM_PROMPT` 与 `create_flowchart` / `layout_diagram` / `large_canvas` 技能指导按报告中的文档 ID 修复并复查（最多两轮）。

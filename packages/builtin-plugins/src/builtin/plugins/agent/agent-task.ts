@@ -57,17 +57,27 @@ function readAnchor(result: ToolCallResult): TaskAnchor {
   };
 }
 
-export function createAgentTask(goal: string, anchor: TaskAnchor = {}): AgentTask {
+export function createAgentTask(
+  goal: string,
+  anchor: TaskAnchor = {},
+  previous?: AgentTask | null,
+): AgentTask {
   taskSequence++;
+  const sameDocument = Boolean(
+    previous
+    && (!previous.documentId || !anchor.documentId || previous.documentId === anchor.documentId),
+  );
   return {
     id: `task-${Date.now().toString(36)}-${taskSequence}`,
-    documentId: anchor.documentId,
+    documentId: anchor.documentId ?? previous?.documentId,
     goal: shortText(goal, MAX_GOAL_CHARS),
     status: "running",
     anchor,
     completedToolIds: [],
     failedTools: [],
-    keyEntityIds: [],
+    // Carry known entity IDs across turns on the same document so follow-up
+    // instructions do not recreate existing nodes.
+    keyEntityIds: sameDocument && previous ? [...previous.keyEntityIds] : [],
     round: 0,
     toolCount: 0,
     updatedAt: Date.now(),
@@ -84,7 +94,11 @@ function extractEntityIds(text: string): string[] {
       else if (match[0]) ids.push(match[0]);
     }
   }
-  return ids;
+  // Compact write results report created IDs as arrays (nodeIds, ids, ...).
+  for (const match of text.matchAll(/"(?:nodeIds|ids)"\s*:\s*\[([^\]]{0,4000})\]/g)) {
+    for (const item of match[1].matchAll(/"([A-Za-z0-9_-]{6,64})"/g)) ids.push(item[1]);
+  }
+  return ids.slice(0, MAX_KEY_IDS);
 }
 
 export function recordTaskRound(task: AgentTask): AgentTask {

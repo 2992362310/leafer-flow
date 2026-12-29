@@ -1,7 +1,7 @@
 import type Editor from "@leafer-flow/core/editor";
 import { ACTION_NAME } from "@leafer-flow/core/constants";
 import { getConfigError, type AgentConfig, isConfigValid } from "./agent-config";
-import { getAgentTools, validateToolArguments } from "./agent-tools";
+import { buildIntentCanvasSnapshot, getAgentTools, validateToolArguments } from "./agent-tools";
 import { requestChat, type ChatMessage, type ToolCall } from "./agent-client";
 import { waitForUserAnswer, type AgentToolContext, type UserAnswer, type UserQuestion } from "./agent-question";
 import {
@@ -14,6 +14,138 @@ import {
   restoreAgentTask,
   type AgentTask,
 } from "./agent-task";
+
+/** Local validator already rejects unknown keys; omit redundant schema boilerplate. */
+function compactToolSchema(value: Record<string, unknown>, toolName?: string): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === "additionalProperties" && entry === false) continue;
+    if (key === "required" && Array.isArray(entry) && entry.length === 0) continue;
+    if (key === "properties" && entry && typeof entry === "object" && !Object.keys(entry).length) continue;
+    // The 51-item shape enum is already advertised by create_shape; local
+    // validation still checks the full enum, so batch_create_shapes can omit it.
+    if (toolName === "batch_create_shapes" && key === "shape_type" && entry && typeof entry === "object") {
+      const property = entry as Record<string, unknown>;
+      const trimmed: Record<string, unknown> = { ...property, description: "图形类型，取值同 create_shape 的 shape_type" };
+      delete trimmed.enum;
+      result[key] = trimmed;
+      continue;
+    }
+    result[key] = entry && typeof entry === "object" && !Array.isArray(entry)
+      ? compactToolSchema(entry as Record<string, unknown>, toolName)
+      : entry;
+  }
+  return result;
+}
+
+/**
+ * Read-only queries can produce large JSON that would be resent on every later
+ * round. The persisted journal keeps the full result; only the wire request
+ * folds bulky query results, preserving tool_call_id pairing and the anchor.
+ */
+const COMPACT_WIRE_TOOLS = new Set([
+  "get_canvas_info",
+  "search_elements",
+  "get_selection_info",
+  "list_tools",
+  "get_tool_details",
+  "list_skills",
+  "get_skill",
+]);
+const COMPACT_RESULT_CHARS = 600;
+const COMPACT_CALL_CHARS = 1200;
+const FOLDABLE_CALL_TOOLS = new Set([
+  "batch_create_shapes",
+  "create_shape",
+  "set_style",
+  "align",
+  "distribute",
+  "select_elements",
+  "delete_elements",
+  "connect_elements",
+]);
+const KEEP_CALL_KEYS = [
+  "ids", "id", "count", "shape_type", "x", "y", "width", "height",
+  "start_x", "start_y", "spacing_x", "spacing_y", "columns", "from", "to", "direction",
+];
+
+function compactToolCallArguments(raw: string, name: string): string | undefined {
+  if (raw.length <= COMPACT_CALL_CHARS || !FOLDABLE_CALL_TOOLS.has(name)) return undefined;
+  const args = parseJsonObjectSafe(raw);
+  if (!Object.keys(args).length) return undefined;
+  const folded: Record<string, unknown> = { folded: true };
+  for (const key of KEEP_CALL_KEYS) {
+    if (args[key] !== undefined) folded[key] = args[key];
+  }
+  return JSON.stringify(folded);
+}
+
+function compactWireMessages(history: ChatMessage[]): ChatMessage[] {
+  const toolCalls = new Map<string, ToolCall>();
+  const callMessageIndices: number[] = [];
+  for (const [index, message] of history.entries()) {
+    for (const call of message.tool_calls ?? []) toolCalls.set(call.id, call);
+    if (message.tool_calls?.length) callMessageIndices.push(index);
+  }
+  // Keep the two most recent tool-call messages verbatim; older bulky arguments
+  // are replayed on every later round and can be represented by their key fields.
+  const foldBefore = callMessageIndices.length >= 3 ? callMessageIndices[callMessageIndices.length - 2] : 0;
+  return history.map((message, index) => {
+    if (message.role === "assistant" && message.tool_calls?.length && index < foldBefore) {
+      let changed = false;
+      const calls = message.tool_calls.map((call) => {
+        const foldedArgs = compactToolCallArguments(call.function.arguments, call.function.name);
+        if (!foldedArgs) return call;
+        changed = true;
+        return { ...call, function: { ...call.function, arguments: foldedArgs } };
+      });
+      if (changed) return { ...message, tool_calls: calls };
+    }
+    if (message.role !== "tool" || message.content.length <= COMPACT_RESULT_CHARS) return message;
+    const call = message.tool_call_id ? toolCalls.get(message.tool_call_id) : undefined;
+    const name = call?.function.name;
+    if (!name || !COMPACT_WIRE_TOOLS.has(name)) return message;
+    let success = true;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(message.content);
+      if (parsed && typeof parsed === "object" && "success" in parsed) {
+        success = (parsed as { success?: unknown }).success !== false;
+      }
+    } catch {
+      // Plain-text query result; keep success neutral.
+    }
+    let anchor: DocumentAnchor = {};
+    if (parsed && typeof parsed === "object") {
+      const object = parsed as Record<string, unknown>;
+      if (typeof object.documentId === "string") anchor.documentId = object.documentId;
+      if (typeof object.revision === "number" && Number.isFinite(object.revision)) anchor.revision = object.revision;
+    }
+    if (!anchor.documentId && anchor.revision === undefined) anchor = extractAnchorFromText(message.content);
+    return {
+      ...message,
+      content: JSON.stringify({
+        name,
+        arguments: {},
+        success,
+        ...(anchor.documentId ? { documentId: anchor.documentId } : {}),
+        ...(anchor.revision !== undefined ? { revision: anchor.revision } : {}),
+        result: `[${name} 查询结果已折叠，需要时参考随附快照或重新调用]`,
+      }),
+    };
+  });
+}
+
+function parseJsonObjectSafe(raw: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
+  } catch {
+    return {};
+  }
+}
 
 /** Tool categories whose geometry/structure changes warrant a post-turn view fit. */
 const VIEW_FIT_CATEGORIES = new Set<string>([
@@ -201,31 +333,21 @@ export interface StreamCallbacks {
   onTaskUpdate?: (task: AgentTask) => void;
 }
 
-const SYSTEM_PROMPT = `你是 Leafer Flow 编辑器的 AI 助手，使用工具完成用户的画布编辑需求，用简洁中文报告实际结果。
-工具及参数以提供的 Schema 为准，不要猜测不存在的能力。
-- “选中的”“这些”指当前选区。不确定目标时先查询或询问用户。
-- 搜索与创建返回稳定文档 ID。按 ID 选择用 select_elements，按 ID 删除用 delete_elements；修改指定目标时传入 ids，省略 ids 才操作当前选区。
-- 连接节点必须传入文档 ID，不能使用名称或列表序号。
-- 批量创建使用 batch_create_shapes，文字使用 modify_text，样式与几何属性使用 set_style。
-- 工具参数中的 x/y/width/height 均为文档逻辑坐标，与当前视图缩放、平移无关；不要根据缩放百分比换算坐标。
-- 单个工具失败不代表此前已成功的工具被回滚：画布按每个工具独立事务提交。中断后以最新快照核对已完成部分，只补做未完成步骤。
-- 文字和样式工具自动处理节点内部结构，不要修改渲染子元素。文本元素的文字颜色/字号用 modify_text；set_style 作用于文本时仅 fill（文字颜色）和 opacity 生效。
-- 工具结果 success=false 代表失败，不要宣称已完成。结果为 No visible change 表示值未变化或属性不适用，不要原样重试，先按目标 ID 核对类型与当前值。中断后以最新快照为准再决定是否重试，避免重复创建。
-- delete、delete_elements、cut、clear_canvas、load_file 与媒体插入等工具直接执行，不要弹确认或反问；操作按每个工具独立事务提交，均可通过撤销恢复。
-- insert_image、insert_video、insert_audio 会打开本机文件选择器；媒体只进入当前文档，不会上传给模型或自动分析。
-- 只有真实工具调用能修改画布，不得用文字模拟“工具执行”或声称未调用工具的操作成功。
-- 参数名必须逐字使用 Schema 中的键，不要翻译或添加参数；校验失败后按错误提示修正，不要原样重复。
-- 画布真相只有一份：请求中仅按需附带带 documentId 和 revision 的画布快照，并始终附带紧凑的[任务检查点]（目标、进度、已完成文档 ID、失败记录与锚点）；工具结果也带有执行后的 documentId 和 revision。不要为了“了解画布”或“复查刚做的操作”重复调用 get_canvas_info；检查点锚点与最近工具结果就是最新进度。
-- 只在以下情况按需查询：快照标记 truncated 时按关键词或 kind 用 search_elements 定位具体目标，或用 get_canvas_info 的 offset_nodes/offset_edges 逐页遍历、related_node_ids 查关联连线、ids 精确取节点；复杂画布先用快照里的 nodeKinds/groups 判断规模与层级，再分页或过滤查询，不要凭前 24 条推断全貌或重复拉取同一页。需要精确核对未列出的节点、选区或端点时用 get_canvas_info 或 get_selection_info；工具失败、部分成功，或收到“画布状态已变化”提示时再核对。不得把截断摘要未列出当作目标不存在。
-- 若出现“画布状态已变化”提示，说明画布曾被本轮对话之外的操作修改；以随请求附带的当前快照为准，只修复差异，不要重复执行整批操作或已成功的工具。
-- 模板不是默认绘制方式。仅在用户明确要求使用模板，或已确认预设模板的节点和关系符合需求时使用 insert_template；不能仅凭主题相近就套用，不要先插入无关模板再解释。
-- 定制流程按用户的实际步骤和分支组织节点；重复节点优先 batch_create_shapes，显式设置间距，避免节点重叠。
-- 按节点宽高预留间隔，再使用 connect_elements 连接文档 ID；不要用普通箭头覆盖节点。完成后以工具返回和下一轮快照核对文字、关系和布局；绘制、布局或修正收尾时调用 screenshot_check 做渲染态自校验，若报告有 error 级问题就按报告中的文档 ID 修复并复查到无 error 级问题，不要仅凭文档坐标断言视觉效果无误。
-- 多步骤任务先用一两句话说明绘制思路，然后继续调用工具完成创建、连接和检查，不要只给计划，也不要逐步等待用户批准。
-- 长任务优先用批量工具减少轮次，按阶段核对[任务检查点]与最近工具结果；若因超时或错误中断，续跑时以检查点中的已完成 ID 与最新画布快照为准，只补做未完成步骤，不重复已成功的工具。
-- 复杂任务先 list_skills/get_skill 读取相应工作流；能力及参数通过 list_tools/get_tool_details 查询。
-- 自主决策优先：配色、字体、布局方向、节点尺寸、命名及轻微歧义一律按合理默认直接执行，不调用 ask_user；只有无法推断且会改变任务本质的关键业务信息才调用 ask_user，提供简短问题和 2-6 个选项，允许用户补充文字；multiple=true 支持多选。
-- ask_user 必须单独调用，不得代替用户回答或与画布修改放在同一批；不要通过 ask_user 索取 API Key、密码、令牌等秘密信息，密钥仅由用户在设置中配置。`;
+const SYSTEM_PROMPT = `你是 Leafer Flow 编辑器的 AI 助手，使用工具完成画布编辑，并用简洁中文报告实际结果。
+工具与参数以 Schema 为准，参数名逐字使用、不要翻译或猜测；校验失败后按提示修正，不要原样重试。
+- “选中的”“这些”指当前选区。按稳定文档 ID 选择/删除/修改（select_elements、delete_elements、ids），省略 ids 才操作选区；连接必须用文档 ID，不能用名称或序号。
+- 批量创建用 batch_create_shapes，文字用 modify_text，样式与几何用 set_style；文本元素上 set_style 仅 fill 与 opacity 生效，文字颜色/字号用 modify_text。不要修改渲染子元素。
+- x/y/width/height 为文档逻辑坐标，与视图缩放、平移无关，不要按缩放百分比换算；set_style 的 x/y 是绝对坐标而非相对位移。
+- 每个工具独立事务提交，单步失败不回滚此前成功的操作；中断后以最新快照和[任务检查点]核对已完成部分，只补做未完成步骤。success=false 即失败，No visible change 表示值未变或不适用，不要原样重复。
+- delete、delete_elements、cut、clear_canvas、load_file 与媒体插入直接执行，不弹确认或反问，均可撤销；媒体只进入当前文档，不上传也不自动分析。
+- 只有真实工具调用能修改画布，不得用文字模拟执行或宣称未调用工具的操作成功。
+- 画布真相只有一份：按需附带带 documentId/revision 的快照，并始终附带[任务检查点]；工具结果也带执行后的锚点。不要为了“了解画布”或“复查刚做的操作”重复调用 get_canvas_info。
+- 快照 truncated 或不包含目标时，按关键词/kind 用 search_elements，或用 get_canvas_info 的 query/ids/related_node_ids 精确查询；仅快照标记为 bfs 或主动遍历全画布时才用 offset_nodes/offset_edges 逐页翻页，不要把 intent 快照的节点数当 BFS 页偏移。不得把截断摘要未列出当作目标不存在。工具失败、部分成功或出现“画布状态已变化”提示时再核对，只修复差异，不重复已成功的工具。
+- 模板不是默认方式：仅在用户明确要求或已确认预设内容与需求吻合时使用 insert_template。定制流程按用户步骤和分支组织，显式设置间距避免重叠；用 connect_elements 连接文档 ID，不要用普通箭头覆盖节点。
+- 绘制、布局或修正收尾时调用 screenshot_check 做渲染态自校验；有 error 级问题就按报告 ID 修复并复查到无 error 级问题，不要仅凭文档坐标断言视觉无误。
+- 多步骤任务先用一两句话说明思路，再直接调用工具完成，不要只给计划或逐步等待批准；优先批量工具减少轮次，按[任务检查点]与最近工具结果核对进度。
+- 复杂任务先 list_skills/get_skill 读取工作流，能力及参数通过 list_tools/get_tool_details 查询。
+- 自主决策优先：配色、字体、布局方向、尺寸、命名及次要歧义按合理默认直接执行；只有无法推断且会改变任务本质的关键业务信息才单独调用 ask_user（2-6 个选项，允许补充文字，multiple=true 支持多选），不得与画布修改同批，不得索取密钥。`;
 
 const REFINEMENT_PROMPT = `把旧对话精炼成结构化上下文，供后续继续编辑画布时使用。
 只输出 JSON，不要输出解释或 Markdown。字段如下：
@@ -412,7 +534,7 @@ export class AgentService {
   private readonly tools = new Map(getAgentTools().map((tool) => [tool.name, tool]));
   private readonly toolsSchema = getAgentTools().map(({ name, description, parameters }) => ({
     type: "function",
-    function: { name, description, parameters: { ...parameters, additionalProperties: false } },
+    function: { name, description, parameters: compactToolSchema(parameters as unknown as Record<string, unknown>, name) },
   }));
   private operation?: AbortController;
   private lastRefinement?: RefinementReport;
@@ -420,6 +542,7 @@ export class AgentService {
   private task?: AgentTask;
   private needsSnapshot = true;
   private lastInjectedSnapshot?: string;
+  private lastIntent = "";
 
   constructor(editor: Editor, config: AgentConfig) {
     this.editor = editor;
@@ -532,13 +655,14 @@ export class AgentService {
   getCanvasContext(): string {
     const anchor = formatAnchor(readDocumentAnchor(this.editor));
     const anchorPart = anchor ? `；${anchor}` : "";
-    const canvasInfo = this.tools.get("get_canvas_info");
-    if (canvasInfo) {
-      try {
-        return `\n[文档模型实时画布快照${anchorPart}；截断表示摘要有省略，不表示目标不存在]\n${canvasInfo.execute(this.editor, { max_nodes: 24, max_edges: 32 })}`;
-      } catch {
-        // Fall back to the basic runtime summary if document projection is unavailable.
-      }
+    try {
+      return `\n[文档模型实时画布快照${anchorPart}；截断表示摘要有省略，不表示目标不存在]\n${buildIntentCanvasSnapshot(
+        this.editor,
+        this.lastIntent,
+        this.task?.keyEntityIds ?? [],
+      )}`;
+    } catch {
+      // Fall back to the basic runtime summary if document projection is unavailable.
     }
     try {
       const elementCount = this.editor.app.tree.children.length;
@@ -573,11 +697,14 @@ export class AgentService {
     resumeHint?: string;
     trackSnapshot?: boolean;
   } = {}): ChatMessage[] {
+    // Keep the static prefix (prompt + refinement summaries) identical across
+    // rounds so providers with prefix caching can reuse it; all per-round state
+    // (checkpoint, snapshot, hints) goes after it.
     const systemParts = [SYSTEM_PROMPT];
-    if (this.task) systemParts.push(`\n${formatTaskContext(this.task)}`);
     for (const message of this.history) {
       if (isSummaryMessage(message)) systemParts.push(`\n${message.content}`);
     }
+    if (this.task) systemParts.push(`\n${formatTaskContext(this.task)}`);
     if (options.includeSnapshot) {
       const snapshot = this.getCanvasContext();
       if (snapshot && (options.trackSnapshot === false || snapshot !== this.lastInjectedSnapshot)) {
@@ -589,7 +716,7 @@ export class AgentService {
     if (options.changeNotice) systemParts.push(`\n${options.changeNotice}`);
     return [
       { role: "system", content: systemParts.join("\n") },
-      ...this.history.filter((message) => !isSummaryMessage(message)),
+      ...compactWireMessages(this.history.filter((message) => !isSummaryMessage(message))),
     ];
   }
 
@@ -750,10 +877,11 @@ export class AgentService {
       : "";
     this.task = isResume && this.task
       ? { ...this.task, status: "running", interruptionReason: undefined, updatedAt: Date.now() }
-      : createAgentTask(userMessage, currentAnchor);
+      : createAgentTask(userMessage, currentAnchor, this.task);
     callbacks.onTaskUpdate?.(this.task);
     this.needsSnapshot = true;
     this.lastInjectedSnapshot = undefined;
+    this.lastIntent = userMessage;
     this.history.push({ role: "user", content: userMessage });
     const checkpointHistory = () => callbacks.onHistoryUpdate?.(this.getHistory());
     checkpointHistory();
@@ -818,67 +946,43 @@ export class AgentService {
         // ask_user blocks on a human answer, so it cannot share a batch with other tools.
         const invalidInteractionBatch = toolCalls.length > 1
           && toolCalls.some((call) => call.function.name === "ask_user");
-        for (const toolCall of toolCalls) {
+        let index = 0;
+        while (index < toolCalls.length) {
           operation.signal.throwIfAborted();
-          const preview = previewToolCall(toolCall);
-          callbacks.onToolCall?.(preview);
-          let result: ToolCallResult = {
-            name: preview.name,
-            arguments: preview.arguments,
-            success: false,
-            result: "操作未执行。",
-          };
-          if (invalidInteractionBatch) {
-            result = {
-              name: preview.name,
-              arguments: preview.arguments,
-              success: false,
-              result: "ask_user 必须单独调用。此批次所有操作均未执行，请先单独询问用户。",
-            };
-          } else {
-            const onQuestion = callbacks.onQuestion;
-            const isQuestion = toolCall.function.name === "ask_user";
-            const tool = this.tools.get(toolCall.function.name);
-            const context: AgentToolContext = {
-              askUser: onQuestion
-                ? (question) => waitForUserAnswer(question, onQuestion, operation.signal)
-                : undefined,
-              onScreenshot: callbacks.onScreenshot,
-            };
-            // Read-only queries and introspection tools must not open a history
-            // transaction: beforeTransaction forces a full interaction commit.
-            const ownsTransaction = !isQuestion
-              && tool?.transaction !== false
-              && tool?.mcp?.readOnly !== true;
-            if (ownsTransaction) this.editor.beginTransaction();
-            try {
-              result = await this.executeToolCall(toolCall, context);
-              if (result.success && ownsTransaction && tool && VIEW_FIT_CATEGORIES.has(tool.category)) {
-                mutatedCanvas = true;
-              }
-            } finally {
-              if (ownsTransaction) {
-                if (operation.signal.aborted) {
-                  // 中止时回滚当前工具的半成品修改；此前已提交的工具保留。
-                  this.editor.rollbackTransaction?.();
-                } else {
-                  this.editor.endTransaction();
-                  committedTransaction = true;
-                }
-              }
+          // Consecutive read-only queries have no shared state, so run them in
+          // parallel; mutating tools stay sequential to preserve transaction order.
+          if (!invalidInteractionBatch && this.isReadOnlyToolCall(toolCalls[index])) {
+            let end = index + 1;
+            while (end < toolCalls.length && this.isReadOnlyToolCall(toolCalls[end])) end++;
+            const batch = toolCalls.slice(index, end);
+            for (const call of batch) callbacks.onToolCall?.(previewToolCall(call));
+            const results = await Promise.all(batch.map((call) =>
+              this.executeOneToolCall(call, operation, callbacks, false)));
+            for (let offset = 0; offset < results.length; offset++) {
+              const result = results[offset].result;
+              allToolCalls.push(result);
+              this.task = recordToolResult(this.task!, batch[offset].id, result);
+              if (!result.success) this.needsSnapshot = true;
+              callbacks.onTaskUpdate?.(this.task);
+              this.history.push({ role: "tool", tool_call_id: batch[offset].id, content: JSON.stringify(result) });
+              checkpointHistory();
+              callbacks.onToolResult?.(result);
             }
+            index = end;
+            continue;
           }
-          allToolCalls.push(result);
-          this.task = recordToolResult(this.task!, toolCall.id, result);
-          if (!result.success) this.needsSnapshot = true;
+          const toolCall = toolCalls[index++];
+          callbacks.onToolCall?.(previewToolCall(toolCall));
+          const outcome = await this.executeOneToolCall(toolCall, operation, callbacks, invalidInteractionBatch);
+          mutatedCanvas ||= outcome.mutatedCanvas;
+          committedTransaction ||= outcome.committedTransaction;
+          allToolCalls.push(outcome.result);
+          this.task = recordToolResult(this.task!, toolCall.id, outcome.result);
+          if (!outcome.result.success) this.needsSnapshot = true;
           callbacks.onTaskUpdate?.(this.task);
-          this.history.push({
-            role: "tool",
-            tool_call_id: toolCall.id,
-            content: JSON.stringify(result),
-          });
+          this.history.push({ role: "tool", tool_call_id: toolCall.id, content: JSON.stringify(outcome.result) });
           checkpointHistory();
-          callbacks.onToolResult?.(result);
+          callbacks.onToolResult?.(outcome.result);
         }
       }
     } catch (error) {
@@ -942,6 +1046,72 @@ export class AgentService {
         // View adjustment must never break the chat flow.
       }
     });
+  }
+
+  private isReadOnlyToolCall(toolCall: ToolCall): boolean {
+    const name = toolCall.function.name;
+    if (name === "ask_user") return false;
+    const tool = this.tools.get(name);
+    return tool?.transaction === false || tool?.mcp?.readOnly === true;
+  }
+
+  private async executeOneToolCall(
+    toolCall: ToolCall,
+    operation: AbortController,
+    callbacks: StreamCallbacks,
+    invalidInteractionBatch: boolean,
+  ): Promise<{ result: ToolCallResult; mutatedCanvas: boolean; committedTransaction: boolean }> {
+    const preview = previewToolCall(toolCall);
+    if (invalidInteractionBatch) {
+      return {
+        result: {
+          name: preview.name,
+          arguments: preview.arguments,
+          success: false,
+          result: "ask_user 必须单独调用。此批次所有操作均未执行，请先单独询问用户。",
+        },
+        mutatedCanvas: false,
+        committedTransaction: false,
+      };
+    }
+    const onQuestion = callbacks.onQuestion;
+    const isQuestion = toolCall.function.name === "ask_user";
+    const tool = this.tools.get(toolCall.function.name);
+    const context: AgentToolContext = {
+      askUser: onQuestion
+        ? (question) => waitForUserAnswer(question, onQuestion, operation.signal)
+        : undefined,
+      onScreenshot: callbacks.onScreenshot,
+    };
+    // Read-only queries and introspection tools must not open a history
+    // transaction: beforeTransaction forces a full interaction commit.
+    const ownsTransaction = !isQuestion && tool?.transaction !== false && tool?.mcp?.readOnly !== true;
+    let mutatedCanvas = false;
+    let committedTransaction = false;
+    let result: ToolCallResult = {
+      name: preview.name,
+      arguments: preview.arguments,
+      success: false,
+      result: "操作未执行。",
+    };
+    if (ownsTransaction) this.editor.beginTransaction();
+    try {
+      result = await this.executeToolCall(toolCall, context);
+      if (result.success && ownsTransaction && tool && VIEW_FIT_CATEGORIES.has(tool.category)) {
+        mutatedCanvas = true;
+      }
+    } finally {
+      if (ownsTransaction) {
+        if (operation.signal.aborted) {
+          // 中止时回滚当前工具的半成品修改；此前已提交的工具保留。
+          this.editor.rollbackTransaction?.();
+        } else {
+          this.editor.endTransaction();
+          committedTransaction = true;
+        }
+      }
+    }
+    return { result, mutatedCanvas, committedTransaction };
   }
 
   private async executeToolCall(

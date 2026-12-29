@@ -68,18 +68,22 @@ test('screenshot check detects significant overlap but ignores containers and th
 
 test('screenshot check captures viewport PNG, samples pixels and keeps base64 out of the report', async () => {
   const calls = [];
+  let sampledPixels = 0;
   const editor = makeEditor([makeElement('a', 0, 0, 100, 60), makeElement('b', 200, 0, 100, 60)], async (_format, options) => {
     calls.push(options);
     options.onCanvas({
       pixelWidth: 200,
       pixelHeight: 100,
       context: {
-        getImageData: () => {
-          const data = new Uint8ClampedArray(200 * 100 * 4).fill(255);
-          for (let index = 0; index < 100; index++) {
-            data[index * 4] = 10;
-            data[index * 4 + 1] = 20;
-            data[index * 4 + 2] = 30;
+        getImageData: (_x, y, w, h) => {
+          sampledPixels += w * h;
+          const data = new Uint8ClampedArray(w * h * 4).fill(255);
+          if (y === 0) {
+            for (let index = 0; index < Math.min(100, w); index++) {
+              data[index * 4] = 10;
+              data[index * 4 + 1] = 20;
+              data[index * 4 + 2] = 30;
+            }
           }
           return { data };
         },
@@ -91,6 +95,7 @@ test('screenshot check captures viewport PNG, samples pixels and keeps base64 ou
   assert.equal(calls.length, 1);
   assert.equal(calls[0].screenshot, true);
   assert.equal(calls[0].scale, 0.5);
+  assert.ok(sampledPixels < 200 * 100, 'downsamples instead of reading the full canvas');
   assert.equal(capture.dataUrl, 'data:image/png;base64,AAAA');
   assert.ok(capture.inkRatio > 0 && capture.inkRatio < 0.01);
   assert.equal(report.passed, true);
@@ -105,7 +110,7 @@ test('screenshot check flags a visually blank screenshot', async () => {
     options.onCanvas({
       pixelWidth: 100,
       pixelHeight: 100,
-      context: { getImageData: () => ({ data: new Uint8ClampedArray(100 * 100 * 4).fill(255) }) },
+      context: { getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }) },
     });
     return 'data:image/png;base64,BLANK';
   });

@@ -63,7 +63,7 @@ export function validateResource(asset: DocumentAsset): number {
  */
 const referenceCache = new WeakMap<object, string[]>();
 
-function referencesIn(value: JsonValue, cache?: WeakMap<object, string[]>): string[] {
+export function referencesIn(value: JsonValue, cache?: WeakMap<object, string[]>): string[] {
   if (!value || typeof value !== "object") return [];
   const cached = cache?.get(value);
   if (cached) return cached;
