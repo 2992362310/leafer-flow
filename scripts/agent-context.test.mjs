@@ -378,7 +378,7 @@ test('agent refinement skips small old segments without calling the model', asyn
   assert.equal(service.getHistory().some(message => message.content.includes('[上下文精炼]')), false);
 });
 
-test('agent refinement summary reaches both OpenAI and Anthropic protocols via system', async () => {
+test('agent refinement summary reaches the OpenAI request in the system message', async () => {
   const service = createAgentService();
   const longTurn = '历史内容'.repeat(300);
   service.restoreHistory([
@@ -400,22 +400,23 @@ test('agent refinement summary reaches both OpenAI and Anthropic protocols via s
   };
   await service.processMessage('下一条指令');
   const system = prompts[0][0].content;
+  assert.equal(prompts[0][0].role, 'system');
   assert.match(system, /\[上下文精炼\]/);
   assert.match(system, /走右侧分支/);
   assert.equal(prompts[0].some(message => message.role === 'system' && message.content.startsWith('[上下文精炼]')), false,
     'summary is injected into the system message, not left as an in-journal system message');
 
   const { loadAgentClient } = await import('./runtime-helpers.mjs');
-  let anthropicSystem = '';
+  let wireSystem = '';
   const { requestChat } = loadAgentClient({
     AbortSignal, TextDecoder,
     fetch: async (_url, init) => {
-      anthropicSystem = JSON.parse(init.body).system;
-      return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] });
+      wireSystem = JSON.parse(init.body).messages[0].content;
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] });
     },
   });
-  await requestChat({ apiUrl: 'https://api.anthropic.com/v1/messages', apiKey: 'k', model: 'm' },
+  await requestChat({ apiUrl: 'https://api-inference.modelscope.cn/v1/chat/completions', apiKey: 'k', model: 'm' },
     prompts[0], { signal: new AbortController().signal });
-  assert.match(anthropicSystem, /\[上下文精炼\]/);
-  assert.match(anthropicSystem, /走右侧分支/);
+  assert.match(wireSystem, /\[上下文精炼\]/);
+  assert.match(wireSystem, /走右侧分支/);
 });

@@ -23,7 +23,7 @@
 - 绘制体验：画布标尺、智能吸附、点阵背景、自由绘制平滑度、事件日志、右键菜单和状态栏。
 - 高级辅助：自动布局（选区/全图 + TB/LR/BT/RL）、规范检查 Pro、缩略图导航。
 - 插件市场：支持内置插件列表、启用 / 禁用非必需插件、查看插件贡献摘要。
-- **AI 助手**：通过自然语言编辑流程图，支持 OpenAI 兼容与 Claude Messages 协议、工作流 skill 和交互式问题选择。
+- **AI 助手**：通过自然语言编辑流程图，支持 OpenAI 兼容 Chat Completions 协议、工作流 skill 和交互式问题选择。
 
 ## 快速开始
 
@@ -80,7 +80,7 @@ AI 助手是一个内置插件，允许通过自然语言指令操作编辑器�
 1. 点击顶部工具栏的 AI 助手图标，或按 `Ctrl+Shift+A` 打开面板
 2. 点击设置按钮，配置 API 信息：
 
-- **API 地址**：填写完整端点；以 `/messages` 结尾按 Anthropic Messages 协议，其余按 OpenAI 兼容 Chat Completions 协议。省略 `/chat/completions` 的基础地址（如 `https://api-inference.modelscope.cn/v1`）会自动补全；旧版配置会在加载时自动迁移
+- **API 地址**：填写 OpenAI 兼容 Chat Completions 端点（如 `https://api-inference.modelscope.cn/v1/chat/completions`）；省略 `/chat/completions` 的基础地址（如 `https://api-inference.modelscope.cn/v1`）会自动补全；旧版配置会在加载时自动迁移
 - **API Key**：对应服务的密钥；本机回环地址（如本地 Ollama）可留空。明文 HTTP 连接会暴露密钥，请仅用于本机或可信内网代理
 - **模型 ID**：填写账号实际可用、支持工具调用的模型；不提供任何内置模型预设
 

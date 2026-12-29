@@ -412,14 +412,9 @@ function loadAgentClient(globals) {
   const clientDeps = {
     './agent-config': {
       getApiEndpoint: config => config.apiUrl ?? '',
-      isAnthropicEndpoint: config => (config.apiUrl ?? '').endsWith('/messages'),
     },
   };
-  const anthropic = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-anthropic.ts', {}, clientGlobals);
-  return loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-client.ts', {
-    ...clientDeps,
-    './agent-anthropic': anthropic,
-  }, clientGlobals);
+  return loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-client.ts', clientDeps, clientGlobals);
 }
 
 function createPluginManager() {

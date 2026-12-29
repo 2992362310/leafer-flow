@@ -184,7 +184,7 @@ test('agent capability probe falls back to auto when a proxy rejects required to
     }
   });
   await testToolCalling({ apiUrl: 'https://proxy.test/v1/chat/completions', apiKey: 'k', model: 'm' }, new AbortController().signal);
-  assert.deepEqual(choices, ['required', 'auto']);
+  assert.deepEqual(choices, ['required', undefined]);
 });
 
 test('agent HTTP errors explain rate limits, auth and missing endpoints', async () => {
@@ -214,46 +214,33 @@ test('agent network and CORS failures explain endpoint and diagnostics', async (
     requestChat(config, [], { signal: new AbortController().signal }),
     /无法连接 API 地址 https:\/\/proxy\.test\/v1\/chat\/completions.*CORS/,
   );
-  const { requestChat: requestAnthropicChat } = loadAgentClient({
-    AbortSignal, fetch: async () => { throw new TypeError('Failed to fetch'); }
-  });
-  await assert.rejects(
-    requestAnthropicChat({ ...config, apiUrl: 'https://api.anthropic.com/v1/messages' }, [], { signal: new AbortController().signal }),
-    /无法连接 API 地址 https:\/\/api\.anthropic\.com\/v1\/messages.*CORS/,
-  );
 });
 
-test('agent Claude translates history, tool errors and required choice into Messages API', async () => {
+test('agent OpenAI request omits default tool_choice and normalizes compatible tool calls', async () => {
+  let sent;
   const { requestChat } = loadAgentClient({
     AbortSignal, fetch: async (url, init) => {
-      assert.equal(url, 'https://api.anthropic.com/v1/messages');
-      assert.equal(init.headers['x-api-key'], 'test-key');
-      assert.equal(init.headers.Authorization, undefined);
-      assert.equal(init.headers['anthropic-version'], '2023-06-01');
-      const body = JSON.parse(init.body);
-      assert.equal(body.system, 'system');
-      assert.equal(body.tool_choice.type, 'any');
-      assert.equal(body.tools[0].input_schema.type, 'object');
-      assert.equal(body.messages.length, 3);
-      assert.equal(body.messages[1].content[0].type, 'tool_use');
-      assert.equal(body.messages[2].content.length, 2);
-      assert.equal(body.messages[2].content[0].is_error, true);
-      assert.equal(body.messages[2].content[1].is_error, false);
+      sent = { url, headers: init.headers, body: JSON.parse(init.body) };
       return Response.json({
-        stop_reason: 'tool_use', content: [
-          { type: 'text', text: '查询画布' },
-          { type: 'tool_use', id: 'next', name: 'get_canvas_info', input: {} },
-        ]
+        choices: [{
+          finish_reason: 'tool_calls',
+          message: {
+            content: '查询画布',
+            tool_calls: [{ id: 'next', function: { name: 'get_canvas_info', arguments: {} } }],
+          },
+        }],
       });
     }
   });
-  const reply = await requestChat({ apiUrl: 'https://api.anthropic.com/v1/messages', apiKey: 'test-key', model: 'test' }, [
+  const reply = await requestChat({ apiUrl: 'https://api-inference.modelscope.cn/v1/chat/completions', apiKey: 'ms-token', model: 'deepseek-ai/Model' }, [
     { role: 'system', content: 'system' }, { role: 'user', content: 'question' },
-    { role: 'assistant', content: '', tool_calls: ['a', 'b'].map(id => ({ id, type: 'function', function: { name: 'test', arguments: '{}' } })) },
-    { role: 'tool', tool_call_id: 'a', content: JSON.stringify({ success: false }) },
-    { role: 'tool', tool_call_id: 'b', content: JSON.stringify({ success: true }) },
-  ], { signal: new AbortController().signal, toolChoice: 'required', tools: [{ type: 'function', function: { name: 'test', description: 'test', parameters: { type: 'object', properties: {} } } }] });
+  ], { signal: new AbortController().signal, tools: [{ type: 'function', function: { name: 'get_canvas_info', description: 'test', parameters: { type: 'object', properties: {} } } }] });
+  assert.equal(sent.url, 'https://api-inference.modelscope.cn/v1/chat/completions');
+  assert.equal(sent.headers.Authorization, 'Bearer ms-token');
+  assert.equal(sent.body.stream, false);
+  assert.equal('tool_choice' in sent.body, false);
   assert.equal(reply.content, '查询画布');
+  assert.equal(reply.toolCalls[0].type, 'function');
   assert.equal(reply.toolCalls[0].function.arguments, '{}');
   assert.equal(reply.toolCalls[0].function.name, 'get_canvas_info');
 });
@@ -740,14 +727,11 @@ test('agent configuration keeps only URL/Key/Model and ignores legacy fields', (
   assert.equal(configModule.loadAgentConfig().apiUrl, '');
   assert.equal(configModule.loadAgentConfig().model, '');
   assert.equal(configModule.isConfigValid({ ...config, model: '' }), false);
-  assert.equal(configModule.getApiEndpoint({ ...config, apiUrl: 'https://api.anthropic.com/v1/messages/' }), 'https://api.anthropic.com/v1/messages');
   // 基础地址（如 ModelScope / OpenAI /v1）自动补全 Chat Completions 路径。
   assert.equal(configModule.getApiEndpoint({ ...config, apiUrl: 'https://api-inference.modelscope.cn/v1' }), 'https://api-inference.modelscope.cn/v1/chat/completions');
   assert.equal(configModule.getApiEndpoint({ ...config, apiUrl: 'https://api.openai.com/' }), 'https://api.openai.com/chat/completions');
   assert.equal(configModule.getApiEndpoint({ ...config, apiUrl: 'https://proxy.test/v2/chat/completions?api-version=1' }), 'https://proxy.test/v2/chat/completions?api-version=1');
-  assert.equal(configModule.isAnthropicEndpoint({ ...config, apiUrl: 'https://api-inference.modelscope.cn/v1' }), false);
-  assert.equal(configModule.isAnthropicEndpoint({ ...config, apiUrl: 'https://api.anthropic.com/v1/messages' }), true);
-  assert.equal(configModule.isAnthropicEndpoint(config), false);
+  assert.equal(configModule.isAnthropicEndpoint, undefined);
   configModule.saveAgentConfig(config);
   assert.equal(configModule.loadAgentConfig().apiKey, 'example');
   assert.equal(JSON.parse(stored).apiKey, 'example');
@@ -799,8 +783,7 @@ test('agent configuration keeps only URL/Key/Model and ignores legacy fields', (
   stored = JSON.stringify({ provider: 'openai', apiUrl: 'https://api.openai.com/v1/', apiKey: 'k', model: 'm', rememberApiKey: true });
   assert.equal(configModule.loadAgentConfig().apiUrl, 'https://api.openai.com/v1/chat/completions');
   stored = JSON.stringify({ provider: 'anthropic', apiUrl: 'https://api.anthropic.com/v1', apiKey: 'k', model: 'm', rememberApiKey: true });
-  assert.equal(configModule.loadAgentConfig().apiUrl, 'https://api.anthropic.com/v1/messages');
-  assert.equal(configModule.isAnthropicEndpoint(configModule.loadAgentConfig()), true);
+  assert.equal(configModule.loadAgentConfig().apiUrl, 'https://api.anthropic.com/v1/chat/completions');
   stored = JSON.stringify({ provider: 'custom', apiUrl: 'https://proxy.test/v1/chat/completions', apiKey: 'k', model: 'm', rememberApiKey: true });
   assert.equal(configModule.loadAgentConfig().apiUrl, 'https://proxy.test/v1/chat/completions');
 });

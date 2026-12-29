@@ -478,8 +478,8 @@ export class AgentService {
     }
     for (const message of messages) {
       if (message.role === "tool") parseToolResult(message.content);
-      // Anthropic 协议会对每个 tool_use 的 arguments 做 JSON.parse；
-      // 被污染或跨版本的历史若含非 JSON 参数会让整轮请求崩溃，提前拦截。
+      // 工具调用参数必须是合法 JSON；被污染或跨版本的历史若含非 JSON
+      // 参数会让整轮请求崩溃，提前拦截。
       for (const call of message.tool_calls ?? []) {
         try {
           JSON.parse(call.function.arguments);
@@ -564,8 +564,8 @@ export class AgentService {
   /**
    * Assemble the wire request from static system prompt + task checkpoint +
    * explicit refinement summaries + the needed snapshot + the journal.
-   * Summaries are pulled out of history into system so OpenAI and Anthropic
-   * paths place them identically; the stored journal keeps them for display.
+   * Summaries are pulled out of history into system; the stored journal keeps
+   * them for display.
    */
   private buildProtocolMessages(options: {
     includeSnapshot?: boolean;

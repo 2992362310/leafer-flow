@@ -3,7 +3,7 @@ import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import type Editor from "@leafer-flow/core/editor";
 import { PanelShell } from "@leafer-flow/ui/components";
 import { useAgentChat } from "./useAgentChat";
-import { isAnthropicEndpoint, type AgentConfig } from "./agent-config";
+import type { AgentConfig } from "./agent-config";
 import { ACTION_NAME } from "@leafer-flow/core/constants";
 import {
   canvasLockActive,
@@ -74,7 +74,6 @@ const {
   cancel,
 } = useAgentChat(props.editor);
 const isCompressing = computed(() => status.value === "compressing");
-const protocolName = computed(() => isAnthropicEndpoint(config.value) ? "Messages" : "OpenAI 兼容");
 const busyLabel = computed(() =>
   activeTool.value
     ? `调用 ${activeTool.value}`
@@ -84,7 +83,7 @@ const busyLabel = computed(() =>
 const flyoutTitle = computed(() => (isBusy.value ? `AI 助手 · ${busyLabel.value}` : "AI 助手"));
 const agentSubtitle = computed(() => {
   if (pendingQuestion.value) return "等待你的回答";
-  if (isReady.value) return `${protocolName.value} · ${config.value.model}`;
+  if (isReady.value) return `OpenAI 兼容 · ${config.value.model}`;
   return "尚未连接模型";
 });
 function downloadScreenshot() {

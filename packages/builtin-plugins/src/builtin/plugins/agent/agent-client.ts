@@ -1,5 +1,4 @@
-import { getApiEndpoint, isAnthropicEndpoint, type AgentConfig } from "./agent-config";
-import { requestAnthropic } from "./agent-anthropic";
+import { getApiEndpoint, type AgentConfig } from "./agent-config";
 
 export interface ToolCall {
   id: string;
@@ -40,6 +39,22 @@ export interface RequestOptions {
   tools?: readonly Record<string, unknown>[];
   toolChoice?: "auto" | "required";
   onToken?: (token: string) => void;
+}
+
+/** Accept minor OpenAI-compatible variations (missing type, object arguments). */
+function normalizeToolCall(raw: unknown): ToolCall | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const call = raw as { id?: unknown; type?: unknown; function?: { name?: unknown; arguments?: unknown } };
+  if (typeof call.id !== "string" || !call.id || typeof call.function?.name !== "string" || !call.function.name) {
+    return undefined;
+  }
+  const args = call.function.arguments;
+  const argumentsText = typeof args === "string"
+    ? args
+    : args === undefined || args === null
+      ? "{}"
+      : JSON.stringify(args);
+  return { id: call.id, type: "function", function: { name: call.function.name, arguments: argumentsText } };
 }
 
 function validateToolCalls(calls: ToolCall[]) {
@@ -86,7 +101,7 @@ export function formatApiError(status: number, body: string, headers?: Headers):
       : status === 401 || status === 403
         ? "API Key 无效或无权访问该模型"
         : status === 404
-          ? "端点不存在，请检查 API 地址（OpenAI 兼容需 /chat/completions，Claude 需 /messages）"
+          ? "端点不存在，请检查 API 地址（OpenAI 兼容需 /chat/completions）"
           : "";
   return `API 请求失败 (${status})${hint ? `：${hint}` : ""}${detail ? ` · ${detail}` : ""}`;
 }
@@ -103,11 +118,6 @@ export async function requestChat(
   messages: ChatMessage[],
   options: RequestOptions,
 ): Promise<ModelReply> {
-  if (isAnthropicEndpoint(config)) {
-    const reply = await requestAnthropic(config, getApiEndpoint(config), messages, options);
-    validateToolCalls(reply.toolCalls);
-    return reply;
-  }
   const endpoint = getApiEndpoint(config);
   let response: Response;
   try {
@@ -118,7 +128,9 @@ export async function requestChat(
         model: config.model,
         messages,
         stream: Boolean(options.onToken),
-        ...(options.tools?.length ? { tools: options.tools, tool_choice: options.toolChoice ?? "auto" } : {}),
+        ...(options.tools?.length
+          ? { tools: options.tools, ...(options.toolChoice === "required" ? { tool_choice: "required" } : {}) }
+          : {}),
       }),
       signal: options.signal,
     });
@@ -138,7 +150,7 @@ export async function requestChat(
     checkCompletion(completion);
     const message = completion.choices?.[0]?.message;
     if (!message) throw new Error("API 响应格式错误");
-    const toolCalls = message.tool_calls ?? [];
+    const toolCalls = (message.tool_calls ?? []).map(normalizeToolCall).filter((call): call is ToolCall => Boolean(call));
     validateToolCalls(toolCalls);
     return { content: message.content ?? "", toolCalls };
   }
@@ -176,7 +188,8 @@ export async function requestChat(
       };
       if (call.id) current.id = call.id;
       current.function.name += call.function?.name ?? "";
-      current.function.arguments += call.function?.arguments ?? "";
+      const args = call.function?.arguments;
+      current.function.arguments += typeof args === "string" ? args : args == null ? "" : JSON.stringify(args);
       calls.set(call.index, current);
     }
   };

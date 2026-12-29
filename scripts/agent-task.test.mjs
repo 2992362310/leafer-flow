@@ -119,8 +119,7 @@ test('client requests abort only on the caller signal', async () => {
   const controller = new AbortController();
   let observedSignal;
   const fetchClient = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-client.ts', {
-    './agent-config': { getApiEndpoint: () => 'https://example.test/chat/completions', isAnthropicEndpoint: () => false },
-    './agent-anthropic': {},
+    './agent-config': { getApiEndpoint: () => 'https://example.test/chat/completions' },
   }, {
     AbortController, AbortSignal,
     fetch: async (_url, init) => {

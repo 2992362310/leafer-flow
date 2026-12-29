@@ -1,5 +1,5 @@
 export interface AgentConfig {
-  /** Full chat endpoint; URLs ending with /messages use the Anthropic Messages protocol. */
+  /** Full OpenAI-compatible Chat Completions endpoint. */
   apiUrl: string;
   apiKey: string;
   model: string;
@@ -69,8 +69,7 @@ function migrateStoredConfig(saved: unknown): unknown {
   if (!base) return saved;
   const hasEndpoint = base.endsWith("/chat/completions") || base.endsWith("/messages");
   if (hasEndpoint) return { ...config, apiUrl: base };
-  const suffix = config.provider === "anthropic" ? "/messages" : "/chat/completions";
-  return { ...config, apiUrl: `${base}${suffix}` };
+  return { ...config, apiUrl: `${base}/chat/completions` };
 }
 
 export function loadAgentConfig(): AgentConfig {
@@ -120,7 +119,7 @@ export function saveAgentConfig(config: AgentConfig): void {
 
 export function getApiEndpoint(config: AgentConfig): string {
   const url = config.apiUrl.trim().replace(/\/+$/, "");
-  if (!url || url.endsWith("/messages") || url.endsWith("/chat/completions")) return url;
+  if (!url || url.endsWith("/chat/completions")) return url;
   try {
     const parsed = new URL(url);
     const path = parsed.pathname.replace(/\/+$/, "");
@@ -134,11 +133,6 @@ export function getApiEndpoint(config: AgentConfig): string {
     // Invalid URLs are reported by getConfigError; leave untouched here.
   }
   return url;
-}
-
-/** Anthropic Messages endpoints end with /messages; everything else uses OpenAI-compatible Chat Completions. */
-export function isAnthropicEndpoint(config: AgentConfig): boolean {
-  return getApiEndpoint(config).endsWith("/messages");
 }
 
 function isLoopbackHost(hostname: string): boolean {
@@ -163,7 +157,7 @@ export function getConfigError(config: AgentConfig): string | undefined {
   try {
     url = new URL(config.apiUrl);
   } catch {
-    return "API 地址不是有效的 URL，请填写完整端点（如 /chat/completions 或 /messages）";
+    return "API 地址不是有效的 URL，请填写 OpenAI 兼容的完整端点（如 /chat/completions）";
   }
   if (!["https:", "http:"].includes(url.protocol)) return "API 地址必须使用 http 或 https 协议";
   if (url.protocol === "https:" && !config.apiKey.trim()) return "HTTPS 端点需要填写 API Key";

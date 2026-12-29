@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- **Agent 接入收敛为 OpenAI 兼容协议（breaking）**：移除 `/messages` 自动推断与 Anthropic Messages 适配（`agent-anthropic.ts`），只发送标准 OpenAI Chat Completions 请求；默认不发送 `tool_choice`，并兼容缺少 `type` 或 `arguments` 为对象的工具调用响应；旧配置统一迁移到 `/chat/completions`。
 - **浮动面板折叠后无法展开**：窄条态原先隐藏了包括「展开」在内的整个标题栏按钮区，只能在标题文字上点击才展开；现窄条态始终保留「展开」按钮，标题与整个折叠态标题栏也可点击展开，并修复拖拽在面板外松开后残留 `hasMoved` 吞掉下一次展开点击的问题。
 - **Agent 接入 API 失败与诊断不清**：旧版按 `provider` 拼接基础地址的配置在加载时自动迁移为完整端点（OpenAI 兼容补 `/chat/completions`，Anthropic 补 `/messages`），避免升级后仍向基础地址发请求；根路径或 `/vN` 基础地址自动补全 `/chat/completions` 并显示实际请求地址；放宽非本机明文 HTTP 限制并在设置中提示密钥暴露风险；校验失败给出具体原因，网络/CORS 与 HTTP 状态码给出诊断（429 限流、401/403 密钥、404 端点），工具调用探测在代理不支持 `tool_choice: "required"` 时回退 `"auto"`。
 - **手动精炼规则收紧与路径统一**：只在 user 轮次边界切分并保证工具调用/结果配对完整，保留最近 1 个完整轮次，旧段不足 800 tokens 不触发模型；摘要要求逐字保留文档 ID、用户决策与回答、失败/取消操作和待完成事项，模型失败时回退本地确定性摘要，始终做 ID 全覆盖/失败记录/配对校验，语义自检改为按需开启；摘要改由 `buildProtocolMessages()` 统一注入 system，OpenAI 与 Anthropic 路径一致，面板按 token 体积提示并显示压缩收益。
