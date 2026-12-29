@@ -101,6 +101,7 @@ export class LeaferDocumentAdapter {
         remember(document.nodes);
         // 交互提交会把运行时状态写回文档；同步基准快照，避免后续命令用旧值误判 patch。
         this.lastRendered = document;
+        this.lastKeyedMaps = undefined;
     }
 
     getNode(id: string): IUI | undefined {
@@ -291,6 +292,7 @@ export class LeaferDocumentAdapter {
             // Invalidate the rendered baseline so DocumentStore's rollback to the previous
             // snapshot (or Editor.commitInteraction's recovery) rebuilds instead of no-oping.
             this.lastRendered = undefined;
+            this.lastKeyedMaps = undefined;
             throw error;
         }
     }
@@ -609,6 +611,7 @@ export class LeaferDocumentAdapter {
                 if (connector && connector instanceof Connector) connector.invalidate();
             }
             this.lastRendered = document;
+            this.lastKeyedMaps = undefined;
         } finally {
             this.projecting = false;
         }
@@ -618,6 +621,7 @@ export class LeaferDocumentAdapter {
         this.projecting = true;
         // Clearing the tree invalidates the previous rendered baseline before any rebuild work.
         this.lastRendered = undefined;
+        this.lastKeyedMaps = undefined;
         const selection = (this.app.editor?.list as IUI[] ?? []).map((node) => this.ids.get(node));
         try {
             this.app.editor?.cancel();
@@ -648,6 +652,7 @@ export class LeaferDocumentAdapter {
             });
             if (selected.length) this.app.editor?.select(selected);
             this.lastRendered = document;
+            this.lastKeyedMaps = undefined;
         } finally {
             this.projecting = false;
         }

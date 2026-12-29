@@ -95,6 +95,7 @@ export class DocumentIndex {
   private byKind = new Map<string, Set<string>>();
   private tokens = new Map<string, Set<string>>();
   private labels = new Map<string, string>();
+  private root?: EditorDocument;
   private overview?: DocumentOverview;
   private nodeMap?: Map<string, DocumentNode>;
   private parentMap?: Map<string, string | null>;
@@ -103,6 +104,11 @@ export class DocumentIndex {
 
   constructor(document: EditorDocument) {
     this.rebuild(document);
+  }
+
+  /** Root this index currently describes; used to detect reentrant commits. */
+  get documentRoot(): EditorDocument | undefined {
+    return this.root;
   }
 
   getNode(id: string): IndexedNode | undefined {
@@ -243,6 +249,7 @@ export class DocumentIndex {
     this.collectNodeDiff([], document.nodes, null, 0, [], removals, additions);
     this.applyNodeDiff(removals, additions);
     this.diffEdges([], document.edges);
+    this.root = document;
   }
 
   /** Patch only changed paths; unchanged subtrees keep their reference and are skipped. */
@@ -257,6 +264,7 @@ export class DocumentIndex {
     this.applyNodeDiff(removals, additions);
     this.diffEdges(previous.edges, next.edges);
     this.invalidateMaps();
+    this.root = next;
   }
 
   private collectNodeDiff(

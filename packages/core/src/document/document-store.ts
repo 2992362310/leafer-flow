@@ -114,6 +114,9 @@ export class DocumentStore {
             }
             throw error;
         }
+        // A reentrant commit during projection may have rebuilt the index to a
+        // different root; ensure it always describes the committed state.
+        if (this.indexValue.documentRoot !== next) this.indexValue.rebuild(next);
         this.state = next;
         const change = { origin, label, revision: ++this.revisionValue };
         for (const listener of this.listeners) {

@@ -56,3 +56,57 @@ test('failed incremental patch invalidates the rendered baseline and falls back 
   assert.ok(app.tree.children.some((child) => child.name === 'A'));
   assert.ok(app.tree.children.some((child) => child.name === 'B'));
 });
+
+test('interaction commits invalidate keyed maps so later patches never duplicate runtime ids', () => {
+  const { app, adapter, document, commands } = createNodeProjection();
+  document.connect({ apply: (doc) => adapter.render(doc) });
+  commands.insertNode({ id: 'a', type: 'Rect', version: 1, data: { x: 1, name: 'A' }, children: [] });
+  commands.insertNode({ id: 'b', type: 'Rect', version: 1, data: { x: 2, name: 'B' }, children: [] });
+  // keyedPatch has now cached maps for the {a, b} document.
+
+  // Simulate a canvas interaction that adds a runtime node 'c' and commits it back
+  // into the document (the path Editor.commitInteraction uses before every tool).
+  const modelC = { id: 'c', type: 'Rect', version: 1, data: { x: 3, name: 'C' }, children: [] };
+  const View = Object.getPrototypeOf(app.tree).constructor;
+  const viewC = new View({ tag: 'Group', x: 3, name: 'C' });
+  app.tree.add(viewC);
+  adapter.ids.set(viewC, 'c');
+  adapter.rememberNode(modelC, viewC);
+  document.replace(adapter.readInteraction(document.snapshot()), 'interaction', 'Canvas interaction');
+  assert.deepEqual([...document.snapshot().nodes.map((node) => node.id)], ['a', 'b', 'c']);
+
+  // A subsequent Agent command must patch {a, b, c} -> {a, b, c, d} without
+  // re-adding an already rendered runtime node as a duplicate.
+  commands.insertNode({ id: 'd', type: 'Rect', version: 1, data: { x: 4, name: 'D' }, children: [] });
+  const readBack = adapter.readInteraction(document.snapshot());
+  assert.deepEqual([...readBack.nodes.map((node) => node.id)], ['a', 'b', 'c', 'd']);
+  assert.doesNotThrow(() => document.replace(readBack, 'interaction', 'Canvas interaction'));
+});
+
+test('a full rebuild invalidates keyed maps before the next incremental patch', () => {
+  const { app, adapter, document, commands } = createNodeProjection();
+  document.connect({ apply: (doc) => adapter.render(doc) });
+  commands.insertNode({ id: 'a', type: 'Rect', version: 1, data: { x: 1, name: 'A' }, children: [] });
+  commands.insertNode({ id: 'b', type: 'Rect', version: 1, data: { x: 2, name: 'B' }, children: [] });
+  assert.equal(app.tree.children.length, 2);
+
+  // Force a full rebuild through renderFull (as a non-keyable change would).
+  const snapshot = document.snapshot();
+  adapter.renderFull(snapshot);
+  assert.equal(adapter.lastKeyedMaps, undefined);
+
+  commands.insertNode({ id: 'c', type: 'Rect', version: 1, data: { x: 3, name: 'C' }, children: [] });
+  assert.equal(app.tree.children.length, 3);
+  assert.deepEqual([...app.tree.children.map((child) => adapter.getId(child))], ['a', 'b', 'c']);
+  assert.doesNotThrow(() => document.replace(adapter.readInteraction(document.snapshot()), 'interaction', 'Canvas interaction'));
+});
+
+test('document index tracks its committed root across patches and rebuilds', () => {
+  const { document, commands } = createNodeProjection();
+  assert.equal(document.index.documentRoot, document.snapshot());
+  commands.insertNode({ id: 'a', type: 'Rect', version: 1, data: { x: 1, name: 'A' }, children: [] });
+  assert.equal(document.index.documentRoot, document.snapshot());
+  assert.deepEqual([...document.index.getNodeMap().keys()], ['a']);
+  document.replace(document.snapshot(), 'history', 'Reload');
+  assert.equal(document.index.documentRoot, document.snapshot());
+});

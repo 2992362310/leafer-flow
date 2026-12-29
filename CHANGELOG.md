@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- **交互提交后 Agent 工具连续报「Duplicate document id」**：`LeaferDocumentAdapter` 在全量重建、变换就地 patch 与 `acceptInteraction()` 更新 `lastRendered` 时未清除 `lastKeyedMaps`，下一次 `keyedPatch` 会拿旧文档的映射做 diff，把已渲染节点当成新增节点再次加入运行时树，导致 `readInteraction` 写回重复文档 ID，之后每次工具调用都在提交前校验失败；现所有非 keyedPatch 的基准更新都会同步清除 `lastKeyedMaps`，并让 `DocumentIndex` 记录当前 root、在投影出现重入提交时重建到已提交状态。
 - **Agent 消息可复制与一键重发**：消息正文显式允许选中复制，并在每条消息上新增「复制」（含非安全上下文回退）与用户消息「重新发送」按钮，失败重试或改写指令不必手抄重输。
 - **Agent 接入收敛为 OpenAI 兼容协议（breaking）**：移除 `/messages` 自动推断与 Anthropic Messages 适配（`agent-anthropic.ts`），只发送标准 OpenAI Chat Completions 请求；默认不发送 `tool_choice`，并兼容缺少 `type` 或 `arguments` 为对象的工具调用响应；旧配置统一迁移到 `/chat/completions`。
 - **浮动面板折叠后无法展开**：窄条态原先隐藏了包括「展开」在内的整个标题栏按钮区，只能在标题文字上点击才展开；现窄条态始终保留「展开」按钮，标题与整个折叠态标题栏也可点击展开，并修复拖拽在面板外松开后残留 `hasMoved` 吞掉下一次展开点击的问题。
