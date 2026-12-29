@@ -109,6 +109,12 @@ export function useDraggable(options: DraggableOptions = {}) {
     if (hasMoved.value) options.onDragEnd?.(position.value);
     document.removeEventListener("mousemove", onDrag);
     document.removeEventListener("mouseup", stopDrag);
+    // A drag released outside the panel fires no click, so `hasMoved` would
+    // otherwise swallow the next collapse/expand click. Clear it after the
+    // current click dispatch window.
+    if (hasMoved.value && typeof window.setTimeout === "function") {
+      window.setTimeout(() => { hasMoved.value = false; }, 0);
+    }
   };
 
   const startDrag = (event: MouseEvent) => {

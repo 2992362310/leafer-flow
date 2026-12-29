@@ -173,6 +173,39 @@ test('floating panels can be dragged to a position and collapsed independently o
     assert.deepEqual({ ...dock.getPanelPosition('property-panel') }, { x: 40, y: 60 });
 });
 
+test('a drag released outside the panel does not swallow the next expand click', () => {
+    const listeners = new Map();
+    const timers = [];
+    const { useDraggable } = loadModule('packages/ui/src/composables/useDraggable.ts', { vue: uiVue }, {
+        window: {
+            requestAnimationFrame: (fn) => { fn(); return 1; },
+            cancelAnimationFrame() { },
+            setTimeout: (fn) => { timers.push(fn); return timers.length; },
+        },
+        document: {
+            addEventListener(name, handler) { listeners.set(name, handler); },
+            removeEventListener(name) { listeners.delete(name); },
+        },
+    });
+    const draggable = useDraggable({ initialX: 10, initialY: 20 });
+    const mouse = (x, y) => ({ clientX: x, clientY: y, preventDefault() { } });
+    const flushTimers = () => { while (timers.length) timers.shift()(); };
+
+    // 拖拽后的紧邻 click 仍被识别为拖拽，避免误触发折叠/展开。
+    draggable.startDrag(mouse(10, 20));
+    listeners.get('mousemove')(mouse(60, 70));
+    listeners.get('mouseup')(mouse(60, 70));
+    assert.equal(draggable.consumeDrag(), true);
+    assert.equal(draggable.consumeDrag(), false);
+
+    // 鼠标在面板外松开时没有 click，延迟清理后下一次展开点击不会被吞掉。
+    draggable.startDrag(mouse(60, 70));
+    listeners.get('mousemove')(mouse(120, 130));
+    listeners.get('mouseup')(mouse(120, 130));
+    flushTimers();
+    assert.equal(draggable.consumeDrag(), false);
+});
+
 test('closing a floating panel removes it from the canvas but keeps a registry entry', () => {
     const { dock } = createDock();
 

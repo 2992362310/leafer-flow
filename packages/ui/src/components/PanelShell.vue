@@ -143,7 +143,7 @@ function toggleCollapse() {
 }
 
 function expandFromPill() {
-  if (!isNarrow.value) return;
+  if (!isCollapsed.value) return;
   if (panel.consumeDrag()) return;
   panel.toggleCollapse(false);
 }
@@ -160,7 +160,7 @@ function closePanel() {
       class="flex shrink-0 select-none items-center justify-between border-b border-base-200/80 bg-base-200/40 px-3 py-2"
       :class="[draggable && isFloat ? 'cursor-move' : '', isCollapsed ? 'border-b-0' : '']"
       @mousedown="startPanelDrag">
-      <button v-if="draggable && isFloat" type="button" class="btn btn-ghost btn-xs btn-square cursor-move shrink-0 opacity-55 hover:opacity-100"
+      <button v-if="draggable && isFloat && !isNarrow" type="button" class="btn btn-ghost btn-xs btn-square cursor-move shrink-0 opacity-55 hover:opacity-100"
         title="拖动面板" aria-label="拖动面板" @mousedown.stop="startPanelDrag">
         <span class="flex h-3 w-2 flex-col justify-between" aria-hidden="true">
           <span class="h-0.5 w-full rounded bg-current"></span>
@@ -169,7 +169,7 @@ function closePanel() {
         </span>
       </button>
 
-      <div class="flex min-w-0 flex-1 items-center gap-2" :class="isNarrow ? 'cursor-pointer' : ''"
+      <div class="flex min-w-0 flex-1 items-center gap-2" :class="isCollapsed ? 'cursor-pointer' : ''"
         @click="expandFromPill">
         <Icon :name="resolvedIcon" class="h-4 w-4 shrink-0 text-base-content/70" />
         <div class="min-w-0">
@@ -184,22 +184,24 @@ function closePanel() {
         </div>
       </div>
 
-      <div v-if="!isNarrow" class="flex shrink-0 items-center gap-1" @mousedown.stop @click.stop>
-        <slot name="actions" />
+      <div v-if="!isNarrow || isCollapsed" class="flex shrink-0 items-center gap-1" @mousedown.stop @click.stop>
+        <template v-if="!isNarrow">
+          <slot name="actions" />
 
-        <button v-if="closable" type="button" class="btn btn-ghost btn-xs btn-square" title="关闭" aria-label="关闭"
-          @click.stop="closePanel">
-          <Icon name="close" class="h-3.5 w-3.5" />
-        </button>
+          <button v-if="closable" type="button" class="btn btn-ghost btn-xs btn-square" title="关闭" aria-label="关闭"
+            @click.stop="closePanel">
+            <Icon name="close" class="h-3.5 w-3.5" />
+          </button>
+        </template>
 
-        <!-- 浮动态：折叠 / 收起到右侧栏。普通面板不提供"关闭"，避免关掉后找不到入口。 -->
+        <!-- 浮动态：折叠 / 收起到右侧栏。窄条态至少保留展开按钮。 -->
         <template v-if="isFloat">
           <button v-if="collapsible" type="button" class="btn btn-ghost btn-xs btn-square"
             :title="isCollapsed ? '展开' : '折叠'" :aria-label="isCollapsed ? '展开' : '折叠'"
             @click.stop="toggleCollapse()">
             <Icon :name="isCollapsed ? 'arrow-down' : 'arrow-up'" class="h-3.5 w-3.5" />
           </button>
-          <button type="button" class="btn btn-ghost btn-xs btn-square"
+          <button v-if="!isNarrow" type="button" class="btn btn-ghost btn-xs btn-square"
             title="收起到右侧栏" aria-label="收起到右侧栏" @click.stop="panel.dock({ open: false })">
             <Icon name="arrow-up" class="h-3.5 w-3.5 rotate-90" />
           </button>
