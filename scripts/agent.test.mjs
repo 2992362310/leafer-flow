@@ -187,6 +187,24 @@ test('agent capability probe falls back to auto when a proxy rejects required to
   assert.deepEqual(choices, ['required', 'auto']);
 });
 
+test('agent HTTP errors explain rate limits, auth and missing endpoints', async () => {
+  const config = { apiUrl: 'https://api-inference.modelscope.cn/v1/chat/completions', apiKey: 'k', model: 'm' };
+  const { requestChat } = loadAgentClient({
+    AbortSignal, fetch: async () => Response.json(
+      { error: { code: 'Throttling.ServiceOverloaded', message: 'Too many requests' } },
+      { status: 429 },
+    ),
+  });
+  await assert.rejects(
+    requestChat(config, [], { signal: new AbortController().signal }),
+    /API 请求失败 \(429\).*限流.*Throttling\.ServiceOverloaded/,
+  );
+  const { formatApiError } = loadAgentClient({ AbortSignal });
+  assert.match(formatApiError(401, 'unauthorized'), /API Key 无效/);
+  assert.match(formatApiError(404, 'not found'), /端点不存在/);
+  assert.equal(formatApiError(500, 'x'.repeat(600)).length < 400, true);
+});
+
 test('agent network and CORS failures explain endpoint and diagnostics', async () => {
   const config = { apiUrl: 'https://proxy.test/v1/chat/completions', apiKey: 'k', model: 'm' };
   const { requestChat } = loadAgentClient({

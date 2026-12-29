@@ -64,6 +64,19 @@ function checkReply(reply: AnthropicReply) {
     }
 }
 
+function formatAnthropicError(status: number, body: string): string {
+  const detail = body.trim().slice(0, 300);
+  const hint =
+    status === 429
+      ? "服务端限流（Too many requests），请稍后重试或检查账号配额与调用频率"
+      : status === 401 || status === 403
+        ? "API Key 无效或无权访问该模型"
+        : status === 404
+          ? "端点不存在，请检查 API 地址（需以 /messages 结尾）"
+          : "";
+  return `Claude API 请求失败 (${status})${hint ? `：${hint}` : ""}${detail ? ` · ${detail}` : ""}`;
+}
+
 function serializeInput(input: unknown): string {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Claude 工具参数必须为对象");
     return JSON.stringify(input);
@@ -103,7 +116,7 @@ export async function requestAnthropic(
         if (options.signal.aborted) throw error;
         throw new Error(`无法连接 API 地址 ${endpoint}（请检查地址、网络、CORS 或代理设置）：${error instanceof Error ? error.message : "未知错误"}`, { cause: error });
     }
-    if (!response.ok) throw new Error(`Claude API 请求失败 (${response.status}): ${await response.text()}`);
+    if (!response.ok) throw new Error(formatAnthropicError(response.status, await response.text()));
     if (!options.onToken) {
         const reply: AnthropicReply = await response.json();
         checkReply(reply);
