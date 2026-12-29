@@ -336,6 +336,37 @@ test('agent panel checkpoints an in-flight turn and restores it after interrupti
   assert.equal(panel.hasRestoredHistory.value, false);
 });
 
+test('agent panel can resend a message directly from history', async () => {
+  const config = { apiUrl: 'https://proxy.test/v1/chat/completions', apiKey: 'k', model: 'm' };
+  const received = [];
+  const service = {
+    getHistory: () => received.map(content => ({ role: 'user', content })),
+    restoreHistory() { },
+    clearHistory() { received.length = 0; },
+    getLastRefinement: () => null,
+    restoreTask: () => undefined,
+    cancel() { },
+    updateConfig() { },
+    async processMessage(text) {
+      received.push(text);
+      return { content: 'ok', toolCalls: [] };
+    },
+  };
+  const { useAgentChat } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/useAgentChat.ts', {
+    vue: { ...uiVue, onUnmounted() { } },
+    './agent-config': { loadAgentConfig: () => config, isConfigValid: () => true, saveAgentConfig() { } },
+    './agent-service': { AgentService: function AgentService() { return service; }, parseToolResult: () => ({}) },
+    './agent-question': loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-question.ts'),
+  }, {
+    localStorage: { getItem: () => null, setItem() { }, removeItem() { } },
+  });
+  const panel = useAgentChat({});
+  await panel.send('重新发送的内容');
+  assert.equal(panel.inputMessage.value, '');
+  assert.deepEqual(received, ['重新发送的内容']);
+  assert.equal(panel.messages.value[0].content, '重新发送的内容');
+});
+
 test('agent panel validates answers, settles once and clears pending questions on cancel', async () => {
   for (const cancel of [false, true]) {
     const service = createAgentService({}, loadAgentTools());

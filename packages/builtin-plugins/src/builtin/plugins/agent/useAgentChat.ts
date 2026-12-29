@@ -220,13 +220,13 @@ export function useAgentChat(editor: Editor) {
   const canListenStorage = typeof window !== "undefined" && typeof window.addEventListener === "function";
   if (canListenStorage) window.addEventListener("storage", onStorage);
 
-  async function send() {
-    const text = inputMessage.value.trim();
-    if (!text || isBusy.value || !isReady.value) return;
+  async function send(text?: string) {
+    const content = (text ?? inputMessage.value).trim();
+    if (!content || isBusy.value || !isReady.value) return;
     status.value = "sending";
     inputMessage.value = "";
     error.value = "";
-    messages.value.push({ role: "user", content: text, toolCalls: [] });
+    messages.value.push({ role: "user", content, toolCalls: [] });
     const reply = reactive<DisplayMessage>({
       role: "assistant",
       content: "",
@@ -249,7 +249,7 @@ export function useAgentChat(editor: Editor) {
       }
     };
     try {
-      const result = await service.processMessage(text, {
+      const result = await service.processMessage(content, {
         onQuestion: askQuestion,
         onHistoryUpdate(messages) {
           schedulePersist({ messages });

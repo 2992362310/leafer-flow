@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onUnmounted, ref } from "vue";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import type { AgentRunPhase } from "./agent-service";
@@ -15,6 +15,7 @@ interface Props {
 }
 
 const props = defineProps<Props>();
+const emit = defineEmits<{ resend: [content: string] }>();
 
 const renderedContent = computed(() =>
   DOMPurify.sanitize(marked.parse(props.content, { async: false, breaks: true, gfm: true }), {
@@ -60,6 +61,34 @@ function statusText(call: DisplayToolCall): string {
   if (!call.success) return "执行失败";
   return call.name === "ask_user" ? "已回答" : "已完成";
 }
+
+const copied = ref(false);
+let copyTimer: ReturnType<typeof setTimeout> | undefined;
+onUnmounted(() => { if (copyTimer !== undefined) clearTimeout(copyTimer); });
+
+async function copyContent() {
+  const text = props.content;
+  if (!text) return;
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      document.body.removeChild(area);
+    }
+    copied.value = true;
+    if (copyTimer !== undefined) clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => { copied.value = false; }, 1500);
+  } catch {
+    copied.value = false;
+  }
+}
 </script>
 
 <template>
@@ -67,6 +96,12 @@ function statusText(call: DisplayToolCall): string {
     <div class="message-author">
       <Icon v-if="role === 'assistant'" name="agent" class="h-3.5 w-3.5" aria-hidden="true" />
       <span>{{ role === "user" ? "你" : "AI 助手" }}</span>
+      <div class="message-actions">
+        <button v-if="content" type="button" class="message-action" title="复制原文" aria-label="复制原文"
+          @click="copyContent">{{ copied ? '已复制' : '复制' }}</button>
+        <button v-if="role === 'user' && content" type="button" class="message-action" title="重新发送这条消息"
+          aria-label="重新发送" @click="emit('resend', content)">重新发送</button>
+      </div>
     </div>
 
     <div v-if="role === 'assistant' && hasProcess" class="process-panel" aria-label="思考与调用过程">
@@ -137,16 +172,48 @@ function statusText(call: DisplayToolCall): string {
   font-size: 13px;
   line-height: 1.75;
   overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .message-author {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
   margin-bottom: 8px;
   color: color-mix(in oklab, var(--color-base-content) 52%, transparent);
   font-size: 11px;
   font-weight: 600;
+}
+
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.message-action {
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.agent-message:hover .message-action,
+.message-action:focus-visible {
+  opacity: 1;
+}
+
+.message-action:hover {
+  color: var(--agent-accent, #087b6b);
 }
 
 .agent-message--assistant .message-author :first-child {

@@ -144,6 +144,11 @@ function handleSaveConfig(newConfig: AgentConfig) {
   if (saveConfig(newConfig)) showSettings.value = false;
 }
 
+function handleResend(content: string) {
+  if (isBusy.value || !isReady.value) return;
+  void handleSend(content);
+}
+
 watch(
   [
     () => displayMessages.value.length,
@@ -270,6 +275,7 @@ function handleKeydown(e: KeyboardEvent) {
               :tool-calls="msg.toolCalls"
               :phase="msg.phase"
               :is-streaming="Boolean(msg.isStreaming && !pendingQuestion)"
+              @resend="handleResend"
             />
           </div>
           <div v-if="lastScreenshot" class="agent-screenshot-preview" role="status">
@@ -290,7 +296,7 @@ function handleKeydown(e: KeyboardEvent) {
               <div class="agent-composer-bottom">
                 <span class="composer-model">{{ isReady ? config.model : '未配置 API' }}</span>
                 <button v-if="!isBusy" class="agent-send" title="发送" aria-label="发送"
-                  :disabled="!isReady || !inputMessage.trim()" @click="handleSend">
+                  :disabled="!isReady || !inputMessage.trim()" @click="handleSend()">
                   <Icon name="arrow-up" class="h-4 w-4" />
                 </button>
                 <button v-else class="agent-send agent-send--stop" title="停止请求" aria-label="停止请求" @click="cancel">
