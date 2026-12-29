@@ -171,6 +171,40 @@ test('agent capability probe requires a real schema-compliant tool call without 
   }
 });
 
+test('agent capability probe falls back to auto when a proxy rejects required tool_choice', async () => {
+  const choices = [];
+  const { testToolCalling } = loadAgentClient({
+    AbortSignal, fetch: async (_url, init) => {
+      const request = JSON.parse(init.body);
+      choices.push(request.tool_choice);
+      if (request.tool_choice === 'required') {
+        return Response.json({ error: { message: "Unsupported tool_choice: 'required'" } }, { status: 400 });
+      }
+      return Response.json({ choices: [{ message: { tool_calls: [{ id: 'probe', type: 'function', function: { name: 'verify_tool_call', arguments: '{}' } }] } }] });
+    }
+  });
+  await testToolCalling({ apiUrl: 'https://proxy.test/v1/chat/completions', apiKey: 'k', model: 'm' }, new AbortController().signal);
+  assert.deepEqual(choices, ['required', 'auto']);
+});
+
+test('agent network and CORS failures explain endpoint and diagnostics', async () => {
+  const config = { apiUrl: 'https://proxy.test/v1/chat/completions', apiKey: 'k', model: 'm' };
+  const { requestChat } = loadAgentClient({
+    AbortSignal, fetch: async () => { throw new TypeError('Failed to fetch'); }
+  });
+  await assert.rejects(
+    requestChat(config, [], { signal: new AbortController().signal }),
+    /无法连接 API 地址 https:\/\/proxy\.test\/v1\/chat\/completions.*CORS/,
+  );
+  const { requestChat: requestAnthropicChat } = loadAgentClient({
+    AbortSignal, fetch: async () => { throw new TypeError('Failed to fetch'); }
+  });
+  await assert.rejects(
+    requestAnthropicChat({ ...config, apiUrl: 'https://api.anthropic.com/v1/messages' }, [], { signal: new AbortController().signal }),
+    /无法连接 API 地址 https:\/\/api\.anthropic\.com\/v1\/messages.*CORS/,
+  );
+});
+
 test('agent Claude translates history, tool errors and required choice into Messages API', async () => {
   const { requestChat } = loadAgentClient({
     AbortSignal, fetch: async (url, init) => {
@@ -708,11 +742,17 @@ test('agent configuration keeps only URL/Key/Model and ignores legacy fields', (
   assert.equal(configModule.loadAgentConfig().apiKey, '');
   assert.equal(JSON.parse(stored).apiKey, 'stored-key');
   assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'javascript:example' }), false);
-  // 明文 http 携带密钥：拒绝非本机端点，放行本机回环地址（可免密钥）。
-  assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'http://example.test/v1/chat/completions' }), false);
+  // 明文 http 允许本机或可信内网代理，非本机回环地址给出安全提示；本机服务可免密钥。
+  assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'http://example.test/v1/chat/completions' }), true);
+  assert.equal(configModule.isInsecureEndpoint({ ...config, apiUrl: 'http://example.test/v1/chat/completions' }), true);
+  assert.equal(configModule.isInsecureEndpoint({ ...config, apiUrl: 'http://127.0.0.1:11434/v1/chat/completions' }), false);
   assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'http://127.0.0.1:11434/v1/chat/completions', apiKey: '' }), true);
   assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'http://[::1]:11434/v1/chat/completions', apiKey: '' }), true);
   assert.equal(configModule.isConfigValid({ ...config, apiUrl: 'https://example.test/v1/chat/completions' }), true);
+  assert.match(configModule.getConfigError({ ...config, model: '' }), /模型 ID/);
+  assert.match(configModule.getConfigError({ ...config, apiUrl: 'not-a-url' }), /完整端点/);
+  assert.match(configModule.getConfigError({ ...config, apiKey: '' }), /API Key/);
+  assert.equal(configModule.getConfigError({ ...config, apiUrl: 'http://127.0.0.1:11434/v1/chat/completions', apiKey: '' }), undefined);
   // 新配置默认不在 localStorage 持久化密钥。
   stored = undefined;
   sessionKey = undefined;
@@ -732,6 +772,14 @@ test('agent configuration keeps only URL/Key/Model and ignores legacy fields', (
   stored = JSON.stringify({ apiKey: 'old-format' });
   sessionKey = undefined;
   assert.equal(configModule.loadAgentConfig().apiKey, '');
+  // 旧版按 provider 拼接基础地址的配置在加载时迁移为完整端点。
+  stored = JSON.stringify({ provider: 'openai', apiUrl: 'https://api.openai.com/v1/', apiKey: 'k', model: 'm', rememberApiKey: true });
+  assert.equal(configModule.loadAgentConfig().apiUrl, 'https://api.openai.com/v1/chat/completions');
+  stored = JSON.stringify({ provider: 'anthropic', apiUrl: 'https://api.anthropic.com/v1', apiKey: 'k', model: 'm', rememberApiKey: true });
+  assert.equal(configModule.loadAgentConfig().apiUrl, 'https://api.anthropic.com/v1/messages');
+  assert.equal(configModule.isAnthropicEndpoint(configModule.loadAgentConfig()), true);
+  stored = JSON.stringify({ provider: 'custom', apiUrl: 'https://proxy.test/v1/chat/completions', apiKey: 'k', model: 'm', rememberApiKey: true });
+  assert.equal(configModule.loadAgentConfig().apiUrl, 'https://proxy.test/v1/chat/completions');
 });
 
 test('agent canvas info returns bounded logical nodes, text, connections and truncation metadata', () => {

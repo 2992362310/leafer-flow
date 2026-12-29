@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from "vue";
-import { type AgentConfig, isConfigValid } from "./agent-config";
+import { computed, onUnmounted, ref, watch } from "vue";
+import { getConfigError, isAnthropicEndpoint, isInsecureEndpoint, type AgentConfig } from "./agent-config";
 import { testToolCalling } from "./agent-client";
 
 interface Props {
@@ -14,6 +14,8 @@ const emit = defineEmits<{
 }>();
 
 const localConfig = ref<AgentConfig>({ ...props.config });
+const protocolName = computed(() => isAnthropicEndpoint(localConfig.value) ? "Anthropic Messages" : "OpenAI 兼容");
+const insecureEndpoint = computed(() => isInsecureEndpoint(localConfig.value));
 const showApiKey = ref(false);
 const testStatus = ref<"idle" | "testing" | "success" | "error">("idle");
 const testMessage = ref("");
@@ -44,9 +46,10 @@ function handleSave() {
 
 async function handleTest() {
   if (testStatus.value === "testing") return;
-  if (!isConfigValid(localConfig.value)) {
+  const configError = getConfigError(localConfig.value);
+  if (configError) {
     testStatus.value = "error";
-    testMessage.value = "请先填写有效的 API 地址与模型 ID（本机回环服务可不填密钥）";
+    testMessage.value = configError;
     return;
   }
 
@@ -87,7 +90,10 @@ async function handleTest() {
       <input v-model="localConfig.apiUrl" type="text" placeholder="https://api.openai.com/v1/chat/completions"
         class="input input-bordered input-xs w-full" />
       <div class="label p-1">
-        <span class="label-text-alt text-[10px] opacity-70">填写完整端点；以 /messages 结尾按 Anthropic Messages 协议，其余按 OpenAI 兼容协议</span>
+        <span class="label-text-alt text-[10px] opacity-70">填写完整端点；当前按 {{ protocolName }} 协议发送（以 /messages 结尾走 Messages，其余走 OpenAI 兼容）</span>
+      </div>
+      <div v-if="insecureEndpoint" class="label p-1">
+        <span class="label-text-alt text-[10px] text-warning">明文 HTTP 连接会暴露 API Key，请仅用于本机或可信内网代理。</span>
       </div>
     </label>
 

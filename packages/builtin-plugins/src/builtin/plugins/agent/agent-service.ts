@@ -1,6 +1,6 @@
 import type Editor from "@leafer-flow/core/editor";
 import { ACTION_NAME } from "@leafer-flow/core/constants";
-import { type AgentConfig, isConfigValid } from "./agent-config";
+import { getConfigError, type AgentConfig, isConfigValid } from "./agent-config";
 import { getAgentTools, validateToolArguments } from "./agent-tools";
 import { requestChat, type ChatMessage, type ToolCall } from "./agent-client";
 import { waitForUserAnswer, type AgentToolContext, type UserAnswer, type UserQuestion } from "./agent-question";
@@ -739,7 +739,7 @@ export class AgentService {
     callbacks: StreamCallbacks = {},
   ): Promise<AgentResponse> {
     if (!isConfigValid(this.config)) {
-      throw new Error("请先在设置中配置 API 地址、模型 ID 及所需密钥。");
+      throw new Error(getConfigError(this.config) ?? "请先在设置中配置 API 地址、模型 ID 及所需密钥。");
     }
     const operation = this.startOperation();
     const currentAnchor = readDocumentAnchor(this.editor);

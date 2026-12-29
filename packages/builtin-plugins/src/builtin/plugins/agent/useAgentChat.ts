@@ -7,7 +7,7 @@ import {
   type RefinementReport,
   type ToolCallResult,
 } from "./agent-service";
-import { isConfigValid, loadAgentConfig, saveAgentConfig, type AgentConfig } from "./agent-config";
+import { getConfigError, isConfigValid, loadAgentConfig, saveAgentConfig, type AgentConfig } from "./agent-config";
 import type { ChatMessage } from "./agent-client";
 import { validateUserAnswer, type UserAnswer, type UserQuestion } from "./agent-question";
 import { getTaskStorageKey, serializeAgentTask, type AgentTask } from "./agent-task";
@@ -362,8 +362,9 @@ export function useAgentChat(editor: Editor) {
 
   function saveConfig(value: AgentConfig) {
     if (isBusy.value) return false;
-    if (!isConfigValid(value)) {
-      error.value = "请填写有效的 API 地址、API Key 和模型 ID";
+    const configError = getConfigError(value);
+    if (configError) {
+      error.value = configError;
       return false;
     }
     try {

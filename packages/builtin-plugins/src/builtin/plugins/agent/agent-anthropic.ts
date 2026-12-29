@@ -79,24 +79,30 @@ export async function requestAnthropic(
         const definition = tool.function as { name: string; description: string; parameters: Record<string, unknown> };
         return { name: definition.name, description: definition.description, input_schema: definition.parameters };
     });
-    const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "x-api-key": config.apiKey,
-            "anthropic-version": "2023-06-01",
-            "anthropic-dangerous-direct-browser-access": "true",
-        },
-        body: JSON.stringify({
-            model: config.model,
-            max_tokens: 4096,
-            system: messages.filter((message) => message.role === "system").map((message) => message.content).join("\n\n"),
-            messages: convertMessages(messages),
-            stream: Boolean(options.onToken),
-            ...(tools?.length ? { tools, tool_choice: { type: options.toolChoice === "required" ? "any" : "auto" } } : {}),
-        }),
-        signal: options.signal,
-    });
+    let response: Response;
+    try {
+        response = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "x-api-key": config.apiKey,
+                "anthropic-version": "2023-06-01",
+                "anthropic-dangerous-direct-browser-access": "true",
+            },
+            body: JSON.stringify({
+                model: config.model,
+                max_tokens: 4096,
+                system: messages.filter((message) => message.role === "system").map((message) => message.content).join("\n\n"),
+                messages: convertMessages(messages),
+                stream: Boolean(options.onToken),
+                ...(tools?.length ? { tools, tool_choice: { type: options.toolChoice === "required" ? "any" : "auto" } } : {}),
+            }),
+            signal: options.signal,
+        });
+    } catch (error) {
+        if (options.signal.aborted) throw error;
+        throw new Error(`无法连接 API 地址 ${endpoint}（请检查地址、网络、CORS 或代理设置）：${error instanceof Error ? error.message : "未知错误"}`, { cause: error });
+    }
     if (!response.ok) throw new Error(`Claude API 请求失败 (${response.status}): ${await response.text()}`);
     if (!options.onToken) {
         const reply: AnthropicReply = await response.json();

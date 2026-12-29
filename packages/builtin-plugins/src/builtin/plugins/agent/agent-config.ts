@@ -60,10 +60,23 @@ function normalizeConfig(config: AgentConfig): AgentConfig {
   };
 }
 
+/** Legacy configs stored a base URL plus a provider; migrate to the full endpoint. */
+function migrateStoredConfig(saved: unknown): unknown {
+  if (!saved || typeof saved !== "object") return saved;
+  const config = saved as Record<string, unknown>;
+  if (typeof config.provider !== "string" || typeof config.apiUrl !== "string") return saved;
+  const base = config.apiUrl.trim().replace(/\/+$/, "");
+  if (!base) return saved;
+  const hasEndpoint = base.endsWith("/chat/completions") || base.endsWith("/messages");
+  if (hasEndpoint) return { ...config, apiUrl: base };
+  const suffix = config.provider === "anthropic" ? "/messages" : "/chat/completions";
+  return { ...config, apiUrl: `${base}${suffix}` };
+}
+
 export function loadAgentConfig(): AgentConfig {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    const saved: unknown = raw ? JSON.parse(raw) : null;
+    const saved = migrateStoredConfig(raw ? JSON.parse(raw) : null);
     if (!isStoredConfig(saved)) return { ...DEFAULT_CONFIG };
 
     const normalized = normalizeConfig(saved);
@@ -119,18 +132,30 @@ function isLoopbackHost(hostname: string): boolean {
   return host === "localhost" || host === "127.0.0.1" || host === "::1";
 }
 
-export function isConfigValid(config: AgentConfig): boolean {
-  if (!isStoredConfig(config) || !config.model.trim()) return false;
+/** Plain HTTP to a non-loopback host exposes the API Key; the UI warns about it. */
+export function isInsecureEndpoint(config: AgentConfig): boolean {
   try {
     const url = new URL(config.apiUrl);
-    if (!["https:", "http:"].includes(url.protocol)) return false;
-    // 明文 http 仅允许本机回环地址，避免非本机端点泄露 Bearer Token；本机服务可免密钥。
-    if (url.protocol === "http:") {
-      if (!isLoopbackHost(url.hostname)) return false;
-      return true;
-    }
-    return Boolean(config.apiKey.trim());
+    return url.protocol === "http:" && !isLoopbackHost(url.hostname);
   } catch {
     return false;
   }
+}
+
+export function getConfigError(config: AgentConfig): string | undefined {
+  if (!isStoredConfig(config)) return "请填写有效的 API 地址与模型 ID";
+  if (!config.model.trim()) return "请填写模型 ID";
+  let url: URL;
+  try {
+    url = new URL(config.apiUrl);
+  } catch {
+    return "API 地址不是有效的 URL，请填写完整端点（如 /chat/completions 或 /messages）";
+  }
+  if (!["https:", "http:"].includes(url.protocol)) return "API 地址必须使用 http 或 https 协议";
+  if (url.protocol === "https:" && !config.apiKey.trim()) return "HTTPS 端点需要填写 API Key";
+  return undefined;
+}
+
+export function isConfigValid(config: AgentConfig): boolean {
+  return getConfigError(config) === undefined;
 }

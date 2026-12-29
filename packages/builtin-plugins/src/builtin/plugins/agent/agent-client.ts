@@ -75,17 +75,24 @@ export async function requestChat(
     validateToolCalls(reply.toolCalls);
     return reply;
   }
-  const response = await fetch(getApiEndpoint(config), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) },
-    body: JSON.stringify({
-      model: config.model,
-      messages,
-      stream: Boolean(options.onToken),
-      ...(options.tools?.length ? { tools: options.tools, tool_choice: options.toolChoice ?? "auto" } : {}),
-    }),
-    signal: options.signal,
-  });
+  const endpoint = getApiEndpoint(config);
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) },
+      body: JSON.stringify({
+        model: config.model,
+        messages,
+        stream: Boolean(options.onToken),
+        ...(options.tools?.length ? { tools: options.tools, tool_choice: options.toolChoice ?? "auto" } : {}),
+      }),
+      signal: options.signal,
+    });
+  } catch (error) {
+    if (options.signal.aborted) throw error;
+    throw new Error(`无法连接 API 地址 ${endpoint}（请检查地址、网络、CORS 或代理设置）：${error instanceof Error ? error.message : "未知错误"}`, { cause: error });
+  }
   if (!response.ok) throw new Error(`API 请求失败 (${response.status}): ${await response.text()}`);
 
   if (!options.onToken) {
@@ -162,18 +169,23 @@ export async function requestChat(
 
 export async function testToolCalling(config: AgentConfig, signal: AbortSignal): Promise<void> {
   const name = "verify_tool_call";
-  const reply = await requestChat(config, [{ role: "user", content: `调用 ${name} 工具，参数为 {}。不要用文字模拟调用。` }], {
-    signal,
-    toolChoice: "required",
-    tools: [{
-      type: "function",
-      function: {
-        name,
-        description: "验证结构化工具调用；不修改画布，无需参数。",
-        parameters: { type: "object", properties: {}, additionalProperties: false },
-      },
-    }],
-  });
+  const messages: ChatMessage[] = [{ role: "user", content: `调用 ${name} 工具，参数为 {}。不要用文字模拟调用。` }];
+  const tools = [{
+    type: "function",
+    function: {
+      name,
+      description: "验证结构化工具调用；不修改画布，无需参数。",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  }];
+  let reply: ModelReply;
+  try {
+    reply = await requestChat(config, messages, { signal, toolChoice: "required", tools });
+  } catch (error) {
+    // Some OpenAI-compatible proxies reject tool_choice="required"/"any"; retry with auto.
+    if (signal.aborted || !/tool_choice/i.test(error instanceof Error ? error.message : "")) throw error;
+    reply = await requestChat(config, messages, { signal, toolChoice: "auto", tools });
+  }
   signal.throwIfAborted();
   if (reply.toolCalls.length !== 1 || reply.toolCalls[0]?.function.name !== name) {
     throw new Error("端点未返回要求的工具调用。请确认代理透传 tools/tool_choice，且模型支持 Function Calling；普通文字回复不代表工具可用。");
