@@ -80,7 +80,7 @@ AI 助手是一个内置插件，允许通过自然语言指令操作编辑器�
 1. 点击顶部工具栏的 AI 助手图标，或按 `Ctrl+Shift+A` 打开面板
 2. 点击设置按钮，配置 API 信息：
 
-- **API 地址**：填写完整端点；以 `/messages` 结尾按 Anthropic Messages 协议，其余按 OpenAI 兼容 Chat Completions 协议。旧版配置会在加载时自动补全端点
+- **API 地址**：填写完整端点；以 `/messages` 结尾按 Anthropic Messages 协议，其余按 OpenAI 兼容 Chat Completions 协议。省略 `/chat/completions` 的基础地址（如 `https://api-inference.modelscope.cn/v1`）会自动补全；旧版配置会在加载时自动迁移
 - **API Key**：对应服务的密钥；本机回环地址（如本地 Ollama）可留空。明文 HTTP 连接会暴露密钥，请仅用于本机或可信内网代理
 - **模型 ID**：填写账号实际可用、支持工具调用的模型；不提供任何内置模型预设
 

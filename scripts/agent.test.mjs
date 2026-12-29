@@ -723,6 +723,11 @@ test('agent configuration keeps only URL/Key/Model and ignores legacy fields', (
   assert.equal(configModule.loadAgentConfig().model, '');
   assert.equal(configModule.isConfigValid({ ...config, model: '' }), false);
   assert.equal(configModule.getApiEndpoint({ ...config, apiUrl: 'https://api.anthropic.com/v1/messages/' }), 'https://api.anthropic.com/v1/messages');
+  // 基础地址（如 ModelScope / OpenAI /v1）自动补全 Chat Completions 路径。
+  assert.equal(configModule.getApiEndpoint({ ...config, apiUrl: 'https://api-inference.modelscope.cn/v1' }), 'https://api-inference.modelscope.cn/v1/chat/completions');
+  assert.equal(configModule.getApiEndpoint({ ...config, apiUrl: 'https://api.openai.com/' }), 'https://api.openai.com/chat/completions');
+  assert.equal(configModule.getApiEndpoint({ ...config, apiUrl: 'https://proxy.test/v2/chat/completions?api-version=1' }), 'https://proxy.test/v2/chat/completions?api-version=1');
+  assert.equal(configModule.isAnthropicEndpoint({ ...config, apiUrl: 'https://api-inference.modelscope.cn/v1' }), false);
   assert.equal(configModule.isAnthropicEndpoint({ ...config, apiUrl: 'https://api.anthropic.com/v1/messages' }), true);
   assert.equal(configModule.isAnthropicEndpoint(config), false);
   configModule.saveAgentConfig(config);

@@ -119,7 +119,21 @@ export function saveAgentConfig(config: AgentConfig): void {
 }
 
 export function getApiEndpoint(config: AgentConfig): string {
-  return config.apiUrl.trim().replace(/\/+$/, "");
+  const url = config.apiUrl.trim().replace(/\/+$/, "");
+  if (!url || url.endsWith("/messages") || url.endsWith("/chat/completions")) return url;
+  try {
+    const parsed = new URL(url);
+    const path = parsed.pathname.replace(/\/+$/, "");
+    // Accept common base URLs (host root or /v1, /v2, ...) and complete the
+    // standard OpenAI-compatible Chat Completions path.
+    if (!path || /(?:^|\/)v\d+$/.test(path)) {
+      parsed.pathname = `${path}/chat/completions`;
+      return parsed.toString().replace(/\/+$/, "");
+    }
+  } catch {
+    // Invalid URLs are reported by getConfigError; leave untouched here.
+  }
+  return url;
 }
 
 /** Anthropic Messages endpoints end with /messages; everything else uses OpenAI-compatible Chat Completions. */
