@@ -146,6 +146,7 @@ const MAX_CROSSING_OBSTACLES = 160;
  */
 const HUG_PROBE_MARGIN = 8;
 /** Normal and fallback clearances used by orthogonal obstacle routing. */
+const ROUTE_MIN_CLEARANCE = 8;
 const ROUTE_CLEARANCE = 20;
 const FALLBACK_ROUTE_CLEARANCE = 32;
 
@@ -158,7 +159,7 @@ type RoutingSpatialIndex = {
 type SharedRoutingData = {
   nodes: CachedRoutingNode[];
   index: RoutingSpatialIndex;
-  routes: Array<{ connector: Connector; points: IPointData[] }>;
+  routes: Array<{ connector: Connector; points: IPointData[]; bounds: RoutingBounds }>;
 };
 
 const ROUTE_GRID_SIZE = 160;
@@ -229,6 +230,9 @@ export function pageToWorld(app: App | undefined, point: IPointData): IPointData
 let routingBatch: { app: App; data: SharedRoutingData } | undefined;
 const routingContexts = new WeakMap<App, SharedRoutingData>();
 let pendingInvalidation: App[] = [];
+/** Coalesce all connector rAF updates in a frame into one shared routing batch. */
+const pendingConnectorUpdates = new Map<App, Set<() => void>>();
+let scheduledConnectorFrame: number | undefined;
 
 function invalidateRoutingContext(app: App) {
   if (routingBatch?.app === app) return;
@@ -242,12 +246,14 @@ function invalidateRoutingContext(app: App) {
 
 function collectSharedRoutingData(app: App): SharedRoutingData {
   const nodes: CachedRoutingNode[] = [];
-  const routes: Array<{ connector: Connector; points: IPointData[] }> = [];
+  const routes: SharedRoutingData["routes"] = [];
   const visit = (items: IUI[]) => {
     for (const node of items) {
       if (node instanceof Connector) {
         const points = node.getRoutePoints();
-        if (points.length >= 2) routes.push({ connector: node, points });
+        if (points.length >= 2) {
+          routes.push({ connector: node, points, bounds: boundsOfPoints(points) });
+        }
         continue;
       } else if (node.visible !== false && node.name !== "连接线标签") {
         const bounds = getNodeBoundsBox(node);
@@ -304,7 +310,7 @@ export class Connector extends Group {
   private lastEndpoints: { from: ConnectorPoint; to: ConnectorPoint } | null = null;
   private cleanupEndpointListeners: (() => void)[] = [];
   private updateScheduled = false;
-  private rafId?: number;
+  private cancelScheduled?: () => void;
   private disposed = false;
   private isUpdating = false;
   private waypoints: IPointData[] = [];
@@ -731,15 +737,25 @@ export class Connector extends Group {
         const probe = [endpoints.from.paddingPoint, ...simpleMiddle, endpoints.to.paddingPoint];
         if (routeCrossesObstacles(probe, getHugObstacles())) {
           const obstacles = getObstacles();
-          const avoidRoutes = this.getRoutingAvoidRoutes(sharedRouting);
+          const avoidRoutes = this.getRoutingAvoidRoutes(sharedRouting, inflateBounds(routeArea, ROUTE_GRID_SIZE));
           const simpleLength = polylineLength(probe);
+          // Constrain the first and last segments to the port normals. Without
+          // this, dense clusters let A* back out of a port and curl into a tiny
+          // loop around the adjacent obstacle instead of taking a clean detour.
+          const fromNormal = sideDirection(endpoints.from.side);
+          const toNormal = sideDirection(endpoints.to.side);
+          const routingOptions = {
+            avoidRoutes,
+            startDirection: fromNormal,
+            endDirection: { x: -toNormal.x, y: -toNormal.y },
+          };
           let routed = false;
-          for (const clearance of [ROUTE_CLEARANCE, FALLBACK_ROUTE_CLEARANCE]) {
+          for (const clearance of [ROUTE_MIN_CLEARANCE, ROUTE_CLEARANCE, FALLBACK_ROUTE_CLEARANCE]) {
             const route = routeAroundObstacles(
               endpoints.from.paddingPoint,
               endpoints.to.paddingPoint,
               obstacles,
-              { clearance, avoidRoutes },
+              { ...routingOptions, clearance },
             );
             if (!route || route.length <= 1 || route.length > 14) continue;
             const detourLength = polylineLength([
@@ -841,10 +857,13 @@ export class Connector extends Group {
       .map(({ bounds }) => bounds);
   }
 
-  /** Existing connector routes, used as a soft avoidance cost during routing. */
-  private getRoutingAvoidRoutes(data: SharedRoutingData): IPointData[][] {
+  /** Nearby connector routes, used as a soft avoidance cost during routing. */
+  private getRoutingAvoidRoutes(data: SharedRoutingData, area?: RoutingBounds): IPointData[][] {
     return data.routes
-      .filter(({ connector }) => connector !== this)
+      .filter(({ connector, bounds }) => connector !== this && (!area || (
+        bounds.x < area.x + area.width && bounds.x + bounds.width > area.x
+        && bounds.y < area.y + area.height && bounds.y + bounds.height > area.y
+      )))
       .slice(0, 48)
       .map(({ points }) => points);
   }
@@ -856,11 +875,7 @@ export class Connector extends Group {
       return;
     }
     this.disposed = true;
-    if (this.rafId !== undefined && typeof cancelAnimationFrame === "function") {
-      cancelAnimationFrame(this.rafId);
-    }
-    this.rafId = undefined;
-    this.updateScheduled = false;
+    this.cancelScheduled?.();
     this.cleanupNodeListeners();
     super.destroy();
   }
@@ -869,12 +884,38 @@ export class Connector extends Group {
     if (this.disposed || this.updateScheduled) return;
     invalidateRoutingContext(this.rootApp);
     this.updateScheduled = true;
-    this.rafId = requestAnimationFrame(() => {
-      this.rafId = undefined;
+    const app = this.rootApp;
+    let pending = pendingConnectorUpdates.get(app);
+    if (!pending) {
+      pending = new Set();
+      pendingConnectorUpdates.set(app, pending);
+    }
+    const run = () => {
       this.updateScheduled = false;
-      if (this.disposed) return;
-      this.update();
-    });
+      this.cancelScheduled = undefined;
+      if (!this.disposed) this.update();
+    };
+    this.cancelScheduled = () => {
+      pending.delete(run);
+      this.updateScheduled = false;
+      this.cancelScheduled = undefined;
+    };
+    pending.add(run);
+    if (scheduledConnectorFrame === undefined) {
+      scheduledConnectorFrame = requestAnimationFrame(() => {
+        scheduledConnectorFrame = undefined;
+        const batches = [...pendingConnectorUpdates];
+        pendingConnectorUpdates.clear();
+        for (const [targetApp, runners] of batches) {
+          const endBatch = beginRoutingBatch(targetApp);
+          try {
+            runners.forEach((runner) => runner());
+          } finally {
+            endBatch();
+          }
+        }
+      });
+    }
   }
 
   private bindEndpointListeners() {
@@ -935,7 +976,7 @@ export class Connector extends Group {
         const bestPorts = chooseBestPortPair(fromBounds, toBounds, {
           padding: this.options.padding,
           obstacles: this.getRoutingObstacles(routingData, routeArea),
-          avoidRoutes: this.getRoutingAvoidRoutes(routingData),
+          avoidRoutes: this.getRoutingAvoidRoutes(routingData, routeArea),
           fromSides: fromAuto ? undefined : [fromOption!.side as ConnectorSide],
           toSides: toAuto ? undefined : [toOption!.side as ConnectorSide],
           fromPercents: getConstrainedPercents(this.fromNode)
@@ -1015,7 +1056,7 @@ export class Connector extends Group {
             {
               padding: this.options.padding,
               obstacles: this.getRoutingObstacles(routingData, routeArea),
-              avoidRoutes: this.getRoutingAvoidRoutes(routingData),
+              avoidRoutes: this.getRoutingAvoidRoutes(routingData, routeArea),
               fromSides: nodeIsFrom ? undefined : [pointSide],
               toSides: nodeIsFrom ? [pointSide] : undefined,
               fromPercents: nodeIsFrom ? getConstrainedPercents(node) : [0.5],

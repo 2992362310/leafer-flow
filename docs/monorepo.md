@@ -147,6 +147,8 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 
 `connector-panel` 是默认值与批量操作面板，不承载绘制入口：工具栏「连接线」只激活工具。面板顶部说明用法，线型与端点网格是文档级默认；`setConnectorRouteType`、`setConnectorPortGridStep` 命令只写 `document.settings`，Editor 的文档订阅再回灌绘图模块缓存，并以 `leafer-flow:connector-port-grid-changed` 事件同步 UI。加载、撤销/重做与自动恢复走同一条回灌路径。选择态一律来自 `useSelectionInspector()`：中间点操作要求单选连线，动画「仅选中」要求至少一条选中连线；`connectorsToFront` 是全局命令，不受单选态限制。流动动画区只在插件注册对应命令时显示，未启用时显示空状态；动画开关/速度/范围/方向同样属于 `document.settings.connectorFlowAnimation`，旧插件 localStorage 只做一次性迁移读取。
 
+连线运行时几何由 `packages/core/src/core/connector.ts` + `connector-ports.ts` + `connector-routing.ts` 计算：文档只保存 `auto` 端点，运行时按 `chooseBestPortPair()` 对 4 侧 × 0.25 网格候选打分（先用包围盒预过滤障碍，再对 top 候选计算已有连线交叉），默认折线碰障碍（含 8px 贴边探测）时进入 `routeAroundObstacles()` 的稀疏网格方向状态 A*；起止段受端口法线约束，避免密集场景从端口倒退绕出小圈，clearance 按 8/20/32 从小到大尝试，并按 `detourBudgetFactor` 限制绕行倍率。A* 的 grid 与类型化缓冲区按尺寸池化复用，障碍与已有连线通过共享路由上下文的空间索引按走廊过滤，同帧多条连线的 `scheduleUpdate` 合并为一次 rAF 与一次 `beginRoutingBatch` 快照。穿越已有连线的代价按水平/垂直线段正确计入 `avoidV`/`avoidH`，无法避让时以虚线标记。
+
 坐标换算统一收敛在 `packages/core/src/utils/selection.ts`：`clientToPagePoint` / `worldToPagePoint` / `pageToWorldPoint` 是唯一入口，禁止在 UI 或插件中手写 `(point - tree.x) / scale`，也不要把浏览器 client 坐标直接与 `getBounds("box", "world")` 比较。绘制工具统一使用 page/doc 坐标：`PointerEvent.getPagePoint()` 已是该坐标系，不要再次转成 viewport/world；只有 `app.pick()` 需要经 `pageToWorld()` 得到 viewport 坐标。节点边界与选区命中统一相对 `app.tree` 在 page 空间获取，并经 `collectSelectableItems()` 过滤 Leafer 的 `SimulateElement` 内部辅助元素；吸附距离按 `tree.scaleX` 从屏幕距离换算，因此缩放和平移后仍能按鼠标位置命中目标。
 
 

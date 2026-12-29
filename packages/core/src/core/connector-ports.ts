@@ -1,4 +1,4 @@
-import { inflateBounds, routeCrossesObstacles, type RoutingBounds } from "./connector-routing";
+import { inflateBounds, segmentCrossesBounds, type RoutingBounds } from "./connector-routing";
 
 export type ConnectorSide = "top" | "right" | "bottom" | "left";
 
@@ -80,6 +80,12 @@ export type BestPortPairOptions = {
   toSides?: readonly ConnectorSide[];
 };
 
+const SIDE_VECTORS: Record<ConnectorSide, PortPoint> = {
+  left: { x: -1, y: 0 },
+  right: { x: 1, y: 0 },
+  top: { x: 0, y: -1 },
+  bottom: { x: 0, y: 1 },
+};
 const BEST_PORT_SIDES: ConnectorSide[] = ["right", "bottom", "left", "top"];
 const MAX_PERCENT_CANDIDATES = 5;
 const MAX_DETAILED_CANDIDATES = 18;
@@ -124,19 +130,19 @@ export function chooseBestPortPair(
 
   const candidates: Candidate[] = [];
   for (const fromSide of fromSides) {
+    const fromDir = SIDE_VECTORS[fromSide];
     for (const fromPercent of fromPercents) {
       const fromPort = { side: fromSide, percent: fromPercent };
       const start = getPortPoint(fromBounds, fromPort);
-      const fromDir = getSideVector(fromSide);
       const fromPad = { x: start.x + fromDir.x * padding, y: start.y + fromDir.y * padding };
       for (const toSide of toSides) {
+        const toDir = SIDE_VECTORS[toSide];
         for (const toPercent of toPercents) {
           const toPort = { side: toSide, percent: toPercent };
           const end = getPortPoint(toBounds, toPort);
-          const toDir = getSideVector(toSide);
           const toPad = { x: end.x + toDir.x * padding, y: end.y + toDir.y * padding };
           const path = orthogonalProbe(fromPad, toPad, fromDir.x !== 0);
-          const obstaclePenalty = obstacles.length > 0 && routeCrossesObstacles(path, obstacles)
+          const obstaclePenalty = obstacles.length > 0 && probeCrossesObstacles(path, obstacles)
             ? 900
             : 0;
           const score = obstaclePenalty + scorePortPair(
@@ -193,11 +199,19 @@ function getPortPoint(bounds: PortBounds, port: ConnectorPort): PortPoint {
   return { x: bounds.x + bounds.width * port.percent, y: bounds.y + bounds.height };
 }
 
-function getSideVector(side: ConnectorSide): PortPoint {
-  if (side === "left") return { x: -1, y: 0 };
-  if (side === "right") return { x: 1, y: 0 };
-  if (side === "top") return { x: 0, y: -1 };
-  return { x: 0, y: 1 };
+/** Bounding-box prefilter avoids Liang–Barsky on the far majority of obstacles. */
+function probeCrossesObstacles(path: readonly PortPoint[], obstacles: readonly RoutingBounds[]): boolean {
+  const minX = Math.min(path[0].x, path[1].x, path[2].x);
+  const maxX = Math.max(path[0].x, path[1].x, path[2].x);
+  const minY = Math.min(path[0].y, path[1].y, path[2].y);
+  const maxY = Math.max(path[0].y, path[1].y, path[2].y);
+  for (const bounds of obstacles) {
+    if (bounds.x >= maxX || bounds.x + bounds.width <= minX
+      || bounds.y >= maxY || bounds.y + bounds.height <= minY) continue;
+    if (segmentCrossesBounds(path[0], path[1], bounds)
+      || segmentCrossesBounds(path[1], path[2], bounds)) return true;
+  }
+  return false;
 }
 
 function scorePortPair(

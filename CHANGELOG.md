@@ -17,6 +17,8 @@
 
 ### Fixed
 
+- **密集场景连线自动小范围画圈与避让失效**：`routeAroundObstacles()` 原先把水平/垂直 `avoidRoutes` 交叉标记写反到 `avoidH/avoidV` 且区间为空，导致避让已有连线的代价恒为 0；同时 A* 无端口方向约束，密集节点间隙里会从端口倒退绕出一圈再回到目标。现已修正交叉惩罚、为起止段施加端口法线方向约束，clearance 按 8/20/32 从小到大尝试并收紧短连线绕行预算，绕不开时回退直线虚线标记而不是画圈。
+- **连线路由与端点选择性能优化**：`chooseBestPortPair()` 用 probe 包围盒预过滤障碍并复用侧方向表（400 障碍场景约 2.6ms → 0.6ms）；A* 按尺寸池化 typed array 与代际戳、展开邻居循环避免逐节点分配；已有连线按走廊空间索引过滤；同帧多条连线的更新合并为一次 rAF 和一次共享路由快照。
 - **交互提交后 Agent 工具连续报「Duplicate document id」**：`LeaferDocumentAdapter` 在全量重建、变换就地 patch 与 `acceptInteraction()` 更新 `lastRendered` 时未清除 `lastKeyedMaps`，下一次 `keyedPatch` 会拿旧文档的映射做 diff，把已渲染节点当成新增节点再次加入运行时树，导致 `readInteraction` 写回重复文档 ID，之后每次工具调用都在提交前校验失败；现所有非 keyedPatch 的基准更新都会同步清除 `lastKeyedMaps`，并让 `DocumentIndex` 记录当前 root、在投影出现重入提交时重建到已提交状态。
 - **Agent 消息可复制与一键重发**：消息正文显式允许选中复制，并在每条消息上新增「复制」（含非安全上下文回退）与用户消息「重新发送」按钮，失败重试或改写指令不必手抄重输。
 - **Agent 接入收敛为 OpenAI 兼容协议（breaking）**：移除 `/messages` 自动推断与 Anthropic Messages 适配（`agent-anthropic.ts`），只发送标准 OpenAI Chat Completions 请求；默认不发送 `tool_choice`，并兼容缺少 `type` 或 `arguments` 为对象的工具调用响应；旧配置统一迁移到 `/chat/completions`。

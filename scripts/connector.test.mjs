@@ -213,11 +213,44 @@ test('routing prefers a longer lane over crossing an existing connector route', 
 
 test('detour budget is progressive and inflateBounds pads a rect', () => {
   const routing = loadModule('packages/core/src/core/connector-routing.ts');
-  assert.equal(routing.detourBudgetFactor(120), 2, ' short links stay near-direct');
-  assert.equal(routing.detourBudgetFactor(400), 3.5, ' mid links get a moderate budget');
-  assert.equal(routing.detourBudgetFactor(1200), 5, ' long links may swing wide');
+  assert.equal(routing.detourBudgetFactor(120), 1.6, ' short links stay near-direct');
+  assert.equal(routing.detourBudgetFactor(400), 3, ' mid links get a moderate budget');
+  assert.equal(routing.detourBudgetFactor(1200), 4.5, ' long links may swing wide');
   const padded = routing.inflateBounds({ x: 10, y: 20, width: 30, height: 40 }, 5);
   assert.deepEqual([padded.x, padded.y, padded.width, padded.height], [5, 15, 40, 50]);
+});
+
+test('avoidRoutes penalizes crossings with both horizontal and vertical existing routes', () => {
+  const { routeAroundObstacles } = loadModule('packages/core/src/core/connector-routing.ts');
+  const obstacles = [{ x: 180, y: -40, width: 40, height: 80 }];
+  const plain = routeAroundObstacles({ x: 0, y: 0 }, { x: 400, y: 0 }, obstacles);
+  assert.ok(plain && plain.some((point) => point.y < 0), ' default detour climbs above the obstacle');
+
+  const horizontalAvoid = [[{ x: -100, y: -50 }, { x: 500, y: -50 }]];
+  const aroundHorizontal = routeAroundObstacles({ x: 0, y: 0 }, { x: 400, y: 0 }, obstacles, { avoidRoutes: horizontalAvoid });
+  assert.ok(aroundHorizontal && aroundHorizontal.every((point) => point.y >= 0), ' horizontal avoid route pushes the detour below');
+
+  const verticalObstacles = [{ x: -40, y: 180, width: 80, height: 40 }];
+  const verticalPlain = routeAroundObstacles({ x: 0, y: 0 }, { x: 0, y: 400 }, verticalObstacles);
+  assert.ok(verticalPlain && verticalPlain.some((point) => point.x < 0), ' default vertical detour swings left');
+  const verticalAvoid = [[{ x: -50, y: -100 }, { x: -50, y: 500 }]];
+  const aroundVertical = routeAroundObstacles({ x: 0, y: 0 }, { x: 0, y: 400 }, verticalObstacles, { avoidRoutes: verticalAvoid });
+  assert.ok(aroundVertical && aroundVertical.every((point) => point.x >= 0), ' vertical avoid route pushes the detour right');
+});
+
+test('port direction constraints suppress backward-exit loops in dense clusters', () => {
+  const { routeAroundObstacles } = loadModule('packages/core/src/core/connector-routing.ts');
+  const start = { x: 100, y: 100 };
+  const end = { x: 220, y: 100 };
+  const obstacles = [{ x: 140, y: 85, width: 20, height: 30 }];
+  const loose = routeAroundObstacles(start, end, obstacles);
+  assert.ok(loose && loose[1].x === start.x && loose[1].y !== start.y, ' without constraints A* exits sideways instead of along the right-facing port');
+
+  const constrained = routeAroundObstacles(start, end, obstacles, {
+    startDirection: { x: 1, y: 0 },
+    endDirection: { x: 1, y: 0 },
+  });
+  assert.equal(constrained, null, ' a backward loop is rejected when no forward lane exists');
 });
 
 test('dense routing keeps obstacle-edge lanes available after grid thinning', () => {
@@ -238,7 +271,8 @@ test('dense routing keeps obstacle-edge lanes available after grid thinning', ()
   }
 });
 
-function createConnectorRuntime() {
+function createConnectorRuntime(options = {}) {
+  const frames = [];
   let currentApp;
   class StubUI {
     constructor(props = {}) {
@@ -330,7 +364,7 @@ function createConnectorRuntime() {
     './connector-routing': modules.routing,
     './connector-paths': modules.paths,
     '../utils/selection': loadModule('packages/core/src/utils/selection.ts'),
-  }, { requestAnimationFrame: callback => callback(), structuredClone });
+  }, { requestAnimationFrame: callback => options.deferredFrames ? frames.push(callback) : callback(), structuredClone });
 
   const makeNode = (id, x, y, width = 100, height = 100) => new StubUI({
     id,
@@ -343,7 +377,7 @@ function createConnectorRuntime() {
     bounds: { x, y, width, height },
   });
 
-  return { app, connector, StubUI, makeNode };
+  return { app, connector, StubUI, makeNode, frames };
 }
 
 test('connector state roundtrips and crossing dashes do not pollute document state', () => {
@@ -612,6 +646,25 @@ test('connector destroy detaches endpoint listeners and suppresses late updates'
   // A late update on a destroyed connector must be a no-op (no throw, no state churn).
   connector.invalidate();
   assert.equal(connector.destroyed, true);
+});
+
+test('multiple endpoint drag updates coalesce into one animation frame', () => {
+  const { app, connector: { Connector }, makeNode, frames } = createConnectorRuntime({ deferredFrames: true });
+  const from = makeNode('from', 0, 0);
+  const to = makeNode('to', 300, 0);
+  app.tree.add([from, to]);
+  const first = new Connector(app, { from, to, getNodeId: node => node.innerId });
+  const second = new Connector(app, { from, to, getNodeId: node => node.innerId });
+  app.tree.add([first, second]);
+
+  from.emit('drag');
+  to.emit('drag');
+  from.emit('move');
+  assert.equal(frames.length, 1, 'all connectors share a single scheduled frame');
+  frames.shift()();
+  assert.equal(frames.length, 0);
+  assert.ok(first.getRoutePoints().length >= 2);
+  assert.ok(second.getRoutePoints().length >= 2);
 });
 
 test('pageToWorld follows the tree transform', () => {

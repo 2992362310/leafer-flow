@@ -20,6 +20,10 @@ export interface RoutingOptions {
   avoidRoutes?: IPointData[][];
   /** Cost added when a segment crosses an existing route. */
   crossingCost?: number;
+  /** Required travel direction leaving the start point (port normal). */
+  startDirection?: IPointData;
+  /** Required travel direction arriving at the end point (negative of target port normal). */
+  endDirection?: IPointData;
 }
 
 const DEFAULT_CLEARANCE = 20;
@@ -43,9 +47,10 @@ export function inflateBounds(bounds: RoutingBounds, margin: number): RoutingBou
  * looks worse than a small crossing), long links may detour up to 5x.
  */
 export function detourBudgetFactor(simpleLength: number): number {
+  if (simpleLength < 160) return 1.6;
   if (simpleLength < 240) return 2;
-  if (simpleLength < 600) return 3.5;
-  return 5;
+  if (simpleLength < 600) return 3;
+  return 4.5;
 }
 
 export function intersectsBounds(start: IPointData, end: IPointData, bounds: RoutingBounds): boolean {
@@ -140,20 +145,6 @@ export function routeCrossesObstacles(
   return false;
 }
 
-function segmentsCross(a: IPointData, b: IPointData, c: IPointData, d: IPointData): boolean {
-  const horizontal = a.y === b.y;
-  if (horizontal === (c.y === d.y)) return false;
-  const hStart = horizontal ? a : c;
-  const hEnd = horizontal ? b : d;
-  const vStart = horizontal ? c : a;
-  const vEnd = horizontal ? d : b;
-  const hx1 = Math.min(hStart.x, hEnd.x);
-  const hx2 = Math.max(hStart.x, hEnd.x);
-  const vy1 = Math.min(vStart.y, vEnd.y);
-  const vy2 = Math.max(vStart.y, vEnd.y);
-  return vStart.x > hx1 && vStart.x < hx2 && hStart.y > vy1 && hStart.y < vy2;
-}
-
 function lowerBound(values: number[], value: number): number {
   let low = 0;
   let high = values.length;
@@ -176,24 +167,64 @@ function upperBound(values: number[], value: number): number {
   return low;
 }
 
-/** Columns whose x-interval strictly contains value. */
-function spanningColumns(xs: number[], value: number): [number, number] {
-  const last = xs.length - 2;
-  let first = 0;
-  let end = last;
-  while (first <= last && !(xs[first] < value && xs[first + 1] > value)) first++;
-  while (end >= 0 && !(xs[end] < value && xs[end + 1] > value)) end--;
-  return [first, end];
+interface RouteScratch {
+  width: number;
+  height: number;
+  blockedH: Uint8Array;
+  blockedV: Uint8Array;
+  avoidH: Uint16Array;
+  avoidV: Uint16Array;
+  distances: Float64Array;
+  previous: Int32Array;
+  stamp: Int32Array;
+  generation: number;
+  queue: Array<{ state: number; g: number; f: number }>;
 }
 
-/** Rows whose y-interval strictly contains value. */
-function spanningRows(ys: number[], value: number): [number, number] {
-  const last = ys.length - 2;
-  let first = 0;
-  let end = last;
-  while (first <= last && !(ys[first] < value && ys[first + 1] > value)) first++;
-  while (end >= 0 && !(ys[end] < value && ys[end + 1] > value)) end--;
-  return [first, end];
+let scratch: RouteScratch | undefined;
+
+/** Reuse typed arrays across routing calls; generation stamps avoid fill(Infinity). */
+function acquireScratch(width: number, height: number): RouteScratch {
+  const hEdges = Math.max(0, width - 1) * height;
+  const vEdges = width * Math.max(0, height - 1);
+  const stateCount = width * height * 3;
+  if (!scratch || scratch.width !== width || scratch.height !== height) {
+    scratch = {
+      width,
+      height,
+      blockedH: new Uint8Array(hEdges),
+      blockedV: new Uint8Array(vEdges),
+      avoidH: new Uint16Array(hEdges),
+      avoidV: new Uint16Array(vEdges),
+      distances: new Float64Array(stateCount),
+      previous: new Int32Array(stateCount),
+      stamp: new Int32Array(stateCount),
+      generation: 1,
+      queue: [],
+    };
+  } else {
+    scratch.blockedH.fill(0);
+    scratch.blockedV.fill(0);
+    scratch.avoidH.fill(0);
+    scratch.avoidV.fill(0);
+    if (scratch.generation >= 0x7ffffffe) {
+      scratch.stamp.fill(0);
+      scratch.generation = 1;
+    } else {
+      scratch.generation++;
+    }
+    scratch.queue.length = 0;
+  }
+  return scratch;
+}
+
+/** Dominant axis and sign of a port direction; undefined means unconstrained. */
+function portAxis(direction: IPointData | undefined): { x: number; y: number } | undefined {
+  if (!direction) return undefined;
+  if (Math.abs(direction.x) >= Math.abs(direction.y)) {
+    return direction.x === 0 ? undefined : { x: Math.sign(direction.x), y: 0 };
+  }
+  return direction.y === 0 ? undefined : { x: 0, y: Math.sign(direction.y) };
 }
 
 /**
@@ -213,6 +244,8 @@ export function routeAroundObstacles(
   const turnCost = options.turnCost ?? DEFAULT_TURN_COST;
   const crossingCost = options.crossingCost ?? DEFAULT_CROSSING_COST;
   const avoidSegments = (options.avoidRoutes ?? []).flatMap(axisAlignedSegments);
+  const startDir = portAxis(options.startDirection);
+  const endDir = portAxis(options.endDirection);
 
   // Only nearby obstacles matter. Keep the closest ones so a crowded canvas
   // cannot blow up the grid or silently disable routing.
@@ -281,10 +314,8 @@ export function routeAroundObstacles(
 
   // Precompute blocked/crossing edge costs once. The search then only reads
   // typed arrays instead of scanning every obstacle and avoid route per edge.
-  const blockedH = new Uint8Array(Math.max(0, width - 1) * height);
-  const blockedV = new Uint8Array(width * Math.max(0, height - 1));
-  const avoidH = new Uint16Array(blockedH.length);
-  const avoidV = new Uint16Array(blockedV.length);
+  const state = acquireScratch(width, height);
+  const { blockedH, blockedV, avoidH, avoidV, distances, previous, stamp, generation, queue } = state;
   for (const bounds of padded) {
     const left = bounds.x;
     const right = left + bounds.width;
@@ -310,27 +341,34 @@ export function routeAroundObstacles(
     }
   }
 
+  // A horizontal avoid segment is crossed by vertical grid edges; a vertical
+  // avoid segment is crossed by horizontal grid edges. Only strict crossings
+  // count (touching a shared endpoint does not).
   for (const [a, b] of avoidSegments) {
     if (a.y === b.y) {
-      const [firstColumn, lastColumn] = spanningColumns(xs, a.x);
-      const low = Math.min(a.y, b.y);
-      const high = Math.max(a.y, b.y);
-      const rowStart = upperBound(ys, low);
-      const rowEnd = lowerBound(ys, high) - 1;
-      for (let row = rowStart; row <= rowEnd; row++) {
-        for (let column = firstColumn; column <= lastColumn; column++) {
-          if (column >= 0 && column < width - 1) avoidH[column + row * (width - 1)]++;
+      const y = a.y;
+      const columnStart = upperBound(xs, Math.min(a.x, b.x));
+      const columnEnd = lowerBound(xs, Math.max(a.x, b.x)) - 1;
+      const rowStart = upperBound(ys, y) - 1;
+      const rowEnd = lowerBound(ys, y) - 1;
+      for (let column = columnStart; column <= columnEnd; column++) {
+        for (let row = rowStart; row <= rowEnd; row++) {
+          if (column >= 0 && column < width && row >= 0 && row < height - 1) {
+            avoidV[column + row * width]++;
+          }
         }
       }
     } else {
-      const [firstRow, lastRow] = spanningRows(ys, a.y);
-      const low = Math.min(a.x, b.x);
-      const high = Math.max(a.x, b.x);
-      const columnStart = upperBound(xs, low);
-      const columnEnd = lowerBound(xs, high) - 1;
+      const x = a.x;
+      const rowStart = upperBound(ys, Math.min(a.y, b.y));
+      const rowEnd = lowerBound(ys, Math.max(a.y, b.y)) - 1;
+      const columnStart = upperBound(xs, x) - 1;
+      const columnEnd = lowerBound(xs, x) - 1;
       for (let column = columnStart; column <= columnEnd; column++) {
-        for (let row = firstRow; row <= lastRow; row++) {
-          if (row >= 0 && row < height - 1) avoidV[column + row * width]++;
+        for (let row = rowStart; row <= rowEnd; row++) {
+          if (column >= 0 && column < width - 1 && row >= 0 && row < height) {
+            avoidH[column + row * (width - 1)]++;
+          }
         }
       }
     }
@@ -338,12 +376,8 @@ export function routeAroundObstacles(
 
   const startNode = startRow * width + startColumn;
   const endNode = endRow * width + endColumn;
-  const stateCount = width * height * 3;
-  const distances = new Float64Array(stateCount).fill(Infinity);
-  const previous = new Int32Array(stateCount).fill(-1);
-  const queue: Array<{ state: number; g: number; f: number }> = [];
-  const push = (state: number, g: number, f: number) => {
-    queue.push({ state, g, f });
+  const push = (s: number, g: number, f: number) => {
+    queue.push({ state: s, g, f });
     let index = queue.length - 1;
     while (index > 0) {
       const parent = Math.floor((index - 1) / 2);
@@ -351,7 +385,7 @@ export function routeAroundObstacles(
       queue[index] = queue[parent];
       index = parent;
     }
-    queue[index] = { state, g, f };
+    queue[index] = { state: s, g, f };
   };
   const pop = () => {
     const first = queue[0];
@@ -371,42 +405,87 @@ export function routeAroundObstacles(
   };
   const heuristic = (column: number, row: number) =>
     Math.abs(xs[column] - endX) + Math.abs(ys[row] - endY);
+  const costOf = (s: number) => stamp[s] === generation ? distances[s] : Infinity;
+  const relax = (
+    fromState: number,
+    fromG: number,
+    previousAxis: number,
+    nextColumn: number,
+    nextRow: number,
+    axis: number,
+    crossings: number,
+    distance: number,
+  ) => {
+    const nextState = (nextRow * width + nextColumn) * 3 + axis;
+    const score = fromG
+      + distance
+      + (previousAxis && previousAxis !== axis ? turnCost : 0)
+      + crossings * crossingCost;
+    if (score >= costOf(nextState)) return;
+    stamp[nextState] = generation;
+    distances[nextState] = score;
+    previous[nextState] = fromState;
+    push(nextState, score, score + heuristic(nextColumn, nextRow));
+  };
 
   const initial = startNode * 3;
+  stamp[initial] = generation;
   distances[initial] = 0;
+  previous[initial] = -1;
   push(initial, 0, heuristic(startColumn, startRow));
   let final = -1;
   while (queue.length) {
     const current = pop();
-    if (current.g !== distances[current.state]) continue;
+    if (current.g !== costOf(current.state)) continue;
     const node = Math.floor(current.state / 3);
-    if (node === endNode) { final = current.state; break; }
+    if (node === endNode) {
+      const fromState = previous[current.state];
+      if (endDir && fromState >= 0) {
+        const fromNode = Math.floor(fromState / 3);
+        const dx = (endColumn - (fromNode % width)) * endDir.x;
+        const dy = (endRow - Math.floor(fromNode / width)) * endDir.y;
+        if (dx + dy <= 0) continue;
+      }
+      final = current.state;
+      break;
+    }
     const column = node % width;
     const row = Math.floor(node / width);
     const previousAxis = current.state % 3;
-    const neighbors = [
-      [column - 1, row, 1, column > 0 ? blockedH[(column - 1) + row * (width - 1)] : 1, column > 0 ? avoidH[(column - 1) + row * (width - 1)] : 0, Math.abs(xs[column] - xs[column - 1])],
-      [column + 1, row, 1, column < width - 1 ? blockedH[column + row * (width - 1)] : 1, column < width - 1 ? avoidH[column + row * (width - 1)] : 0, Math.abs(xs[column] - xs[column + 1])],
-      [column, row - 1, 2, row > 0 ? blockedV[column + (row - 1) * width] : 1, row > 0 ? avoidV[column + (row - 1) * width] : 0, Math.abs(ys[row] - ys[row - 1])],
-      [column, row + 1, 2, row < height - 1 ? blockedV[column + row * width] : 1, row < height - 1 ? avoidV[column + row * width] : 0, Math.abs(ys[row] - ys[row + 1])],
-    ] as const;
-    for (const [nextColumn, nextRow, axis, blocked, crossings, distance] of neighbors) {
-      if (blocked) continue;
-      const nextState = (nextRow * width + nextColumn) * 3 + axis;
-      const score = current.g
-        + distance
-        + (previousAxis && previousAxis !== axis ? turnCost : 0)
-        + crossings * crossingCost;
-      if (score >= distances[nextState]) continue;
-      distances[nextState] = score;
-      previous[nextState] = current.state;
-      push(nextState, score, score + heuristic(nextColumn, nextRow));
+    // Enforce the outgoing port direction so dense clusters cannot make a
+    // connector back out of its port and curl into a small loop.
+    if (startDir && node === startNode && fromStartDirection(column, row, startColumn, startRow, startDir)) continue;
+    const hBase = row * (width - 1);
+    const vBase = row * width;
+    if (column > 0) {
+      const edge = (column - 1) + hBase;
+      if (!blockedH[edge]) {
+        relax(current.state, current.g, previousAxis, column - 1, row, 1, avoidH[edge], Math.abs(xs[column] - xs[column - 1]));
+      }
+    }
+    if (column < width - 1) {
+      const edge = column + hBase;
+      if (!blockedH[edge]) {
+        relax(current.state, current.g, previousAxis, column + 1, row, 1, avoidH[edge], Math.abs(xs[column] - xs[column + 1]));
+      }
+    }
+    if (row > 0) {
+      const edge = column + (row - 1) * width;
+      if (!blockedV[edge]) {
+        relax(current.state, current.g, previousAxis, column, row - 1, 2, avoidV[edge], Math.abs(ys[row] - ys[row - 1]));
+      }
+    }
+    if (row < height - 1) {
+      const edge = column + vBase;
+      if (!blockedV[edge]) {
+        relax(current.state, current.g, previousAxis, column, row + 1, 2, avoidV[edge], Math.abs(ys[row] - ys[row + 1]));
+      }
     }
   }
   if (final < 0) return null;
   const points: IPointData[] = [];
-  for (let state = final; state >= 0; state = previous[state]) {
-    const node = Math.floor(state / 3);
+  for (let s = final; s >= 0; s = previous[s]) {
+    const node = Math.floor(s / 3);
     points.push({ x: xs[node % width], y: ys[Math.floor(node / width)] });
   }
   points.reverse();
@@ -416,4 +495,16 @@ export function routeAroundObstacles(
     const after = points[index + 1];
     return !((before.x === point.x && point.x === after.x) || (before.y === point.y && point.y === after.y));
   });
+}
+
+function fromStartDirection(
+  column: number,
+  row: number,
+  startColumn: number,
+  startRow: number,
+  startDir: { x: number; y: number },
+): boolean {
+  const dx = column - startColumn;
+  const dy = row - startRow;
+  return dx * startDir.x + dy * startDir.y <= 0;
 }
