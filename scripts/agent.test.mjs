@@ -1687,7 +1687,12 @@ test('agent turns that create geometry automatically enforce node spacing withou
     commands: { execute(id) { commands.push(id); return { success: true }; } },
     commitInteraction() { },
   };
-  service.executeToolCall = async (call) => ({ name: call.function.name, arguments: {}, success: true, result: 'ok' });
+  service.executeToolCall = async (call) => ({
+    name: call.function.name,
+    arguments: {},
+    success: true,
+    result: JSON.stringify({ message: '已创建', ids: ['b'] }),
+  });
   let round = 0;
   service.requestChat = async () => ++round === 1
     ? { content: '', toolCalls: [{ id: 'c1', type: 'function', function: { name: 'batch_create_shapes', arguments: '{}' } }] }
@@ -1697,4 +1702,35 @@ test('agent turns that create geometry automatically enforce node spacing withou
   assert.equal(patches.length, 1);
   assert.ok(patches[0].b.x >= 148, 'overlapping node was pushed apart automatically');
   assert.ok(commands.includes('viewFit'));
+});
+
+test('fix_layout scopes rendered measurements to nearby nodes on large canvases', () => {
+  const { getAgentTools } = loadAgentTools();
+  const fixLayout = getAgentTools().find(tool => tool.name === 'fix_layout');
+  const nodes = [{ id: 'target', data: { x: 0, y: 0, width: 120, height: 60 }, children: [] }];
+  for (let index = 0; index < 3000; index++) {
+    nodes.push({ id: `far-${index}`, data: { x: 1000 + index * 200, y: 0, width: 120, height: 60 }, children: [] });
+  }
+  let getBoundsCalls = 0;
+  let updates = 0;
+  const editor = {
+    document: { snapshot: () => ({ nodes, edges: [] }) },
+    renderer: {
+      getNode: () => ({
+        getBounds: () => {
+          getBoundsCalls++;
+          return { x: 0, y: 0, width: 120, height: 60 };
+        },
+      }),
+    },
+    documentCommands: { updateNodes() { updates++; } },
+  };
+  const result = JSON.parse(fixLayout.execute(editor, { ids: ['target'] }));
+  assert.equal(result.movedCount, 0);
+  assert.equal(updates, 0);
+  assert.ok(getBoundsCalls < 10, `only nearby nodes are measured (got ${getBoundsCalls})`);
+
+  const rules = loadModule('packages/core/src/core/layout-rules.ts');
+  const boxes = nodes.map((node, index) => ({ id: node.id, x: index * 200, y: 0, width: 120, height: 60 }));
+  assert.equal(rules.findLayoutConflicts(boxes, 28).length, 0);
 });

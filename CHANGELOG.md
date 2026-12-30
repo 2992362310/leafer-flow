@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Agent 绘制后自动布局护栏**：`AgentService` 在包含创建/布局类工具的回合结束后自动调用 `fix_layout`（仅在存在重叠/近距冲突时改动节点，无冲突则 no-op），再执行 `VIEW_FIT`；无需依赖模型记得调用修复工具。
+- **Agent 绘制后自动布局护栏（按需局部执行）**：`AgentService` 仅在本轮创建/移动了节点时，把受影响的文档 ID 传给 `fix_layout`；`fix_layout` 只对目标节点及其邻近节点调用 `getBounds`，先用文档坐标做空间筛选（上限 240 个候选），并在 `findLayoutConflicts` 中用 x 轴扫描剪枝替代全量两两比较，无冲突时直接 no-op、不触发 `updateNodes`，最后才 `VIEW_FIT`。万级画布下不再每轮全量测量与 O(n²) 扫描。
 ：新增 `@leafer-flow/core/core/layout-rules`（统一 `MIN_NODE_GAP=28`、`TIGHT_GAP_THRESHOLD=20`、`OVERLAP_RATIO_THRESHOLD=0.05` 与文本尺寸估算、冲突检测/推开、分层布局纯函数）；`screenshot_check` 增加横向/纵向 `tight_spacing` error；新增 `fix_layout` 一键推开重叠与近距节点并重算相关连线端口，新增 `create_flowchart` 只传语义 `nodes/edges` 不传坐标即可生成无重叠流程图并返回 key→文档 ID；`SYSTEM_PROMPT` 与技能主路径改为优先使用两者。截图预览新增灯箱放大（滚轮缩放、拖拽平移、Esc 关闭，保留下载）。
 
 - **增量校验、增量投影索引与分块保存**：`DocumentStore.commit` 改用 `validateDocumentChange()` 按索引只校验变更路径（万级节点单次编辑约 0.6ms，全量校验约 36ms），并在投影前同步索引、失败时回滚；`LeaferDocumentAdapter.keyedPatch()` 复用索引缓存的节点/父级/深度/边 Map 与上一轮 maps；`AutoSave` 对超过 1500 节点的文档按 256 节点分块预编码并让出事件循环，避免长阻塞。

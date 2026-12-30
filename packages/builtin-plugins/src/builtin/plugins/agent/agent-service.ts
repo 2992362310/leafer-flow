@@ -153,12 +153,41 @@ const AUTO_LAYOUT_TOOLS = new Set([
   "batch_create_shapes",
   "create_flowchart",
   "insert_template",
-  "connect_elements",
   "set_style",
   "align",
   "distribute",
   "fix_layout",
 ]);
+
+/** Collect document IDs whose geometry a tool call may have created or changed. */
+function collectAffectedNodeIds(rawArgs: string, result: ToolCallResult): string[] {
+  const ids = new Set<string>();
+  const push = (value: unknown) => {
+    if (typeof value === "string") {
+      if (value) ids.add(value);
+    } else if (Array.isArray(value)) {
+      for (const item of value) push(item);
+    } else if (value && typeof value === "object") {
+      const record = value as Record<string, unknown>;
+      for (const key of ["id", "ids", "nodeIds", "moved", "node_ids"]) {
+        if (record[key] === undefined) continue;
+        const nested = record[key];
+        if (key === "nodeIds" && nested && typeof nested === "object" && !Array.isArray(nested)) {
+          push(Object.values(nested));
+        } else if (key === "moved" && Array.isArray(nested)) {
+          for (const item of nested) {
+            if (item && typeof item === "object") push((item as Record<string, unknown>).id);
+          }
+        } else {
+          push(nested);
+        }
+      }
+    }
+  };
+  try { push(JSON.parse(rawArgs)); } catch { /* ignore malformed arguments */ }
+  try { push(JSON.parse(result.result)); } catch { /* ignore plain-text results */ }
+  return [...ids];
+}
 
 /** Tool categories whose geometry/structure changes warrant a post-turn view fit. */
 const VIEW_FIT_CATEGORIES = new Set<string>([
@@ -901,6 +930,7 @@ export class AgentService {
     const allToolCalls: ToolCallResult[] = [];
     let mutatedCanvas = false;
     let layoutGuard = false;
+    const affectedNodeIds = new Set<string>();
     let committedTransaction = false;
     let firstRound = true;
 
@@ -989,7 +1019,12 @@ export class AgentService {
           callbacks.onToolCall?.(previewToolCall(toolCall));
           const outcome = await this.executeOneToolCall(toolCall, operation, callbacks, invalidInteractionBatch);
           mutatedCanvas ||= outcome.mutatedCanvas;
-          layoutGuard ||= outcome.result.success && AUTO_LAYOUT_TOOLS.has(toolCall.function.name);
+          if (outcome.result.success && AUTO_LAYOUT_TOOLS.has(toolCall.function.name)) {
+            layoutGuard = true;
+            for (const id of collectAffectedNodeIds(toolCall.function.arguments, outcome.result)) {
+              affectedNodeIds.add(id);
+            }
+          }
           committedTransaction ||= outcome.committedTransaction;
           allToolCalls.push(outcome.result);
           this.task = recordToolResult(this.task!, toolCall.id, outcome.result);
@@ -1029,12 +1064,12 @@ export class AgentService {
       // whole document synchronously, which stalls the UI on long tool batches.
       if (committedTransaction) void this.editor.autoSave?.flush();
       // After a drawing turn, drop leftover selection and fit the view to the content.
-      if (mutatedCanvas) this.schedulePostTurnViewAdjustment(layoutGuard);
+      if (mutatedCanvas) this.schedulePostTurnViewAdjustment(layoutGuard, [...affectedNodeIds]);
     }
   }
 
   /** Best-effort: auto-resolve layout conflicts, clear selection, then fit the viewport. */
-  private schedulePostTurnViewAdjustment(guardLayout = false) {
+  private schedulePostTurnViewAdjustment(guardLayout = false, affectedIds: string[] = []) {
     const schedule = typeof requestAnimationFrame === "function"
       ? (fn: () => void) => void requestAnimationFrame(fn)
       : typeof globalThis.setTimeout === "function"
@@ -1057,14 +1092,14 @@ export class AgentService {
           const nodeCount = Array.isArray(snapshot?.nodes) ? snapshot.nodes.length : 0;
           if (nodeCount > 0) void editor.commands?.execute?.(ACTION_NAME.VIEW_FIT);
         });
-        const fixLayout = guardLayout ? this.tools.get("fix_layout") : undefined;
+        const fixLayout = guardLayout && affectedIds.length ? this.tools.get("fix_layout") : undefined;
         if (!fixLayout) {
           fitView();
           return;
         }
         // Enforce node spacing regardless of whether the model remembered to call fix_layout.
         Promise.resolve()
-          .then(() => fixLayout.execute(editor, {}))
+          .then(() => fixLayout.execute(editor, { ids: affectedIds }))
           .catch(() => undefined)
           .finally(() => {
             editor.commitInteraction?.({ syncConnectorLabels: true });

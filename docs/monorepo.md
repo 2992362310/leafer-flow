@@ -80,7 +80,7 @@ TypeScript 暂留 6.x 最新版 6.0.3：最新 `vue-tsc 3.3.13` 仍依赖 TypeSc
 
 `agent-tools.ts` 另提供只读 `screenshot_check`：由 `screenshot-check.ts` 调用 `tree.export("png", { screenshot: true, scale: 0.5 })` 截取可见视口，用 `onCanvas` 先降采样到至多 96×96 再采样像素判断空白截图（离屏画布不可用时退化为逐行条带读取），并基于 `collectSelectableItems()` 的渲染包围盒检查重叠、近距（`< 20px` 报 `tight_spacing` error）与异常坐标；截图通过 `onScreenshot` 回调交给面板预览/下载，不把 base64 写入工具结果或对话历史。面板预览支持点击缩略图或「放大」打开灯箱（滚轮缩放 0.5–4 倍、拖拽平移、Esc 关闭、保留下载按钮）。
 
-除模型显式调用外，`AgentService` 在含创建/布局类工具的回合结束后自动执行 `fix_layout` 作布局护栏（无冲突时 no-op），再 `VIEW_FIT`；对话区用 `stickToBottom` 跟随最新内容（用户上滚才暂停，新消息/续跑/精炼恢复），截图预览改为输入框底部的缩略入口，点击打开灯箱，不占用对话视口。
+除模型显式调用外，`AgentService` 仅在回合中创建/移动了节点时，将受影响文档 ID 交给 `fix_layout` 作局部布局护栏：先按文档坐标筛出目标及邻近节点（上限 240 个候选）再调用 `getBounds`，配合 `findLayoutConflicts` 的 x 轴扫描剪枝，无冲突时直接 no-op，不触发 `updateNodes`，最后 `VIEW_FIT`；对话区用 `stickToBottom` 跟随最新内容（用户上滚才暂停，新消息/续跑/精炼恢复），截图预览改为输入框底部的缩略入口，点击打开灯箱，不占用对话视口。
 
 绘图质量由 `@leafer-flow/core/core/layout-rules` 统一提供阈值与纯函数：`MIN_NODE_GAP = 28`、`TIGHT_GAP_THRESHOLD = 20`、`OVERLAP_RATIO_THRESHOLD = 0.05`、`estimateNodeSize()` / `estimateTextLines()`、`findLayoutConflicts()`、`resolveLayoutConflicts()` 与 `computeLayeredLayout()`。Agent 侧新增 `fix_layout`（按真实渲染尺寸一键推开重叠/近距节点，单事务 `updateNodes` 并重置相关连线端口）与 `create_flowchart`（只传语义 `nodes: { key, text, shape }` 与 `edges: { from, to }`，内部按图形库默认尺寸估算文本换行、分层布局并消解重叠，返回 key→文档 ID 映射），让绘图质量由工具保证而非仅靠提示词约束。`SYSTEM_PROMPT` 与 `create_flowchart` / `layout_diagram` 技能已改为以这两个工具为主路径。
 

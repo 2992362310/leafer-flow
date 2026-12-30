@@ -87,11 +87,15 @@ export function findLayoutConflicts(
   gap = MIN_NODE_GAP,
 ): LayoutConflict[] {
   const conflicts: LayoutConflict[] = [];
-  for (let i = 0; i < boxes.length; i++) {
-    const a = boxes[i];
-    for (let j = i + 1; j < boxes.length; j++) {
-      const b = boxes[j];
-      const gapX = Math.max(a.x - (b.x + b.width), b.x - (a.x + a.width));
+  // Sweep by x so widely separated nodes are skipped in O(n log n) instead of O(n^2).
+  const ordered = [...boxes].sort((a, b) => a.x - b.x);
+  for (let i = 0; i < ordered.length; i++) {
+    const a = ordered[i];
+    const aRight = a.x + a.width;
+    for (let j = i + 1; j < ordered.length; j++) {
+      const b = ordered[j];
+      if (b.x >= aRight + gap) break;
+      const gapX = Math.max(a.x - (b.x + b.width), b.x - aRight);
       const gapY = Math.max(a.y - (b.y + b.height), b.y - (a.y + a.height));
       if (gapX >= gap || gapY >= gap) continue;
       const pushX = gap - gapX;

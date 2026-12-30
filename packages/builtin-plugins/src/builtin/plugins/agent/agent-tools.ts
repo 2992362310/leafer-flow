@@ -7,6 +7,7 @@ import {
   MIN_NODE_GAP,
   computeLayeredLayout,
   estimateNodeSize,
+  findLayoutConflicts,
   resolveLayoutConflicts,
   type LayoutBox,
 } from "@leafer-flow/core/core/layout-rules";
@@ -765,8 +766,40 @@ const AGENT_TOOLS: AgentTool[] = [
       if (!targetIds.length) return JSON.stringify({ message: "画布上没有需要修复的节点", movedCount: 0, gap });
 
       const rootById = new Map(roots.map((node) => [node.id, node]));
+      const targetSet = new Set(targetIds);
+      // Only measure rendered bounds for nodes near the targets: on a large
+      // canvas, getBounds() for every root on every drawing turn is wasteful.
+      const shortlist = new Set(targetIds);
+      if (requested) {
+        const margin = gap + 48;
+        const targetDataBoxes = targetIds.map((id) => {
+          const node = rootById.get(id);
+          return node ? {
+            x: Number(node.data.x ?? 0),
+            y: Number(node.data.y ?? 0),
+            width: Number(node.data.width) || 120,
+            height: Number(node.data.height) || 72,
+          } : undefined;
+        }).filter((box): box is { x: number; y: number; width: number; height: number } => Boolean(box));
+        const maxShortlist = Math.max(targetIds.length, 240);
+        for (const node of roots) {
+          if (shortlist.size >= maxShortlist) break;
+          if (targetSet.has(node.id) || node.data.visible === false) continue;
+          const x = Number(node.data.x ?? 0);
+          const y = Number(node.data.y ?? 0);
+          const width = Number(node.data.width) || 120;
+          const height = Number(node.data.height) || 72;
+          const near = targetDataBoxes.some((box) =>
+            x < box.x + box.width + margin && x + width > box.x - margin
+            && y < box.y + box.height + margin && y + height > box.y - margin);
+          if (near) shortlist.add(node.id);
+        }
+      } else {
+        for (const node of roots) shortlist.add(node.id);
+      }
+
       const boxes: LayoutBox[] = [];
-      for (const id of targetIds) {
+      for (const id of shortlist) {
         const node = rootById.get(id);
         if (!node || node.data.visible === false) continue;
         const size = renderedNodeSize(editor, node);
@@ -779,11 +812,15 @@ const AGENT_TOOLS: AgentTool[] = [
         });
       }
       if (boxes.length < 2) return JSON.stringify({ message: "节点不足 2 个，无需调整", movedCount: 0, gap });
+      if (!findLayoutConflicts(boxes, gap).length) {
+        return JSON.stringify({ message: `布局检查通过，最小间距 ${gap}px 内无冲突`, movedCount: 0, gap });
+      }
 
       const positions = resolveLayoutConflicts(boxes, gap);
       const patches: Record<string, JsonObject> = {};
       const moved: Array<{ id: string; x: number; y: number }> = [];
       for (const box of boxes) {
+        if (!targetSet.has(box.id)) continue;
         const next = positions.get(box.id);
         if (!next) continue;
         const x = Math.round(next.x);
