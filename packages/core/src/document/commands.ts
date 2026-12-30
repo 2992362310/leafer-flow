@@ -289,7 +289,16 @@ export class DocumentCommands {
     return this.insertElements([], [edge]).edges[0]?.id ?? edge.id;
   }
 
-  connectNodes(fromId: string, toId: string, options: { routeType?: string } = {}) {
+  connectNodes(
+    fromId: string,
+    toId: string,
+    options: {
+      routeType?: string;
+      stroke?: string;
+      strokeWidth?: number;
+      dashPattern?: number[];
+    } = {},
+  ) {
     if (fromId === toId) throw new Error("Cannot connect a node to itself");
     const from = this.findNodeOrThrow(fromId);
     const to = this.findNodeOrThrow(toId);
@@ -324,7 +333,13 @@ export class DocumentCommands {
       parentId: null,
       from: { nodeId: fromId, port: { ...autoPort } },
       to: { nodeId: toId, port: { ...autoPort } },
-      data: { routeType, endArrow: "arrow" },
+      data: {
+        routeType,
+        endArrow: "arrow",
+        ...(typeof options.stroke === "string" ? { stroke: options.stroke } : {}),
+        ...(typeof options.strokeWidth === "number" ? { strokeWidth: options.strokeWidth } : {}),
+        ...(Array.isArray(options.dashPattern) ? { dashPattern: options.dashPattern } : {}),
+      },
     };
     return this.insertEdge(edge);
   }

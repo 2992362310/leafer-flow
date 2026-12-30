@@ -813,24 +813,21 @@ test('A* shifts to a parallel channel lane instead of overlapping an existing wi
   assert.equal(countRouteConflicts([existing, candidate]), 0, ' no crossing or collinear overlap');
 });
 
-test('best port pair spreads endpoints across occupied ports', () => {
-  const routing = loadModule('packages/core/src/core/connector-routing.ts');
-  const { chooseBestPortPair } = loadModule('packages/core/src/core/connector-ports.ts', {
-    './connector-routing': routing,
-  });
-  const from = { x: 0, y: 0, width: 100, height: 100 };
-  const to = { x: 300, y: 0, width: 100, height: 100 };
-  const baseline = chooseBestPortPair(from, to);
-  const spread = chooseBestPortPair(from, to, {
-    usedPorts: { from: [baseline.from], to: [baseline.to] },
-  });
-  assert.ok(
-    baseline.from.side !== spread.from.side || Math.abs(baseline.from.percent - spread.from.percent) >= 0.2,
-    ' occupied port is avoided',
-  );
+test('shared port trunks are allowed while mid-route overlaps are still avoided', () => {
+  const { countRouteConflicts } = loadModule('packages/core/src/core/connector-routing.ts');
+  const shared = [
+    [{ x: 100, y: 30 }, { x: 128, y: 30 }, { x: 128, y: 200 }],
+    [{ x: 100, y: 30 }, { x: 128, y: 30 }, { x: 200, y: 30 }, { x: 200, y: 200 }],
+  ];
+  assert.equal(countRouteConflicts(shared), 0, ' overlapping trunk near the shared port is not a conflict');
+  const middle = [
+    [{ x: 100, y: 30 }, { x: 300, y: 30 }],
+    [{ x: 100, y: 30 }, { x: 300, y: 30 }],
+  ];
+  assert.ok(countRouteConflicts(middle) > 0, ' long mid-route overlap still counts');
 });
 
-test('connectors in one routing batch spread fan-out ports and avoid overlapping routes', () => {
+test('connectors in one routing batch share fan-out ports instead of scattering anchors', () => {
   const { countRouteConflicts } = loadModule('packages/core/src/core/connector-routing.ts');
   const { app, connector: { Connector, syncConnectors }, makeNode } = createConnectorRuntime();
   const a = makeNode('a', 0, 0, 100, 60);
@@ -844,11 +841,12 @@ test('connectors in one routing batch spread fan-out ports and avoid overlapping
   const e1 = c1.getLastEndpoints();
   const e2 = c2.getLastEndpoints();
   assert.ok(e1 && e2);
-  assert.ok(
-    e1.from.side !== e2.from.side || Math.abs(e1.from.percent - e2.from.percent) >= 0.2,
-    ' fan-out connectors spread their source ports',
+  assert.deepEqual(
+    { side: e1.from.side, percent: e1.from.percent },
+    { side: e2.from.side, percent: e2.from.percent },
+    ' fan-out connectors share their source port',
   );
-  assert.equal(countRouteConflicts([c1.getRoutePoints(), c2.getRoutePoints()]), 0);
+  assert.ok(countRouteConflicts([c1.getRoutePoints(), c2.getRoutePoints()]) <= 4, ' only a short shared trunk overlaps');
 });
 
 test('refineConnectorRoutes reduces wire conflicts and stays bounded on large canvases', () => {
@@ -867,6 +865,6 @@ test('refineConnectorRoutes reduces wire conflicts and stays bounded on large ca
   assert.equal(count, 2);
   const after = countRouteConflicts([first.getRoutePoints(), second.getRoutePoints()]);
   assert.ok(after <= before, ` refinement does not worsen conflicts (${before} -> ${after})`);
-  assert.ok(after <= 2, ' crossing wires settle into parallel lanes instead of a shared corridor');
+  assert.ok(after <= 4, ' crossing wires keep only a short shared trunk near ports');
   assert.equal(refineConnectorRoutes(app, { maxConnectors: 1 }), 0, ' global reflow is capped');
 });

@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Agent 批量绘制连线路由整理**：共享路由快照在每条连线更新后即时发布新路径与端口，同批后续连线不再只看到批开始时的旧快照；端口择优感知已占用端口使扇出连线分散锚点；A* 对已有连线的交叉与共线重叠均计入代价并生成 ±16px 并行通道车道；`AgentService` 在连线相关回合收尾调用 `refineConnectorRoutes()` 对本轮受影响连线做有上限（默认 64 条、2 轮）的局部冲突整理，按短连线优先重算并以 `countRouteConflicts` 择优保留，不触发万级画布全局重排。
+- **Agent 批量绘制连线路由整理与样式区分**：共享路由快照在每条连线更新后即时发布新路径与端口，同批后续连线不再只看到批开始时的旧快照；端口择优对同节点已占用端口给软加成，扇出连线共用端点形成主干后再分叉，A* 与冲突评分免除端口附近 32px 的共享主干重叠并按重叠长度加权，避免拆成大量平行线；A* 对交叉与共线重叠均计入代价并生成 ±16px 并行通道车道；`AgentService` 在连线相关回合收尾调用 `refineConnectorRoutes()` 对本轮受影响连线做有上限（默认 64 条、2 轮）的局部冲突整理。`create_flowchart` 按来源节点自动分配 6 色连线板，`connect_elements` / `set_style` 支持 `stroke` 与 `dash_pattern` 以区分重叠或交叉连线。
 - **Agent 绘制后自动布局护栏（按需局部执行）**：`AgentService` 仅在本轮创建/移动了节点时，把受影响的文档 ID 传给 `fix_layout`；`fix_layout` 只对目标节点及其邻近节点调用 `getBounds`，先用文档坐标做空间筛选（上限 240 个候选），并在 `findLayoutConflicts` 中用 x 轴扫描剪枝替代全量两两比较，无冲突时直接 no-op、不触发 `updateNodes`，最后才 `VIEW_FIT`。万级画布下不再每轮全量测量与 O(n²) 扫描。
 ：新增 `@leafer-flow/core/core/layout-rules`（统一 `MIN_NODE_GAP=28`、`TIGHT_GAP_THRESHOLD=20`、`OVERLAP_RATIO_THRESHOLD=0.05` 与文本尺寸估算、冲突检测/推开、分层布局纯函数）；`screenshot_check` 增加横向/纵向 `tight_spacing` error；新增 `fix_layout` 一键推开重叠与近距节点并重算相关连线端口，新增 `create_flowchart` 只传语义 `nodes/edges` 不传坐标即可生成无重叠流程图并返回 key→文档 ID；`SYSTEM_PROMPT` 与技能主路径改为优先使用两者。截图预览新增灯箱放大（滚轮缩放、拖拽平移、Esc 关闭，保留下载）。
 

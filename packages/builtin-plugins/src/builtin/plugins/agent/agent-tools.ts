@@ -90,6 +90,11 @@ const FLOWCHART_TOOLS: Set<string> = new Set<string>(
     .map((definition) => definition.tool),
 );
 
+/** Distinct calm strokes so overlapping wires from different sources stay traceable. */
+const CONNECTOR_STROKE_PALETTE = [
+  "#278bfe", "#f59e0b", "#10b981", "#8b5cf6", "#14b8a6", "#f43f5e",
+] as const;
+
 /** Prefer the rendered geometry (e.g. document wavy bottom) over declared node size. */
 function renderedNodeSize(editor: Editor, node: DocumentNode): { width: number; height: number } {
   const fallback = {
@@ -1025,7 +1030,7 @@ const AGENT_TOOLS: AgentTool[] = [
     name: "create_flowchart",
     category: "shape",
     mcp: {},
-    description: "按语义节点和连线一次生成流程图，无需计算坐标：内部按图形尺寸估算文本换行、自动分层布局并消解重叠，返回每个语义 key 对应的文档 ID。",
+    description: "按语义节点和连线一次生成流程图，无需计算坐标：内部按图形尺寸估算文本换行、自动分层布局并消解重叠，同来源连线共用端点并按来源配色区分，返回每个语义 key 对应的文档 ID。",
     parameters: {
       type: "object",
       properties: {
@@ -1118,9 +1123,19 @@ const AGENT_TOOLS: AgentTool[] = [
 
       const documentRouteType = editor.document.snapshot?.()?.settings?.connectorRouteType;
       const routeType = typeof documentRouteType === "string" ? documentRouteType : getConnectorRouteType();
+      const strokeBySource = new Map<string, string>();
+      let paletteIndex = 0;
+      for (const edge of edges) {
+        if (!strokeBySource.has(edge.from)) {
+          strokeBySource.set(edge.from, CONNECTOR_STROKE_PALETTE[paletteIndex++ % CONNECTOR_STROKE_PALETTE.length]);
+        }
+      }
       const edgeIds: string[] = [];
       for (const edge of edges) {
-        edgeIds.push(editor.documentCommands.connectNodes(idsByKey[edge.from], idsByKey[edge.to], { routeType }));
+        edgeIds.push(editor.documentCommands.connectNodes(idsByKey[edge.from], idsByKey[edge.to], {
+          routeType,
+          stroke: strokeBySource.get(edge.from),
+        }));
       }
       return JSON.stringify({
         message: `已生成 ${layoutNodes.length} 个节点、${edgeIds.length} 条连线的流程图`,
@@ -1217,6 +1232,11 @@ const AGENT_TOOLS: AgentTool[] = [
           type: "number",
           description: "边框宽度",
         },
+        dash_pattern: {
+          type: "array",
+          items: { type: "number" },
+          description: "连线虚线样式（如 [8, 6]；空数组为实线），用于区分不同分支连线",
+        },
         opacity: {
           type: "number",
           description: "透明度（0-1）",
@@ -1262,6 +1282,7 @@ const AGENT_TOOLS: AgentTool[] = [
         "fill",
         "stroke",
         "stroke_width",
+        "dash_pattern",
         "opacity",
         "corner_radius",
       ];
@@ -1597,6 +1618,15 @@ const AGENT_TOOLS: AgentTool[] = [
           type: "string",
           description: "目标节点的文档 ID",
         },
+        stroke: {
+          type: "string",
+          description: "连线颜色（可选，用于区分不同分支）",
+        },
+        dash_pattern: {
+          type: "array",
+          items: { type: "number" },
+          description: "连线虚线样式（可选，如 [8, 6]）",
+        },
       },
       required: ["from", "to"],
     },
@@ -1620,7 +1650,11 @@ const AGENT_TOOLS: AgentTool[] = [
       ) throw new Error("两个节点的边界重叠，请先使用 set_style 调整位置后再连接。");
       const documentRouteType = editor.document.snapshot?.()?.settings?.connectorRouteType;
       const routeType = typeof documentRouteType === "string" ? documentRouteType : getConnectorRouteType();
-      const edgeId = editor.documentCommands.connectNodes(fromId, toId, { routeType });
+      const edgeId = editor.documentCommands.connectNodes(fromId, toId, {
+        routeType,
+        ...(typeof args.stroke === "string" ? { stroke: args.stroke } : {}),
+        ...(Array.isArray(args.dash_pattern) ? { dashPattern: args.dash_pattern } : {}),
+      });
       return JSON.stringify({ id: edgeId, from: fromId, to: toId, routeType });
     },
   },

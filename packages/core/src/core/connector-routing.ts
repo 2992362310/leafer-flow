@@ -37,6 +37,8 @@ const DEFAULT_OVERLAP_COST = 260;
 /** Parallel lane offset around existing wires so A* has a channel to shift onto. */
 const ROUTE_CHANNEL_OFFSET = 16;
 const MAX_CHANNEL_COORDS = 24;
+/** Overlap near a port is a shared trunk, not visual clutter; only diverge beyond it. */
+const SHARED_TRUNK_LENGTH = 32;
 
 /** Inflate a bounds rect by a margin (used for hug detection and clearance padding). */
 export function inflateBounds(bounds: RoutingBounds, margin: number): RoutingBounds {
@@ -392,14 +394,13 @@ export function routeAroundObstacles(
       }
       const row = ys.indexOf(y);
       if (row >= 0 && row < height) {
-        const xMin = Math.min(a.x, b.x);
-        const xMax = Math.max(a.x, b.x);
+        const xMin = Math.min(a.x, b.x) + SHARED_TRUNK_LENGTH;
+        const xMax = Math.max(a.x, b.x) - SHARED_TRUNK_LENGTH;
         const firstColumn = Math.max(0, upperBound(xs, xMin) - 1);
         const lastColumn = Math.min(width - 2, lowerBound(xs, xMax) - 1);
         for (let column = firstColumn; column <= lastColumn; column++) {
-          if (xs[column] < xMax - 1e-6 && xs[column + 1] > xMin + 1e-6) {
-            overlapH[column + row * (width - 1)]++;
-          }
+          const mid = (xs[column] + xs[column + 1]) / 2;
+          if (mid > xMin && mid < xMax) overlapH[column + row * (width - 1)]++;
         }
       }
     } else {
@@ -417,14 +418,13 @@ export function routeAroundObstacles(
       }
       const column = xs.indexOf(x);
       if (column >= 0 && column < width) {
-        const yMin = Math.min(a.y, b.y);
-        const yMax = Math.max(a.y, b.y);
+        const yMin = Math.min(a.y, b.y) + SHARED_TRUNK_LENGTH;
+        const yMax = Math.max(a.y, b.y) - SHARED_TRUNK_LENGTH;
         const firstRow = Math.max(0, upperBound(ys, yMin) - 1);
         const lastRow = Math.min(height - 2, lowerBound(ys, yMax) - 1);
         for (let row = firstRow; row <= lastRow; row++) {
-          if (ys[row] < yMax - 1e-6 && ys[row + 1] > yMin + 1e-6) {
-            overlapV[column + row * width]++;
-          }
+          const mid = (ys[row] + ys[row + 1]) / 2;
+          if (mid > yMin && mid < yMax) overlapV[column + row * width]++;
         }
       }
     }
@@ -574,16 +574,44 @@ function strictlyCross(a: IPointData, b: IPointData, c: IPointData, d: IPointDat
   return (c1 > 0) !== (c2 > 0) && (c3 > 0) !== (c4 > 0);
 }
 
-function runsCollinearly(a: IPointData, b: IPointData, c: IPointData, d: IPointData): boolean {
-  if (a.y === b.y && c.y === d.y && a.y === c.y) {
-    return Math.min(a.x, b.x) < Math.max(c.x, d.x) - 1e-6
-      && Math.max(a.x, b.x) > Math.min(c.x, d.x) + 1e-6;
-  }
-  if (a.x === b.x && c.x === d.x && a.x === c.x) {
-    return Math.min(a.y, b.y) < Math.max(c.y, d.y) - 1e-6
-      && Math.max(a.y, b.y) > Math.min(c.y, d.y) + 1e-6;
-  }
-  return false;
+function isWithinTrunk(lo: number, hi: number, start: number, end: number): boolean {
+  const min = Math.min(start, end);
+  const max = Math.max(start, end);
+  return (lo >= min - 1e-6 && hi <= min + SHARED_TRUNK_LENGTH + 1e-6)
+    || (lo >= max - SHARED_TRUNK_LENGTH - 1e-6 && hi <= max + 1e-6);
+}
+
+/** Weighted cost of a collinear overlap: fixed penalty plus length, so shorter shared trunks win. */
+function collinearOverlapCost(
+  axis: "x" | "y",
+  a: IPointData,
+  b: IPointData,
+  c: IPointData,
+  d: IPointData,
+  route: readonly IPointData[],
+  other: readonly IPointData[],
+): number {
+  const lo = Math.max(Math.min(a[axis], b[axis]), Math.min(c[axis], d[axis]));
+  const hi = Math.min(Math.max(a[axis], b[axis]), Math.max(c[axis], d[axis]));
+  const length = hi - lo;
+  if (length <= 1e-6) return 0;
+  // Shared stems leaving/entering the same port are intentional, not clutter.
+  const sharedTrunk = isWithinTrunk(lo, hi, route[0][axis], route[route.length - 1][axis])
+    && isWithinTrunk(lo, hi, other[0][axis], other[other.length - 1][axis]);
+  return sharedTrunk ? 0 : 3 + length / SHARED_TRUNK_LENGTH;
+}
+
+function overlapCost(
+  a: IPointData,
+  b: IPointData,
+  c: IPointData,
+  d: IPointData,
+  route: readonly IPointData[],
+  other: readonly IPointData[],
+): number {
+  if (a.y === b.y && c.y === d.y && a.y === c.y) return collinearOverlapCost("x", a, b, c, d, route, other);
+  if (a.x === b.x && c.x === d.x && a.x === c.x) return collinearOverlapCost("y", a, b, c, d, route, other);
+  return 0;
 }
 
 function routeBox(points: readonly IPointData[]): RoutingBounds {
@@ -616,7 +644,7 @@ function conflictsFrom(
     for (let ai = 1; ai < route.length; ai++) {
       for (let bi = 1; bi < b.length; bi++) {
         if (strictlyCross(route[ai - 1], route[ai], b[bi - 1], b[bi])) conflicts += 2;
-        else if (runsCollinearly(route[ai - 1], route[ai], b[bi - 1], b[bi])) conflicts += 3;
+        else conflicts += overlapCost(route[ai - 1], route[ai], b[bi - 1], b[bi], route, b);
       }
     }
   }

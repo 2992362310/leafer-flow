@@ -168,6 +168,14 @@ type SharedRoutingData = {
   routes: Array<{ connector: Connector; points: IPointData[]; bounds: RoutingBounds; ports?: RoutePorts }>;
 };
 
+function readRoutePorts(connector: Connector): RoutePorts | undefined {
+  const endpoints = connector.getLastEndpoints();
+  return endpoints ? {
+    from: { node: endpoints.from.node, side: endpoints.from.side, percent: endpoints.from.percent },
+    to: { node: endpoints.to.node, side: endpoints.to.side, percent: endpoints.to.percent },
+  } : undefined;
+}
+
 const ROUTE_GRID_SIZE = 160;
 const MAX_INDEX_CELLS_PER_NODE = 64;
 const MAX_QUERY_CELLS = 512;
@@ -258,7 +266,7 @@ function collectSharedRoutingData(app: App): SharedRoutingData {
       if (node instanceof Connector) {
         const points = node.getRoutePoints();
         if (points.length >= 2) {
-          routes.push({ connector: node, points, bounds: boundsOfPoints(points) });
+          routes.push({ connector: node, points, bounds: boundsOfPoints(points), ports: readRoutePorts(node) });
         }
         continue;
       } else if (node.visible !== false && node.name !== "连接线标签") {
@@ -313,12 +321,8 @@ function updateSharedRoute(app: App, connector: Connector) {
   if (!data) return;
   const points = connector.getRoutePoints();
   if (points.length < 2) return;
-  const endpoints = connector.getLastEndpoints();
-  const ports: RoutePorts | undefined = endpoints ? {
-    from: { node: endpoints.from.node, side: endpoints.from.side, percent: endpoints.from.percent },
-    to: { node: endpoints.to.node, side: endpoints.to.side, percent: endpoints.to.percent },
-  } : undefined;
   const entry = data.routes.find((item) => item.connector === connector);
+  const ports = readRoutePorts(connector);
   if (entry) {
     entry.points = points;
     entry.bounds = boundsOfPoints(points);
@@ -942,8 +946,8 @@ export class Connector extends Group {
     return this.getNearbyRoutes(data, area).map(({ points }) => points);
   }
 
-  /** Ports already occupied by nearby connectors on the same endpoints. */
-  private getUsedPorts(data: SharedRoutingData, area: RoutingBounds): { from: ConnectorPort[]; to: ConnectorPort[] } {
+  /** Nearby ports on the same endpoints, used as a soft bonus to keep a shared trunk. */
+  private getSharedPorts(data: SharedRoutingData, area: RoutingBounds): { from: ConnectorPort[]; to: ConnectorPort[] } {
     const from: ConnectorPort[] = [];
     const to: ConnectorPort[] = [];
     for (const { ports } of this.getNearbyRoutes(data, area)) {
@@ -1063,7 +1067,7 @@ export class Connector extends Group {
           padding: this.options.padding,
           obstacles: this.getRoutingObstacles(routingData, routeArea),
           avoidRoutes: this.getRoutingAvoidRoutes(routingData, routeArea),
-          usedPorts: this.getUsedPorts(routingData, routeArea),
+          sharedPorts: this.getSharedPorts(routingData, routeArea),
           fromSides: fromAuto ? undefined : [fromOption!.side as ConnectorSide],
           toSides: toAuto ? undefined : [toOption!.side as ConnectorSide],
           fromPercents: getConstrainedPercents(this.fromNode)
@@ -1144,7 +1148,7 @@ export class Connector extends Group {
               padding: this.options.padding,
               obstacles: this.getRoutingObstacles(routingData, routeArea),
               avoidRoutes: this.getRoutingAvoidRoutes(routingData, routeArea),
-              usedPorts: this.getUsedPorts(routingData, routeArea),
+              sharedPorts: this.getSharedPorts(routingData, routeArea),
               fromSides: nodeIsFrom ? undefined : [pointSide],
               toSides: nodeIsFrom ? [pointSide] : undefined,
               fromPercents: nodeIsFrom ? getConstrainedPercents(node) : [0.5],

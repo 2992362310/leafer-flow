@@ -1620,6 +1620,8 @@ test('create_flowchart builds layered nodes and connectors from semantic keys wi
   assert.deepEqual(result.edgeIds, ['edge-1', 'edge-2']);
   assert.deepEqual(edges.map((edge) => `${edge.from}->${edge.to}`), ['node-0->node-1', 'node-1->node-2']);
   assert.equal(edges[0].options.routeType, 'orthogonal');
+  assert.ok(edges[0].options.stroke && edges[1].options.stroke, ' connectors receive stroke colors');
+  assert.notEqual(edges[0].options.stroke, edges[1].options.stroke, ' different sources get distinct colors');
   assert.equal(specs.length, 3);
   assert.ok(specs[1].height > specs[0].height, 'long text expands the node height');
   const { findLayoutConflicts } = loadModule('packages/core/src/core/layout-rules.ts');
@@ -1733,6 +1735,62 @@ test('fix_layout scopes rendered measurements to nearby nodes on large canvases'
   const rules = loadModule('packages/core/src/core/layout-rules.ts');
   const boxes = nodes.map((node, index) => ({ id: node.id, x: index * 200, y: 0, width: 120, height: 60 }));
   assert.equal(rules.findLayoutConflicts(boxes, 28).length, 0);
+});
+
+test('agents can style connectors by source and dash pattern to distinguish overlapping wires', async () => {
+  const { getAgentTools, validateToolArguments } = loadAgentTools();
+  const tools = getAgentTools();
+  const createFlowchart = tools.find(tool => tool.name === 'create_flowchart');
+  const connectElements = tools.find(tool => tool.name === 'connect_elements');
+  const setStyle = tools.find(tool => tool.name === 'set_style');
+  const edges = [];
+  const editor = {
+    app: { editor: { list: [] } },
+    document: {
+      snapshot: () => ({ settings: {}, nodes: [], edges: [{ id: 'edge-1' }] }),
+      getNode: id => (id.startsWith('node-') ? { id } : undefined),
+    },
+    createShapes: (items) => items.map((_, index) => ({ id: `node-${index}` })),
+    renderer: {
+      getId: element => element.id,
+      getNode: id => ({
+        getBounds: () => ({ x: id === 'node-0' ? 0 : 300, y: id === 'node-3' ? 200 : 0, width: 100, height: 60 }),
+      }),
+    },
+    documentCommands: {
+      connectNodes(from, to, options) {
+        edges.push({ from, to, options });
+        return `edge-${edges.length}`;
+      },
+    },
+    commands: {
+      async execute(id, payload) {
+        assert.equal(id, 'document.presentation.update');
+        return { success: true, message: payload.patch.dash_pattern ? 'dashed' : 'plain' };
+      },
+    },
+  };
+  const args = {
+    nodes: [{ key: 'a' }, { key: 'b' }, { key: 'c' }, { key: 'd' }],
+    edges: [
+      { from: 'a', to: 'b' },
+      { from: 'a', to: 'c' },
+      { from: 'b', to: 'd' },
+    ],
+  };
+  createFlowchart.execute(editor, args);
+  assert.equal(edges[0].options.stroke, edges[1].options.stroke, ' fan-out from one source shares a color');
+  assert.notEqual(edges[0].options.stroke, edges[2].options.stroke, ' different branches differ in color');
+
+  const connectArgs = { from: 'node-0', to: 'node-3', stroke: '#f43f5e', dash_pattern: [8, 6] };
+  validateToolArguments(connectElements, connectArgs);
+  connectElements.execute(editor, connectArgs);
+  assert.equal(edges[3].options.stroke, '#f43f5e');
+  assert.deepEqual(edges[3].options.dashPattern, [8, 6]);
+
+  const styleArgs = { ids: ['edge-1'], dash_pattern: [4, 4], stroke: '#10b981' };
+  validateToolArguments(setStyle, styleArgs);
+  assert.equal(await setStyle.execute(editor, styleArgs), 'dashed');
 });
 
 test('agent refines local connector routes after a connector turn', async () => {
