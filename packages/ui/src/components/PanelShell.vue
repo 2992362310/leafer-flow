@@ -112,6 +112,11 @@ const rootClass = computed(() => [
   isFloat.value ? "z-20 rounded-xl" : "z-50 rounded-2xl",
 ]);
 
+/** Never force a panel to the top just because expanding would overflow the bottom. */
+const floatMaxHeight = computed(() =>
+  `min(${resolvedSizing.value.floatMaxHeight}, calc(100dvh - ${panel.position.value.y}px - 16px))`,
+);
+
 const rootStyle = computed(() => {
   if (isFlyout.value) {
     return {
@@ -137,7 +142,7 @@ const rootStyle = computed(() => {
         : resolvedSizing.value.floatHeight
       : undefined,
     maxWidth: "calc(100vw - 2rem)",
-    maxHeight: resolvedSizing.value.floatMaxHeight,
+    maxHeight: floatMaxHeight.value,
   } as const;
 });
 

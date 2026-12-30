@@ -415,6 +415,22 @@ test('draggable boundary modes clamp or snap only when configured', () => {
   measured.move(100, 5000);
   measured.release();
   assert.equal(measured.position.value.y, 800 - 110 - 8, ' 短面板按实际高度贴到视口底部，不被静态 snapHeight 卡住');
+
+  const tallPanel = createRuntime({
+    initialX: 100,
+    initialY: 100,
+    panelWidth: 400,
+    panelHeight: 672,
+    rightInset: 96,
+    clampYOnDragEnd: false,
+  });
+  tallPanel.press(100, 100);
+  tallPanel.move(5000, 300);
+  tallPanel.release();
+  assert.equal(tallPanel.position.value.y, 300, ' 高面板拖到下方后松手不会被顶回顶部吸顶');
+  assert.equal(tallPanel.position.value.x, 1200 - 400 - 96 - 8, ' 仍保护右侧停靠栏');
+  tallPanel.clampToViewport('x');
+  assert.equal(tallPanel.position.value.y, 300, ' 折叠/展开时的横向校正不改变纵向位置');
 });
 
 test('undocking a panel from the rail clears the dock rail instead of sticking to it', async () => {
