@@ -1,10 +1,11 @@
 import type Editor from "@leafer-flow/core/editor";
 import { collectSelectableItems } from "@leafer-flow/core/utils/selection";
+import { MIN_NODE_GAP, OVERLAP_RATIO_THRESHOLD, TIGHT_GAP_THRESHOLD } from "@leafer-flow/core/core/layout-rules";
 import type { IUI } from "leafer";
 
 export interface VisualIssue {
   severity: "error" | "warning";
-  code: "empty_canvas" | "blank_screenshot" | "invalid_bounds" | "overlap";
+  code: "empty_canvas" | "blank_screenshot" | "invalid_bounds" | "overlap" | "tight_spacing";
   ids: string[];
   message: string;
   suggestion: string;
@@ -34,7 +35,6 @@ interface RenderedElement {
 }
 
 const MAX_ISSUES = 20;
-const MIN_OVERLAP_RATIO = 0.05;
 const MAX_ABS_COORDINATE = 1_000_000;
 const MAX_CANVAS_PIXELS = 100_000_000;
 const INK_SAMPLE_GRID = 96;
@@ -103,23 +103,48 @@ export function checkRenderedCanvas(editor: Editor): { checked: number; issues: 
     const aRight = a.bounds.x + a.bounds.width;
     for (let other = index + 1; other < sorted.length && issues.length < MAX_ISSUES; other++) {
       const b = sorted[other];
-      if (b.bounds.x >= aRight) break;
+      // Nodes are sorted by x; once b starts beyond the tight-spacing window,
+      // no later node can be close to a on either axis.
+      if (b.bounds.x > aRight + TIGHT_GAP_THRESHOLD) break;
       const overlapW = Math.min(aRight, b.bounds.x + b.bounds.width)
         - Math.max(a.bounds.x, b.bounds.x);
       const overlapH = Math.min(a.bounds.y + a.bounds.height, b.bounds.y + b.bounds.height)
         - Math.max(a.bounds.y, b.bounds.y);
-      if (overlapW <= 0 || overlapH <= 0) continue;
+      const gapX = Math.max(a.bounds.x - (b.bounds.x + b.bounds.width), b.bounds.x - aRight);
+      const gapY = Math.max(a.bounds.y - (b.bounds.y + b.bounds.height), b.bounds.y - (a.bounds.y + a.bounds.height));
+      const gap = Math.max(gapX, gapY);
+      if (overlapW <= 0 || overlapH <= 0) {
+        if (gap >= TIGHT_GAP_THRESHOLD) continue;
+        issues.push({
+          severity: "error",
+          code: "tight_spacing",
+          ids: [a.id, b.id],
+          message: `元素 ${a.id} 与 ${b.id} ${gapX >= gapY ? "横向" : "纵向"}间距仅 ${Math.max(0, Math.round(gap))}px`,
+          suggestion: `调用 fix_layout 自动拉开到至少 ${MIN_NODE_GAP}px，或用 set_style 调整 x/y。`,
+        });
+        continue;
+      }
       const small = Math.min(a.bounds.width * a.bounds.height, b.bounds.width * b.bounds.height);
       const ratio = small > 0 ? (overlapW * overlapH) / small : 0;
-      if (ratio < MIN_OVERLAP_RATIO) continue;
       // Parent/child containment is rare; only walk the ancestor chain for real overlaps.
       if (isAncestor(a.item, b.item) || isAncestor(b.item, a.item)) continue;
+      if (ratio >= OVERLAP_RATIO_THRESHOLD) {
+        issues.push({
+          severity: "error",
+          code: "overlap",
+          ids: [a.id, b.id],
+          message: `元素 ${a.id} 与 ${b.id} 重叠约 ${Math.round(ratio * 100)}%`,
+          suggestion: `调用 fix_layout 自动错开（最小间距 ${MIN_NODE_GAP}px），或用 set_style 逐个调整 x/y。`,
+        });
+        continue;
+      }
+      if (gap >= TIGHT_GAP_THRESHOLD) continue;
       issues.push({
         severity: "error",
-        code: "overlap",
+        code: "tight_spacing",
         ids: [a.id, b.id],
-        message: `元素 ${a.id} 与 ${b.id} 重叠约 ${Math.round(ratio * 100)}%`,
-        suggestion: "按渲染包围盒宽高加至少 28px 间距，用 set_style 逐个错开 x/y，或先 align/distribute 整理布局后再连接。",
+        message: `元素 ${a.id} 与 ${b.id} ${gapX >= gapY ? "横向" : "纵向"}间距仅 ${Math.max(0, Math.round(gap))}px`,
+        suggestion: `调用 fix_layout 自动拉开到至少 ${MIN_NODE_GAP}px，或用 set_style 调整 x/y。`,
       });
     }
   }

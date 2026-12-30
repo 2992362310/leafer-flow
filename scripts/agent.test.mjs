@@ -510,6 +510,8 @@ test('agent drawing guidance inspects context and does not default to templates'
   assert.match(systemPrompt, /不要为了“了解画布”或“复查刚做的操作”重复调用 get_canvas_info/);
   assert.match(systemPrompt, /只修复差异，不重复已成功的工具/);
   assert.match(systemPrompt, /模板不是默认方式/);
+  assert.match(systemPrompt, /create_flowchart/);
+  assert.match(systemPrompt, /fix_layout/);
   assert.doesNotMatch(systemPrompt, /流程图优先使用 insert_template/);
   const { getAgentSkills } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-skills.ts');
   const workflow = getAgentSkills().find(skill => skill.name === 'create_flowchart');
@@ -1558,4 +1560,107 @@ test('shape creation tools use per-shape library defaults and non-overlapping sp
   assert.equal(batch[0].y, 100);
   assert.equal(batch[1].y, 210);
   assert.equal(batch[0].height, 82);
+});
+
+test('layout rules estimate text height, detect conflicts and relax positions', () => {
+  const rules = loadModule('packages/core/src/core/layout-rules.ts');
+  const short = rules.estimateNodeSize({ width: 132, height: 72, text: '开始' });
+  const long = rules.estimateNodeSize({ width: 132, height: 72, text: '审核是否通过，需要较长文本换行显示' });
+  assert.equal(short.height, 72);
+  assert.ok(long.height > short.height);
+  const boxes = [
+    { id: 'a', x: 0, y: 0, width: 120, height: 60 },
+    { id: 'b', x: 100, y: 10, width: 120, height: 60 },
+  ];
+  assert.equal(rules.findLayoutConflicts(boxes, 28).length, 1);
+  const relaxed = rules.resolveLayoutConflicts(boxes, 28);
+  assert.equal(rules.findLayoutConflicts(boxes.map((box) => ({ ...box, ...relaxed.get(box.id) })), 28).length, 0);
+  const layered = rules.computeLayeredLayout(
+    [{ id: 'a', width: 120, height: 60 }, { id: 'b', width: 120, height: 60 }, { id: 'c', width: 120, height: 60 }],
+    [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }],
+    { direction: 'TB', gap: 40 },
+  );
+  assert.ok(layered.get('b').y >= layered.get('a').y + 60 + 40);
+  assert.ok(layered.get('c').y >= layered.get('b').y + 60 + 40);
+});
+
+test('create_flowchart builds layered nodes and connectors from semantic keys without coordinates', () => {
+  const { getAgentTools, validateToolArguments } = loadAgentTools();
+  const createFlowchart = getAgentTools().find(tool => tool.name === 'create_flowchart');
+  const specs = [];
+  const edges = [];
+  const editor = {
+    document: { snapshot: () => ({ settings: {} }) },
+    createShapes(items) {
+      specs.push(...items);
+      return items.map((_, index) => ({ id: `node-${index}` }));
+    },
+    renderer: { getId: element => element.id },
+    documentCommands: {
+      connectNodes(from, to, options) {
+        edges.push({ from, to, options });
+        return `edge-${edges.length}`;
+      },
+    },
+  };
+  const args = {
+    nodes: [
+      { key: 'start', text: '开始', shape: 'flow_start_end' },
+      { key: 'check', text: '审核是否通过，需要较长文本换行显示', shape: 'flow_decision' },
+      { key: 'end', text: '结束', shape: 'flow_start_end' },
+    ],
+    edges: [{ from: 'start', to: 'check' }, { from: 'check', to: 'end' }],
+    direction: 'TB',
+  };
+  validateToolArguments(createFlowchart, args);
+  assert.throws(() => validateToolArguments(createFlowchart, { ...args, nodes: [{ key: 'a', unknown: 1 }] }), /未知参数/);
+  assert.throws(() => validateToolArguments(createFlowchart, { ...args, nodes: [{ text: 'missing key' }] }), /缺少参数/);
+  const result = JSON.parse(createFlowchart.execute(editor, args));
+  assert.deepEqual(result.nodeIds, { start: 'node-0', check: 'node-1', end: 'node-2' });
+  assert.deepEqual(result.edgeIds, ['edge-1', 'edge-2']);
+  assert.deepEqual(edges.map((edge) => `${edge.from}->${edge.to}`), ['node-0->node-1', 'node-1->node-2']);
+  assert.equal(edges[0].options.routeType, 'orthogonal');
+  assert.equal(specs.length, 3);
+  assert.ok(specs[1].height > specs[0].height, 'long text expands the node height');
+  const { findLayoutConflicts } = loadModule('packages/core/src/core/layout-rules.ts');
+  assert.equal(findLayoutConflicts(specs.map((spec, index) => ({ id: `node-${index}`, ...spec })), 28).length, 0);
+  assert.throws(() => createFlowchart.execute(editor, { ...args, edges: [{ from: 'start', to: 'missing' }] }), /key 不存在/);
+  assert.throws(() => createFlowchart.execute(editor, { ...args, nodes: [{ key: 'a' }, { key: 'a' }] }), /key 不能重复/);
+});
+
+test('fix_layout resolves overlaps and tight spacing in one transaction and resets connector ports', () => {
+  const { getAgentTools } = loadAgentTools();
+  const fixLayout = getAgentTools().find(tool => tool.name === 'fix_layout');
+  const patches = [];
+  const reset = [];
+  const nodes = [
+    { id: 'a', type: 'Group', version: 1, data: { x: 0, y: 0, width: 120, height: 60 }, children: [] },
+    { id: 'b', type: 'Group', version: 1, data: { x: 110, y: 0, width: 120, height: 60 }, children: [] },
+    { id: 'c', type: 'Group', version: 1, data: { x: 0, y: 70, width: 120, height: 60 }, children: [] },
+  ];
+  const editor = {
+    document: {
+      snapshot: () => ({
+        nodes,
+        edges: [{ id: 'e1', from: { nodeId: 'a', port: { side: 'auto', percent: 0.5 } }, to: { nodeId: 'b', port: { side: 'auto', percent: 0.5 } } }],
+      }),
+    },
+    renderer: { getNode: () => undefined },
+    documentCommands: {
+      updateNodes(next) {
+        patches.push(next);
+        for (const node of nodes) Object.assign(node.data, next[node.id] ?? {});
+      },
+      resetConnectorPorts(ids) { reset.push(ids); return ids.length; },
+    },
+  };
+  const result = JSON.parse(fixLayout.execute(editor, {}));
+  assert.equal(patches.length, 1);
+  assert.equal(result.movedCount, Object.keys(patches[0]).length);
+  assert.deepEqual(reset, [['e1']]);
+  const { findLayoutConflicts } = loadModule('packages/core/src/core/layout-rules.ts');
+  const updated = nodes.map((node) => ({ id: node.id, x: node.data.x, y: node.data.y, ...(patches[0][node.id] ?? {}), width: node.data.width, height: node.data.height }));
+  assert.equal(findLayoutConflicts(updated, 28).length, 0);
+  const clean = JSON.parse(fixLayout.execute(editor, {}));
+  assert.equal(clean.movedCount, 0);
 });

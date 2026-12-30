@@ -97,6 +97,67 @@ function downloadScreenshot() {
   document.body.removeChild(link);
 }
 
+const screenshotLightbox = ref(false);
+const screenshotZoom = ref(1);
+const screenshotPan = ref({ x: 0, y: 0 });
+let lightboxDrag: { x: number; y: number; panX: number; panY: number } | null = null;
+
+function openScreenshotLightbox() {
+  if (!lastScreenshot.value) return;
+  screenshotZoom.value = 1;
+  screenshotPan.value = { x: 0, y: 0 };
+  screenshotLightbox.value = true;
+}
+
+function closeScreenshotLightbox() {
+  screenshotLightbox.value = false;
+  lightboxDrag = null;
+}
+
+function setScreenshotZoom(next: number) {
+  screenshotZoom.value = Math.min(4, Math.max(0.5, Number(next.toFixed(2))));
+  if (screenshotZoom.value === 1) screenshotPan.value = { x: 0, y: 0 };
+}
+
+function onScreenshotWheel(event: WheelEvent) {
+  event.preventDefault();
+  setScreenshotZoom(screenshotZoom.value * (event.deltaY < 0 ? 1.15 : 1 / 1.15));
+}
+
+function onLightboxPointerDown(event: PointerEvent) {
+  lightboxDrag = { x: event.clientX, y: event.clientY, panX: screenshotPan.value.x, panY: screenshotPan.value.y };
+  (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+}
+
+function onLightboxPointerMove(event: PointerEvent) {
+  if (!lightboxDrag) return;
+  screenshotPan.value = {
+    x: lightboxDrag.panX + event.clientX - lightboxDrag.x,
+    y: lightboxDrag.panY + event.clientY - lightboxDrag.y,
+  };
+}
+
+function onLightboxPointerUp() {
+  lightboxDrag = null;
+}
+
+function onLightboxKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape" && screenshotLightbox.value) closeScreenshotLightbox();
+}
+
+watch(screenshotLightbox, (open) => {
+  if (typeof window === "undefined") return;
+  if (open) window.addEventListener("keydown", onLightboxKeydown, true);
+  else window.removeEventListener("keydown", onLightboxKeydown, true);
+});
+
+onUnmounted(() => {
+  if (typeof window !== "undefined") window.removeEventListener("keydown", onLightboxKeydown, true);
+  screenshotLightbox.value = false;
+  lightboxDrag = null;
+});
+
+
 /** Canvas lock: active while the agent runs, unless disabled in settings or user-released. */
 watch(isBusy, (busy) => setAgentRunActive(busy), { immediate: true });
 watch(
@@ -279,9 +340,10 @@ function handleKeydown(e: KeyboardEvent) {
             />
           </div>
           <div v-if="lastScreenshot" class="agent-screenshot-preview" role="status">
-            <img :src="lastScreenshot.dataUrl" alt="画布自校验截图" @click="downloadScreenshot" />
+            <img :src="lastScreenshot.dataUrl" alt="画布自校验截图" title="点击放大查看" @click="openScreenshotLightbox" />
             <div class="agent-screenshot-meta">
               <span>画布自校验截图 · {{ lastScreenshot.width }}×{{ lastScreenshot.height }}</span>
+              <button title="放大查看" @click="openScreenshotLightbox">放大</button>
               <button title="下载截图" @click="downloadScreenshot">下载</button>
               <button title="关闭预览" aria-label="关闭预览" @click="lastScreenshot = null">×</button>
             </div>
@@ -319,6 +381,40 @@ function handleKeydown(e: KeyboardEvent) {
       </Transition>
     </div>
   </div>
+  <Teleport to="body">
+    <div
+      v-if="screenshotLightbox && lastScreenshot"
+      class="agent-screenshot-lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label="画布自校验截图放大预览"
+      @click.self="closeScreenshotLightbox"
+    >
+      <div class="agent-screenshot-lightbox-bar">
+        <span>画布自校验截图 · {{ lastScreenshot.width }}×{{ lastScreenshot.height }} · {{ Math.round(screenshotZoom * 100) }}%</span>
+        <button title="缩小" @click="setScreenshotZoom(screenshotZoom / 1.25)">−</button>
+        <button title="重置缩放" @click="setScreenshotZoom(1)">100%</button>
+        <button title="放大" @click="setScreenshotZoom(screenshotZoom * 1.25)">+</button>
+        <button title="下载截图" @click="downloadScreenshot">下载</button>
+        <button title="关闭（Esc）" aria-label="关闭放大预览" @click="closeScreenshotLightbox">×</button>
+      </div>
+      <div
+        class="agent-screenshot-lightbox-stage"
+        @wheel="onScreenshotWheel"
+        @pointerdown="onLightboxPointerDown"
+        @pointermove="onLightboxPointerMove"
+        @pointerup="onLightboxPointerUp"
+        @pointercancel="onLightboxPointerUp"
+      >
+        <img
+          :src="lastScreenshot.dataUrl"
+          alt="画布自校验截图放大预览"
+          :style="{ transform: `translate(${screenshotPan.x}px, ${screenshotPan.y}px) scale(${screenshotZoom})` }"
+          draggable="false"
+        />
+      </div>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -658,6 +754,69 @@ function handleKeydown(e: KeyboardEvent) {
 }
 .agent-screenshot-meta button:hover {
   border-color: var(--agent-accent);
+}
+
+.agent-screenshot-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  background: rgba(15, 23, 42, 0.82);
+  color: #fff;
+}
+
+.agent-screenshot-lightbox-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: rgba(15, 23, 42, 0.92);
+  font-size: 12px;
+}
+
+.agent-screenshot-lightbox-bar span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-screenshot-lightbox-bar button {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 4px;
+  padding: 3px 9px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+}
+
+.agent-screenshot-lightbox-bar button:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.agent-screenshot-lightbox-stage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+
+.agent-screenshot-lightbox-stage:active {
+  cursor: grabbing;
+}
+
+.agent-screenshot-lightbox-stage img {
+  max-width: 94vw;
+  max-height: 88vh;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 4px;
+  transform-origin: center center;
+  user-select: none;
+  pointer-events: none;
 }
 
 .agent-composer-area {

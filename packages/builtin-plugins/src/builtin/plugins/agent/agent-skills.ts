@@ -2,14 +2,14 @@ const AGENT_SKILLS = [
     {
         name: "create_flowchart",
         description: "创建流程图、审批流程、BPMN 或架构图",
-        tools: ["get_canvas_info", "insert_template", "batch_create_shapes", "connect_elements", "screenshot_check", "zoom_fit"],
+        tools: ["get_canvas_info", "create_flowchart", "batch_create_shapes", "connect_elements", "insert_template", "fix_layout", "screenshot_check", "zoom_fit"],
         steps: [
             "基于本轮附带的实时快照理解已有内容与用户的业务步骤、分支和绘制范围；快照标记 truncated 或信息不足时再查询画布。步骤或分支缺失且无法从画布推断时才单独调用 ask_user，次要细节按合理默认直接执行，不要立即绘制通用模板。",
             "明确需求后简短说明节点、关系和布局思路并继续执行；不要为非关键细节反复询问。",
             "默认按用户的实际内容定制流程；仅在用户明确要求模板，或已确认预设节点和关系符合需求时使用 insert_template，不要凭主题相近套用模板或编造模板名。",
-            "同类节点优先 batch_create_shapes（省略宽高时按图形库默认尺寸，例如文档节点 132×82），相邻节点至少留 28px 间距；竖排设置 columns=1。",
-            "只用创建结果中的文档 ID 调用 connect_elements，不要用名称、序号或普通箭头替代连接；工具结果会返回实际采用的 routeType。",
-            "以工具返回与下一轮快照核对节点、连线和端点，调用 screenshot_check 做截图自校验；若报告存在空白、重叠或异常坐标，按报告中的文档 ID 修复后复查到无 error 级问题，最后 zoom_fit，且只报告工具实际完成的内容。",
+            "全新流程图优先一次调用 create_flowchart：nodes 用语义 key/text/shape 描述，edges 用 key 引用起止节点，不传坐标；工具按真实尺寸估算文本换行、分层布局并消解重叠，返回 key→文档 ID 映射。",
+            "仅在已有画布上追加零散同类节点时用 batch_create_shapes（省略宽高时按图形库默认尺寸，例如文档节点 132×82，相邻至少留 28px）；补连线只用文档 ID 调用 connect_elements，不要用名称、序号或普通箭头替代连接。",
+            "以工具返回与下一轮快照核对节点、连线和端点，调用 screenshot_check 做截图自校验；若报告存在重叠、间距过近或异常坐标，先调用 fix_layout 一键修复，必要时按报告 ID 用 set_style 微调后复查到无 error 级问题，最后 zoom_fit，且只报告工具实际完成的内容。",
         ],
     },
     {
@@ -28,14 +28,14 @@ const AGENT_SKILLS = [
     {
         name: "layout_diagram",
         description: "检查重叠、整理布局和连接节点",
-        tools: ["get_canvas_info", "search_elements", "set_style", "align", "distribute", "connect_elements", "screenshot_check"],
+        tools: ["get_canvas_info", "search_elements", "fix_layout", "set_style", "align", "distribute", "connect_elements", "screenshot_check"],
         steps: [
             "基于本轮快照中的位置与尺寸判断布局；快照 truncated 或需要精确坐标时再查询。布局方向不明确时按内容语义与现有画布排布选横向或纵向并直接执行，在回复中说明假设，不要为此提问。",
-            "使用实际渲染宽高加至少 28px 间隔计算位置，不要将多个节点设置到同一坐标；文档等波浪底形状的包围盒可能略大于名义高度。",
+            "节点重叠或横向/纵向间距过近时优先调用 fix_layout 一键推开（默认 gap 28px，可传 ids 限定范围），它按真实渲染包围盒计算并自动重算相关连线端口；无需逐个 set_style 推算坐标。",
             "set_style 的 x/y 是文档绝对坐标而非相对位移：批量平移时按每个目标的新坐标逐个设置，不要对多个 ids 传同一 x/y 造成重叠；只需对齐或等距分布时优先 align/distribute。",
             "align/distribute 操作当前选区，无法准确确定选区时不要调用。",
             "先移动节点再连接；connect_elements 自动计算最佳连接端点并沿用当前文档的默认 routeType，重叠报错时先修复位置。",
-            "连接不保证避开其他所有节点；复杂分支需预留分支通道、调整位置，结束前必须调用 screenshot_check 核对渲染态重叠与空白，按报告 ID 修复全部重叠 error 并复查通过，不要为简化布局改用不符合需求的模板。",
+            "连接不保证避开其他所有节点；复杂分支需预留分支通道、调整位置，结束前必须调用 screenshot_check 核对渲染态重叠、近距与空白，有 error 级问题先 fix_layout 再按报告 ID 微调并复查通过，不要为简化布局改用不符合需求的模板。",
         ],
     },
     {

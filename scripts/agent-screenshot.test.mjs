@@ -81,6 +81,26 @@ test('screenshot check detects small node overlaps and ignores connector boundin
   assert.equal(result.issues[0].ids.join(','), 'a,b');
 });
 
+test('screenshot check flags tight horizontal and vertical spacing as errors', () => {
+  const horizontal = checkRenderedCanvas(makeEditor([
+    makeElement('a', 0, 0, 100, 60),
+    makeElement('b', 112, 0, 100, 60), // 12px horizontal gap
+  ]));
+  assert.equal(horizontal.issues.length, 1);
+  assert.equal(horizontal.issues[0].code, 'tight_spacing');
+  assert.equal(horizontal.issues[0].severity, 'error');
+  assert.match(horizontal.issues[0].message, /横向间距仅 12px/);
+  assert.match(horizontal.issues[0].suggestion, /fix_layout/);
+
+  const vertical = checkRenderedCanvas(makeEditor([
+    makeElement('a', 0, 0, 100, 60),
+    makeElement('c', 0, 72, 100, 60), // 12px vertical gap
+  ]));
+  assert.equal(vertical.issues.length, 1);
+  assert.equal(vertical.issues[0].code, 'tight_spacing');
+  assert.match(vertical.issues[0].message, /纵向间距仅 12px/);
+});
+
 test('screenshot check captures viewport PNG, samples pixels and keeps base64 out of the report', async () => {
   const calls = [];
   let sampledPixels = 0;

@@ -10,6 +10,7 @@ const coreRequire = createRequire(new URL('../packages/core/package.json', impor
 /** Bare modules that tested source files may import; keep values in sync with packages/core/src/constants.ts. */
 const SHARED_DEPS = {
   vue: uiVue,
+  // Resolved lazily because loadModule relies on the compiler caches declared below.
   '@leafer-flow/core/constants': {
     ACTION_NAME: {
       VIEW_FIT: 'viewFit',
@@ -23,6 +24,13 @@ const SHARED_DEPS = {
   '@leafer-in/motion-path': {},
   '@leafer-in/motion-text': {},
 };
+Object.defineProperty(SHARED_DEPS, '@leafer-flow/core/core/layout-rules', {
+  get() {
+    if (!layoutRulesModule) layoutRulesModule = loadModule('packages/core/src/core/layout-rules.ts');
+    return layoutRulesModule;
+  },
+});
+let layoutRulesModule = null;
 let uiTransitionsModule = null;
 Object.defineProperty(SHARED_DEPS, './core/ui-transitions', {
   get() {

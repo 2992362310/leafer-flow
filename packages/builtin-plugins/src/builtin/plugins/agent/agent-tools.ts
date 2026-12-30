@@ -1,8 +1,15 @@
 import type Editor from "@leafer-flow/core/editor";
-import type { DocumentEdge, DocumentNode } from "@leafer-flow/core";
+import type { DocumentEdge, DocumentNode, JsonObject } from "@leafer-flow/core";
 import { ACTION_NAME } from "@leafer-flow/core/constants";
 import { toolDefinitions } from "@leafer-flow/core/tool-definitions";
 import { getConnectorRouteType } from "@leafer-flow/core/core/drawing-settings";
+import {
+  MIN_NODE_GAP,
+  computeLayeredLayout,
+  estimateNodeSize,
+  resolveLayoutConflicts,
+  type LayoutBox,
+} from "@leafer-flow/core/core/layout-rules";
 import { getTemplateStyle, templateMap } from "../../../templates/defs";
 import { insertTemplateFlow } from "../../../templates/insert";
 import { TemplateRegistry } from "../../templates/registry";
@@ -72,6 +79,33 @@ const SHAPE_SIZES: Record<string, { width: number; height: number }> = Object.fr
 
 function shapeDefaultSize(tool: string): { width: number; height: number } {
   return SHAPE_SIZES[tool] ?? { width: 120, height: 72 };
+}
+
+/** Shapes allowed in semantic flowchart generation (no freehand/arrow tools). */
+const FLOWCHART_TOOLS: Set<string> = new Set<string>(
+  toolDefinitions
+    .filter((definition) => definition.registration.type === "flow-node"
+      || (["draw_rect", "draw_circle", "draw_diamond", "draw_text", "draw_container"] as readonly string[]).includes(definition.tool))
+    .map((definition) => definition.tool),
+);
+
+/** Prefer the rendered geometry (e.g. document wavy bottom) over declared node size. */
+function renderedNodeSize(editor: Editor, node: DocumentNode): { width: number; height: number } {
+  const fallback = {
+    width: Number(node.data.width) || 120,
+    height: Number(node.data.height) || 72,
+  };
+  const runtime = editor.renderer?.getNode?.(node.id);
+  try {
+    const bounds = runtime?.getBounds?.("box", "page");
+    if (bounds && Number.isFinite(bounds.width) && Number.isFinite(bounds.height)
+      && bounds.width > 0 && bounds.height > 0) {
+      return { width: bounds.width, height: bounds.height };
+    }
+  } catch {
+    // Runtime may not have laid out yet; fall back to declared dimensions.
+  }
+  return fallback;
 }
 
 const TARGET_IDS_PARAMETER: ToolParameter = {
@@ -452,10 +486,12 @@ type ToolCategory =
   "file" | "edit" | "shape" | "layout" | "template" | "text" | "view" | "canvas" | "system" | "interaction";
 
 interface ToolParameter {
-  type: "string" | "number" | "integer" | "array" | "boolean";
+  type: "string" | "number" | "integer" | "array" | "boolean" | "object";
   description?: string;
   enum?: string[];
   items?: ToolParameter;
+  properties?: Record<string, ToolParameter>;
+  required?: string[];
   minimum?: number;
   maximum?: number;
   minItems?: number;
@@ -493,6 +529,17 @@ export function validateToolArguments(tool: AgentTool, args: Record<string, unkn
         throw new Error(`无效的数值参数: ${name}`);
     } else if (rule.type === "boolean") {
       if (typeof value !== "boolean") throw new Error(`无效的布尔参数: ${name}`);
+    } else if (rule.type === "object") {
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`无效的对象参数: ${name}`);
+      const record = value as Record<string, unknown>;
+      for (const key of rule.required ?? []) {
+        if (record[key] === undefined) throw new Error(`缺少参数: ${name}.${key}`);
+      }
+      for (const [key, item] of Object.entries(record)) {
+        if (!Object.hasOwn(rule.properties ?? {}, key))
+          throw new Error(`未知参数: ${name}.${key}。允许参数: ${Object.keys(rule.properties ?? {}).join(", ") || "无"}`);
+        validate(`${name}.${key}`, item, rule.properties![key]!);
+      }
     } else if (typeof value !== "string" || value.trim().length < (rule.minLength ?? 0) || value.length > (rule.maxLength ?? Infinity)) throw new Error(`无效的字符串参数: ${name}`);
     if (rule.enum && !rule.enum.includes(String(value))) throw new Error(`不支持的参数值: ${name}`);
   };
@@ -682,6 +729,85 @@ const AGENT_TOOLS: AgentTool[] = [
   commandTool("ungroup", "取消选中的编组", "layout", ACTION_NAME.UNGROUP),
 
   // 图层操作
+  {
+    name: "fix_layout",
+    category: "layout",
+    mcp: {},
+    description: "一键修复节点重叠和间距过近：按真实渲染尺寸推开目标节点（默认全部顶层节点）到至少 gap 像素，并重算相关连线端口；无需逐个 set_style。",
+    parameters: {
+      type: "object",
+      properties: {
+        ids: TARGET_IDS_PARAMETER,
+        gap: {
+          type: "number",
+          minimum: MIN_NODE_GAP,
+          maximum: 200,
+          description: `最小间距，默认 ${MIN_NODE_GAP}px`,
+        },
+      },
+      required: [],
+    },
+    execute: (editor, args) => {
+      const gap = typeof args.gap === "number" ? args.gap : MIN_NODE_GAP;
+      const roots = editor.document.snapshot().nodes;
+      const rootOf = new Map<string, string>();
+      const visit = (nodes: readonly DocumentNode[], rootId: string) => {
+        for (const node of nodes) {
+          rootOf.set(node.id, rootId);
+          visit(node.children, rootId);
+        }
+      };
+      for (const node of roots) visit([node], node.id);
+      const requested = Array.isArray(args.ids) ? (args.ids as string[]) : undefined;
+      const targetIds = requested
+        ? [...new Set(requested.map((id) => rootOf.get(id)).filter((id): id is string => Boolean(id)))]
+        : roots.map((node) => node.id);
+      if (!targetIds.length) return JSON.stringify({ message: "画布上没有需要修复的节点", movedCount: 0, gap });
+
+      const rootById = new Map(roots.map((node) => [node.id, node]));
+      const boxes: LayoutBox[] = [];
+      for (const id of targetIds) {
+        const node = rootById.get(id);
+        if (!node || node.data.visible === false) continue;
+        const size = renderedNodeSize(editor, node);
+        boxes.push({
+          id,
+          x: Number(node.data.x ?? 0),
+          y: Number(node.data.y ?? 0),
+          width: size.width,
+          height: size.height,
+        });
+      }
+      if (boxes.length < 2) return JSON.stringify({ message: "节点不足 2 个，无需调整", movedCount: 0, gap });
+
+      const positions = resolveLayoutConflicts(boxes, gap);
+      const patches: Record<string, JsonObject> = {};
+      const moved: Array<{ id: string; x: number; y: number }> = [];
+      for (const box of boxes) {
+        const next = positions.get(box.id);
+        if (!next) continue;
+        const x = Math.round(next.x);
+        const y = Math.round(next.y);
+        if (Math.abs(x - box.x) < 0.5 && Math.abs(y - box.y) < 0.5) continue;
+        patches[box.id] = { x, y };
+        moved.push({ id: box.id, x, y });
+      }
+      if (!moved.length) return JSON.stringify({ message: `布局检查通过，最小间距 ${gap}px 内无冲突`, movedCount: 0, gap });
+      editor.documentCommands.updateNodes(patches);
+      const movedSet = new Set(moved.map((item) => item.id));
+      const edgeIds = (editor.document.snapshot().edges ?? [])
+        .filter((edge) => ("nodeId" in edge.from && movedSet.has(edge.from.nodeId))
+          || ("nodeId" in edge.to && movedSet.has(edge.to.nodeId)))
+        .map((edge) => edge.id);
+      const resetPorts = edgeIds.length ? editor.documentCommands.resetConnectorPorts?.(edgeIds) ?? 0 : 0;
+      return JSON.stringify({
+        message: `已修复 ${moved.length} 个节点的位置，最小间距 ${gap}px${resetPorts ? `，重算 ${resetPorts} 条连线端口` : ""}`,
+        movedCount: moved.length,
+        gap,
+        moved: moved.slice(0, 50),
+      });
+    },
+  },
   commandTool("bring_forward", "将选中的元素上移一层", "layout", ACTION_NAME.BRING_FORWARD),
   commandTool("send_backward", "将选中的元素下移一层", "layout", ACTION_NAME.SEND_BACKWARD),
   commandTool("bring_to_front", "将选中的元素置于顶层", "layout", ACTION_NAME.BRING_TO_FRONT),
@@ -853,6 +979,118 @@ const AGENT_TOOLS: AgentTool[] = [
         message: `已批量创建 ${created}/${count} 个 ${shapeType} 图形`,
         ids,
         layout: { columns, spacing_x: stepX, spacing_y: stepY },
+      });
+    },
+  },
+
+  // 语义建图：一次生成节点与连线，不需要 Agent 计算坐标
+  {
+    name: "create_flowchart",
+    category: "shape",
+    mcp: {},
+    description: "按语义节点和连线一次生成流程图，无需计算坐标：内部按图形尺寸估算文本换行、自动分层布局并消解重叠，返回每个语义 key 对应的文档 ID。",
+    parameters: {
+      type: "object",
+      properties: {
+        nodes: {
+          type: "array",
+          minItems: 1,
+          maxItems: 40,
+          description: "语义节点列表",
+          items: {
+            type: "object",
+            properties: {
+              key: { type: "string", minLength: 1, maxLength: 60, description: "语义键名，供 edges 引用（如 start、check）" },
+              text: { type: "string", maxLength: 200, description: "节点显示文本" },
+              shape: { type: "string", description: "图形类型，取值同 create_shape 的 shape_type（默认 flow_process）" },
+            },
+            required: ["key"],
+          },
+        },
+        edges: {
+          type: "array",
+          maxItems: 100,
+          description: "连线列表，from/to 引用 nodes 的 key",
+          items: {
+            type: "object",
+            properties: {
+              from: { type: "string", minLength: 1, description: "起始节点 key" },
+              to: { type: "string", minLength: 1, description: "目标节点 key" },
+            },
+            required: ["from", "to"],
+          },
+        },
+        direction: { type: "string", enum: ["TB", "LR"], description: "布局方向，默认 TB（自上而下）" },
+        gap: {
+          type: "number",
+          minimum: MIN_NODE_GAP,
+          maximum: 200,
+          description: `节点最小间距，默认 ${MIN_NODE_GAP * 2}px`,
+        },
+      },
+      required: ["nodes"],
+    },
+    execute: (editor, args) => {
+      const rawNodes = args.nodes as Array<{ key: string; text?: string; shape?: string }>;
+      const keys = rawNodes.map((node) => node.key);
+      if (new Set(keys).size !== keys.length) throw new Error("节点 key 不能重复");
+      const layoutNodes = rawNodes.map((node) => {
+        const shapeType = node.shape ?? "flow_process";
+        if (!FLOWCHART_TOOLS.has(shapeType)) throw new Error(`不支持的流程图图形类型: ${shapeType}`);
+        const defaults = shapeDefaultSize(SHAPE_TOOLS[shapeType]);
+        const size = estimateNodeSize({
+          width: defaults.width,
+          height: defaults.height,
+          text: node.text,
+          kind: shapeType.startsWith("flow_") ? shapeType : undefined,
+        });
+        return { key: node.key, tool: SHAPE_TOOLS[shapeType], text: node.text, ...size };
+      });
+      const rawEdges = Array.isArray(args.edges) ? (args.edges as Array<{ from: string; to: string }>) : [];
+      const keySet = new Set(keys);
+      const edges = rawEdges.map((edge) => {
+        if (!keySet.has(edge.from)) throw new Error(`连线起始 key 不存在: ${edge.from}`);
+        if (!keySet.has(edge.to)) throw new Error(`连线目标 key 不存在: ${edge.to}`);
+        if (edge.from === edge.to) throw new Error("不能连接节点自身");
+        return { from: edge.from, to: edge.to };
+      });
+      const gap = typeof args.gap === "number" ? args.gap : MIN_NODE_GAP * 2;
+      const direction = args.direction === "LR" ? "LR" : "TB";
+      const positions = computeLayeredLayout(
+        layoutNodes.map((node) => ({ id: node.key, width: node.width, height: node.height })),
+        edges,
+        { direction, gap },
+      );
+      const elements = editor.createShapes(layoutNodes.map((node) => {
+        const pos = positions.get(node.key) ?? { x: 100, y: 100 };
+        return {
+          tool: node.tool,
+          x: Math.round(pos.x),
+          y: Math.round(pos.y),
+          width: node.width,
+          height: node.height,
+          text: node.text,
+        };
+      }), { select: false });
+      const idsByKey: Record<string, string> = {};
+      layoutNodes.forEach((node, index) => {
+        const element = elements[index];
+        if (element) idsByKey[node.key] = editor.renderer.getId(element);
+      });
+      if (Object.keys(idsByKey).length !== layoutNodes.length) throw new Error("创建流程图节点失败");
+
+      const documentRouteType = editor.document.snapshot?.()?.settings?.connectorRouteType;
+      const routeType = typeof documentRouteType === "string" ? documentRouteType : getConnectorRouteType();
+      const edgeIds: string[] = [];
+      for (const edge of edges) {
+        edgeIds.push(editor.documentCommands.connectNodes(idsByKey[edge.from], idsByKey[edge.to], { routeType }));
+      }
+      return JSON.stringify({
+        message: `已生成 ${layoutNodes.length} 个节点、${edgeIds.length} 条连线的流程图`,
+        nodeIds: idsByKey,
+        edgeIds,
+        direction,
+        gap,
       });
     },
   },
@@ -1203,7 +1441,7 @@ const AGENT_TOOLS: AgentTool[] = [
     category: "canvas",
     mcp: { readOnly: true },
     transaction: false,
-    description: "截取当前画布可见区域并做渲染态自校验：检查空白截图、节点重叠与异常坐标，返回结构化问题报告；截图在 AI 助手面板中展示，不修改画布。",
+    description: "截取当前画布可见区域并做渲染态自校验：检查空白截图、节点重叠、间距过近与异常坐标，返回结构化问题报告；有冲突时调用 fix_layout 一键修复；截图在 AI 助手面板中展示，不修改画布。",
     parameters: { type: "object", properties: {}, required: [] },
     execute: async (editor, _args, context) => {
       const { report, capture } = await runScreenshotCheck(editor);
