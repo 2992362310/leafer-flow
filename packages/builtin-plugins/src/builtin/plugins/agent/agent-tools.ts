@@ -749,7 +749,7 @@ const AGENT_TOOLS: AgentTool[] = [
     },
     execute: (editor, args) => {
       const gap = typeof args.gap === "number" ? args.gap : MIN_NODE_GAP;
-      const roots = editor.document.snapshot().nodes;
+      const roots = editor.document.snapshot().nodes ?? [];
       const rootOf = new Map<string, string>();
       const visit = (nodes: readonly DocumentNode[], rootId: string) => {
         for (const node of nodes) {
@@ -795,7 +795,7 @@ const AGENT_TOOLS: AgentTool[] = [
       if (!moved.length) return JSON.stringify({ message: `布局检查通过，最小间距 ${gap}px 内无冲突`, movedCount: 0, gap });
       editor.documentCommands.updateNodes(patches);
       const movedSet = new Set(moved.map((item) => item.id));
-      const edgeIds = (editor.document.snapshot().edges ?? [])
+      const edgeIds = (editor.document.snapshot?.().edges ?? [])
         .filter((edge) => ("nodeId" in edge.from && movedSet.has(edge.from.nodeId))
           || ("nodeId" in edge.to && movedSet.has(edge.to.nodeId)))
         .map((edge) => edge.id);

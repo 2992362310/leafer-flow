@@ -4,7 +4,8 @@
 
 ### Added
 
-- **绘图质量规则内核与一键修复/语义建图工具**：新增 `@leafer-flow/core/core/layout-rules`（统一 `MIN_NODE_GAP=28`、`TIGHT_GAP_THRESHOLD=20`、`OVERLAP_RATIO_THRESHOLD=0.05` 与文本尺寸估算、冲突检测/推开、分层布局纯函数）；`screenshot_check` 增加横向/纵向 `tight_spacing` error；新增 `fix_layout` 一键推开重叠与近距节点并重算相关连线端口，新增 `create_flowchart` 只传语义 `nodes/edges` 不传坐标即可生成无重叠流程图并返回 key→文档 ID；`SYSTEM_PROMPT` 与技能主路径改为优先使用两者。截图预览新增灯箱放大（滚轮缩放、拖拽平移、Esc 关闭，保留下载）。
+- **Agent 绘制后自动布局护栏**：`AgentService` 在包含创建/布局类工具的回合结束后自动调用 `fix_layout`（仅在存在重叠/近距冲突时改动节点，无冲突则 no-op），再执行 `VIEW_FIT`；无需依赖模型记得调用修复工具。
+：新增 `@leafer-flow/core/core/layout-rules`（统一 `MIN_NODE_GAP=28`、`TIGHT_GAP_THRESHOLD=20`、`OVERLAP_RATIO_THRESHOLD=0.05` 与文本尺寸估算、冲突检测/推开、分层布局纯函数）；`screenshot_check` 增加横向/纵向 `tight_spacing` error；新增 `fix_layout` 一键推开重叠与近距节点并重算相关连线端口，新增 `create_flowchart` 只传语义 `nodes/edges` 不传坐标即可生成无重叠流程图并返回 key→文档 ID；`SYSTEM_PROMPT` 与技能主路径改为优先使用两者。截图预览新增灯箱放大（滚轮缩放、拖拽平移、Esc 关闭，保留下载）。
 
 - **增量校验、增量投影索引与分块保存**：`DocumentStore.commit` 改用 `validateDocumentChange()` 按索引只校验变更路径（万级节点单次编辑约 0.6ms，全量校验约 36ms），并在投影前同步索引、失败时回滚；`LeaferDocumentAdapter.keyedPatch()` 复用索引缓存的节点/父级/深度/边 Map 与上一轮 maps；`AutoSave` 对超过 1500 节点的文档按 256 节点分块预编码并让出事件循环，避免长阻塞。
 - **派生文档索引与选择性快照**：`DocumentStore` 新增随 `commit` 沿结构性共享路径增量维护的 `DocumentIndex`（ID/父级路径/双向边邻接/二元组倒排索引/概览），`getNode`、`getEdge`、`getNodePath` 与 Agent 的 `get_canvas_info`、`search_elements`、`getTargetIds` 改为查索引；按需快照从全量候选中按意图打分、按任务投影字段，修正 intent 模式下误导性的 BFS 分页偏移并给出 `lookupHint` / `relatedNodeIds`。万级节点下增量索引补丁约 0.7ms、关键词查询约 0.3ms（全量重建约 59ms）。
@@ -19,6 +20,7 @@
 
 ### Fixed
 
+- **对话不自动滚动到最新、截图预览挡住对话内容**：新增 `stickToBottom` 滚动跟随（用户主动上滚才暂停，发送/续跑/精炼时恢复），并监听状态与截图变化；截图预览由占据对话区的大图改为输入框底部的 22×14 缩略「截图」按钮，点击仍进入灯箱放大与下载，不再压缩消息区高度。
 - **AI 助手浮动面板只剩标题栏、无法展开正文**：`.agent-shell` 使用 `container-type: size` 支撑矮面板响应式规则，但浮动 `PanelShell` 未给定确定高度，导致高度自动解析为 0、正文被压成 0px 而只显示标题栏（图标仍显示为已展开）；现 `PanelSizing` 新增可选 `floatHeight`，AI 助手设为 `min(672px, calc(100dvh - 16px))`，折叠态仍保持标题栏窄条，展开即显示完整对话内容。
 - **复杂流程图节点重叠且自校验未拦截**：`create_shape` / `batch_create_shapes` 此前对所有图形统一用 120×72 默认尺寸，忽略图形库里 `flow_document` 132×82 等形状差异，且文档波浪底路径略微溢出名义 `height`，按较小名义高度排布时会压到相邻节点；现改为按图形库每类默认宽高创建并计算间距，波浪底收敛在名义高度内，`autoLayout` 也改用真实渲染包围盒喂给 dagre。`screenshot_check` 的重叠检测排除连线包围盒、阈值降至 5% 并升级为 `error`，Agent 技能明确要求修复全部重叠后再结束。
 - **密集场景连线自动小范围画圈与避让失效**：`routeAroundObstacles()` 原先把水平/垂直 `avoidRoutes` 交叉标记写反到 `avoidH/avoidV` 且区间为空，导致避让已有连线的代价恒为 0；同时 A* 无端口方向约束，密集节点间隙里会从端口倒退绕出一圈再回到目标。现已修正交叉惩罚、为起止段施加端口法线方向约束，clearance 按 8/20/32 从小到大尝试并收紧短连线绕行预算，绕不开时回退直线虚线标记而不是画圈。

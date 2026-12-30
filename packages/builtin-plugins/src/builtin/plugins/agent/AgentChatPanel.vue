@@ -66,7 +66,7 @@ const {
   canResumeCheckpoint,
   contextUsage,
   shouldRefine,
-  send: handleSend,
+  send: sendChatMessage,
   resumeFromCheckpoint: handleResumeCheckpoint,
   refine: handleRefineContext,
   clear: handleClearHistory,
@@ -205,6 +205,29 @@ function handleSaveConfig(newConfig: AgentConfig) {
   if (saveConfig(newConfig)) showSettings.value = false;
 }
 
+const stickToBottom = ref(true);
+
+function onMessagesScroll() {
+  const container = messagesContainerRef.value;
+  if (!container) return;
+  stickToBottom.value = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
+}
+
+async function handleSend(content?: string) {
+  stickToBottom.value = true;
+  await sendChatMessage(content);
+}
+
+function handleResumeCheckpointFromPanel() {
+  stickToBottom.value = true;
+  void handleResumeCheckpoint();
+}
+
+function handleRefineContextFromPanel() {
+  stickToBottom.value = true;
+  void handleRefineContext();
+}
+
 function handleResend(content: string) {
   if (isBusy.value || !isReady.value) return;
   void handleSend(content);
@@ -215,16 +238,14 @@ watch(
     () => displayMessages.value.length,
     () => displayMessages.value.at(-1)?.content,
     () => displayMessages.value.at(-1)?.toolCalls.length,
+    () => status.value,
+    lastScreenshot,
   ],
   async () => {
     await nextTick();
     const container = messagesContainerRef.value;
-    if (!container) return;
-    // Only follow the tail while the user is near the bottom; don't yank them
-    // back while they scroll up to read earlier messages.
-    if (container.scrollHeight - container.scrollTop - container.clientHeight < 80) {
-      container.scrollTop = container.scrollHeight;
-    }
+    if (!container || !stickToBottom.value) return;
+    container.scrollTop = container.scrollHeight;
   },
 );
 
@@ -242,7 +263,7 @@ function handleKeydown(e: KeyboardEvent) {
     :initial-position="initialPosition" :collapsed-width="160" :scrollable="false">
     <template #actions>
       <button v-if="shouldRefine && isReady" class="agent-icon-button" title="精炼上下文" aria-label="精炼上下文"
-        :disabled="isBusy" @click="handleRefineContext">
+        :disabled="isBusy" @click="handleRefineContextFromPanel">
         <Icon name="compress" class="h-4 w-4" />
       </button>
       <button class="agent-icon-button" :class="{ 'is-active': showSettings }" title="设置" aria-label="设置"
@@ -279,7 +300,7 @@ function handleKeydown(e: KeyboardEvent) {
             </span>
           </div>
           <button v-if="canResumeCheckpoint" class="agent-checkpoint-resume" :disabled="isBusy || !isReady"
-            title="从检查点继续" @click="handleResumeCheckpoint">
+            title="从检查点继续" @click="handleResumeCheckpointFromPanel">
             从检查点继续
           </button>
         </div>
@@ -315,9 +336,9 @@ function handleKeydown(e: KeyboardEvent) {
           </div>
           <div v-if="shouldRefine && isReady" class="agent-history-notice">
             <span>上下文约 {{ contextUsage.tokens }} tokens · {{ historyCount }} 条</span>
-            <button :disabled="isBusy" @click="handleRefineContext">{{ isCompressing ? '精炼中...' : '精炼上下文' }}</button>
+            <button :disabled="isBusy" @click="handleRefineContextFromPanel">{{ isCompressing ? '精炼中...' : '精炼上下文' }}</button>
           </div>
-          <div ref="messagesContainerRef" class="agent-messages" role="log" aria-label="对话消息">
+          <div ref="messagesContainerRef" class="agent-messages" role="log" aria-label="对话消息" @scroll="onMessagesScroll">
             <div v-if="!displayMessages.length" class="agent-empty">
               <Icon name="agent" class="h-8 w-8" aria-hidden="true" />
               <h3>{{ isReady ? '新对话' : '连接你的模型' }}</h3>
@@ -339,15 +360,6 @@ function handleKeydown(e: KeyboardEvent) {
               @resend="handleResend"
             />
           </div>
-          <div v-if="lastScreenshot" class="agent-screenshot-preview" role="status">
-            <img :src="lastScreenshot.dataUrl" alt="画布自校验截图" title="点击放大查看" @click="openScreenshotLightbox" />
-            <div class="agent-screenshot-meta">
-              <span>画布自校验截图 · {{ lastScreenshot.width }}×{{ lastScreenshot.height }}</span>
-              <button title="放大查看" @click="openScreenshotLightbox">放大</button>
-              <button title="下载截图" @click="downloadScreenshot">下载</button>
-              <button title="关闭预览" aria-label="关闭预览" @click="lastScreenshot = null">×</button>
-            </div>
-          </div>
           <div v-if="pendingQuestion" class="agent-question-area">
             <AgentQuestion :question="pendingQuestion" @answer="answerQuestion" @cancel="cancel" />
           </div>
@@ -356,6 +368,11 @@ function handleKeydown(e: KeyboardEvent) {
               <textarea v-model="inputMessage" :placeholder="isReady ? '输入指令...' : '请先配置 API'" aria-label="消息" rows="2"
                 :disabled="isBusy || !isReady" @keydown="handleKeydown"></textarea>
               <div class="agent-composer-bottom">
+                <button v-if="lastScreenshot" class="agent-screenshot-chip" title="查看画布自校验截图（点击放大）"
+                  aria-label="查看画布自校验截图" @click="openScreenshotLightbox">
+                  <img :src="lastScreenshot.dataUrl" alt="" />
+                  <span>截图</span>
+                </button>
                 <span class="composer-model">{{ isReady ? config.model : '未配置 API' }}</span>
                 <button v-if="!isBusy" class="agent-send" title="发送" aria-label="发送"
                   :disabled="!isReady || !inputMessage.trim()" @click="handleSend()">
@@ -712,47 +729,29 @@ function handleKeydown(e: KeyboardEvent) {
   background: color-mix(in oklab, var(--color-base-200) 24%, var(--color-base-100));
 }
 
-.agent-screenshot-preview {
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  border-top: 1px solid var(--color-base-200);
-  padding: 8px 14px;
-  background: color-mix(in oklab, var(--color-base-200) 24%, var(--color-base-100));
-}
-.agent-screenshot-preview img {
-  display: block;
-  max-width: 100%;
-  max-height: 120px;
-  object-fit: contain;
-  border: 1px solid var(--color-base-300);
-  border-radius: 6px;
-  background: #fff;
-  cursor: zoom-in;
-}
-.agent-screenshot-meta {
-  display: flex;
+.agent-screenshot-chip {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 6px;
-  font-size: 11px;
-  color: var(--agent-muted);
-}
-.agent-screenshot-meta span {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agent-screenshot-meta button {
+  gap: 4px;
   border: 1px solid var(--color-base-300);
   border-radius: 4px;
-  padding: 1px 6px;
+  padding: 1px 5px 1px 2px;
   color: var(--color-base-content);
   background: var(--color-base-100);
-  cursor: pointer;
+  font-size: 11px;
+  cursor: zoom-in;
 }
-.agent-screenshot-meta button:hover {
+
+.agent-screenshot-chip img {
+  display: block;
+  width: 22px;
+  height: 14px;
+  object-fit: cover;
+  border-radius: 2px;
+  background: #fff;
+}
+
+.agent-screenshot-chip:hover {
   border-color: var(--agent-accent);
 }
 
@@ -975,8 +974,7 @@ function handleKeydown(e: KeyboardEvent) {
 @container agent-panel (max-height: 420px) {
   .agent-canvas-hint,
   .agent-resume-notice,
-  .agent-history-notice,
-  .agent-screenshot-preview {
+  .agent-history-notice {
     display: none;
   }
 

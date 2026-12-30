@@ -1664,3 +1664,37 @@ test('fix_layout resolves overlaps and tight spacing in one transaction and rese
   const clean = JSON.parse(fixLayout.execute(editor, {}));
   assert.equal(clean.movedCount, 0);
 });
+
+test('agent turns that create geometry automatically enforce node spacing without relying on the model', async () => {
+  const service = createAgentService({}, loadAgentTools());
+  const nodes = [
+    { id: 'a', data: { x: 0, y: 0, width: 120, height: 60 }, children: [] },
+    { id: 'b', data: { x: 100, y: 0, width: 120, height: 60 }, children: [] },
+  ];
+  const patches = [];
+  const commands = [];
+  service.editor = {
+    beginTransaction() { }, endTransaction() { }, rollbackTransaction() { return true; },
+    autoSave: { async flush() { } },
+    document: { snapshot: () => ({ nodes, edges: [], settings: {} }) },
+    documentCommands: {
+      updateNodes(next) {
+        patches.push(next);
+        for (const node of nodes) Object.assign(node.data, next[node.id] ?? {});
+      },
+    },
+    renderer: { getNode: () => undefined },
+    commands: { execute(id) { commands.push(id); return { success: true }; } },
+    commitInteraction() { },
+  };
+  service.executeToolCall = async (call) => ({ name: call.function.name, arguments: {}, success: true, result: 'ok' });
+  let round = 0;
+  service.requestChat = async () => ++round === 1
+    ? { content: '', toolCalls: [{ id: 'c1', type: 'function', function: { name: 'batch_create_shapes', arguments: '{}' } }] }
+    : { content: '完成', toolCalls: [] };
+  await service.processMessage('画两个节点');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(patches.length, 1);
+  assert.ok(patches[0].b.x >= 148, 'overlapping node was pushed apart automatically');
+  assert.ok(commands.includes('viewFit'));
+});

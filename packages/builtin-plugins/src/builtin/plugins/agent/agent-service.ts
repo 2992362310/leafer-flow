@@ -147,6 +147,19 @@ function parseJsonObjectSafe(raw: string): Record<string, unknown> {
   }
 }
 
+/** Tools that can introduce node overlaps or tight spacing; their turns get an automatic layout guard. */
+const AUTO_LAYOUT_TOOLS = new Set([
+  "create_shape",
+  "batch_create_shapes",
+  "create_flowchart",
+  "insert_template",
+  "connect_elements",
+  "set_style",
+  "align",
+  "distribute",
+  "fix_layout",
+]);
+
 /** Tool categories whose geometry/structure changes warrant a post-turn view fit. */
 const VIEW_FIT_CATEGORIES = new Set<string>([
   "shape",
@@ -887,6 +900,7 @@ export class AgentService {
     checkpointHistory();
     const allToolCalls: ToolCallResult[] = [];
     let mutatedCanvas = false;
+    let layoutGuard = false;
     let committedTransaction = false;
     let firstRound = true;
 
@@ -975,6 +989,7 @@ export class AgentService {
           callbacks.onToolCall?.(previewToolCall(toolCall));
           const outcome = await this.executeOneToolCall(toolCall, operation, callbacks, invalidInteractionBatch);
           mutatedCanvas ||= outcome.mutatedCanvas;
+          layoutGuard ||= outcome.result.success && AUTO_LAYOUT_TOOLS.has(toolCall.function.name);
           committedTransaction ||= outcome.committedTransaction;
           allToolCalls.push(outcome.result);
           this.task = recordToolResult(this.task!, toolCall.id, outcome.result);
@@ -1014,12 +1029,12 @@ export class AgentService {
       // whole document synchronously, which stalls the UI on long tool batches.
       if (committedTransaction) void this.editor.autoSave?.flush();
       // After a drawing turn, drop leftover selection and fit the view to the content.
-      if (mutatedCanvas) this.schedulePostTurnViewAdjustment();
+      if (mutatedCanvas) this.schedulePostTurnViewAdjustment(layoutGuard);
     }
   }
 
-  /** Best-effort: clear selection, then fit the viewport to the document content. */
-  private schedulePostTurnViewAdjustment() {
+  /** Best-effort: auto-resolve layout conflicts, clear selection, then fit the viewport. */
+  private schedulePostTurnViewAdjustment(guardLayout = false) {
     const schedule = typeof requestAnimationFrame === "function"
       ? (fn: () => void) => void requestAnimationFrame(fn)
       : typeof globalThis.setTimeout === "function"
@@ -1037,11 +1052,25 @@ export class AgentService {
         editor.commitInteraction?.({ syncConnectorLabels: true });
         // This trailing interaction commit belongs to the agent turn, not an external edit.
         this.acknowledgedAnchor = readDocumentAnchor(this.editor);
-        schedule(() => {
+        const fitView = () => schedule(() => {
           const snapshot = editor.document?.snapshot?.();
           const nodeCount = Array.isArray(snapshot?.nodes) ? snapshot.nodes.length : 0;
           if (nodeCount > 0) void editor.commands?.execute?.(ACTION_NAME.VIEW_FIT);
         });
+        const fixLayout = guardLayout ? this.tools.get("fix_layout") : undefined;
+        if (!fixLayout) {
+          fitView();
+          return;
+        }
+        // Enforce node spacing regardless of whether the model remembered to call fix_layout.
+        Promise.resolve()
+          .then(() => fixLayout.execute(editor, {}))
+          .catch(() => undefined)
+          .finally(() => {
+            editor.commitInteraction?.({ syncConnectorLabels: true });
+            this.acknowledgedAnchor = readDocumentAnchor(this.editor);
+            fitView();
+          });
       } catch {
         // View adjustment must never break the chat flow.
       }
