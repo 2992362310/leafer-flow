@@ -21,6 +21,7 @@
 
 ### Changed
 
+- **删除与命令链路简化为单向文档流**：移除 `DocumentStore.setBeforeTransaction` / `beforeTransaction` 隐式钩子——此前每条命令（含手动删除）在真正执行前都会先做一次全量运行时回读、重建文档与 `validateDocument`，并额外产生一条无变化的「Canvas interaction」撤销记录；一旦回读异常，删除在启动前就失败且刷新后数据仍完整。现在运行时只在明确的交互结束边界（拖拽/手势结束、绘制工具结束、连线端点/路径点拖完、Agent 回合收尾）由 `Editor.commitInteraction()` 回写文档，命令直接 `produce` → 增量校验 → 索引 patch → `renderer.render()`；`Editor.saveAfterTransform()` 先提交拖拽结果再执行 `nestSelectedElement()`，保证容器嵌套读到最新坐标。`DocumentStore` 不再依赖编辑器运行时。
 - **连线路由模块清理与简化**：删除无调用的方法（`setRouteCornerRadius`、`bindPoints`、`isPointMode`、`isMixedMode`、`requestUpdate`、`setLabelText`、`setLabelStyle`、`detachLabel`、`addWaypoint`、`removeWaypoint`）、只写不读的配置字段（`bezierCurvature`、`scaleMode`、`arrowBaseScale`、`routeOptions`、`pointsEditable`）与无引用导出（`PORT_GRID_STEP`、`lerpPoint`、`sampleCubic`、`createConnectorLabel`）；`polylineMidpoint` 与 `strictlyCross` 收敛为共享几何函数，消除重复实现；`Connector.update()` 的自动绕障拆为 `computeAutoRoute()`，`resolveEndpoints()` 的两处端点打分配置合并为 `choosePorts()`，样式同步收敛为 `syncStyle()`；`routeAroundObstacles()` 拆为 `buildRouteGrid()` / `markRouteCosts()` / `searchRoute()` 三段，行为不变。
 
 ### Fixed

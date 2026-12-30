@@ -104,7 +104,6 @@ export default class Editor {
       () => this.commitInteraction({ syncConnectorLabels: true }),
     );
     this.renderer.setDocumentIndex?.(this.document.index);
-    this.document.setBeforeTransaction(() => this.commitInteraction({ syncConnectorLabels: true }));
     this.media = new MediaController(app, this.resources, (id) => this.renderer.getNode(id));
     this.cleanups.push(this.nodeTypes.subscribe(() => {
       if (!this.disposed) {
@@ -264,8 +263,10 @@ export default class Editor {
   }
 
   private saveAfterTransform() {
-    this.nestSelectedElement();
+    // Flush the finished drag/transform into the document before any command
+    // (e.g. nesting into a container) reads document geometry.
     this.commitInteraction({ syncConnectorLabels: true });
+    this.nestSelectedElement();
   }
 
   private nestSelectedElement() {

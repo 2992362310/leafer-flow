@@ -505,6 +505,7 @@ function createEditor(options = {}) {
   const documentEmitter = createEmitter();
   const documentState = { settings: {} };
   const syncedSettings = [];
+  let beforeTransaction;
   const { ZOOM_LIMITS } = loadModule('packages/core/src/constants.ts');
   const app = Object.assign(createEmitter(), {
     config: options.config,
@@ -526,7 +527,8 @@ function createEditor(options = {}) {
     './document/document-store': {
       DocumentStore: class {
         connect() { return () => { }; }
-        setBeforeTransaction() { }
+        setBeforeTransaction(callback) { beforeTransaction = callback; }
+        transact() { beforeTransaction?.(); return true; }
         snapshot() { return documentState; }
         subscribe(handler) { documentEmitter.on('change', handler); return () => documentEmitter.off('change', handler); }
         dispose() { }
@@ -565,6 +567,7 @@ function createEditor(options = {}) {
   const { default: Editor } = loadModule('packages/core/src/editor.ts', dependencies, { window: {} });
   return {
     editor: new Editor(options.config ?? {}), app, disposed, geometryHandlers, documentState, syncedSettings,
+    get beforeTransaction() { return beforeTransaction; },
     emitDocumentChange(change = { origin: 'command', label: 'test', revision: 1 }) {
       documentEmitter.emit('change', change);
     },

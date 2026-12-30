@@ -1186,7 +1186,7 @@ export class AgentService {
       onScreenshot: callbacks.onScreenshot,
     };
     // Read-only queries and introspection tools must not open a history
-    // transaction: beforeTransaction forces a full interaction commit.
+    // transaction, so they never add a no-op undo entry.
     const ownsTransaction = !isQuestion && tool?.transaction !== false && tool?.mcp?.readOnly !== true;
     let mutatedCanvas = false;
     let committedTransaction = false;

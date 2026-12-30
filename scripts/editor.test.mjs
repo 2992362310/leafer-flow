@@ -104,6 +104,28 @@ test('editor commits canvas transforms on drag and gesture end, not during dragg
   assert.equal(commits.length, 4);
 });
 
+test('document commands do not force an interaction readback before running', async () => {
+  const state = createEditor();
+  const events = [];
+  state.editor.commitInteraction = () => events.push('commitInteraction');
+  assert.equal(state.beforeTransaction, undefined, ' editor has no global beforeTransaction hook');
+  state.editor.document.transact('Delete elements', () => { });
+  assert.deepEqual(events, [], ' command path is document-only, without a full canvas readback');
+  await state.editor.dispose();
+});
+
+test('drag end flushes interaction before inspecting nesting targets', async () => {
+  const state = createEditor();
+  const events = [];
+  state.app.emit('ready');
+  state.app.editor.list = [{ tag: 'Rect', getBounds: () => ({ x: 0, y: 0, width: 10, height: 10 }) }];
+  state.editor.commitInteraction = () => events.push('commitInteraction');
+  state.editor.renderer.getId = () => { events.push('readSelectionId'); return 'node-1'; };
+  state.app.emit('drag.end');
+  assert.deepEqual(events, ['commitInteraction', 'readSelectionId'], ' drag transform is committed before container nesting reads geometry');
+  await state.editor.dispose();
+});
+
 test('editor disposes once and releases instance-specific listeners and services', async () => {
   const state = createEditor();
   state.app.emit('ready');
