@@ -975,6 +975,25 @@ test('agent canvas info paginates and filters complex canvases without losing st
   assert.equal(relatedPage.nextOffsetEdges, undefined);
 });
 
+test('get_canvas_info clamps oversized page limits instead of failing tool validation', () => {
+  const { getAgentTools, validateToolArguments } = loadAgentTools();
+  const tool = getAgentTools().find(candidate => candidate.name === 'get_canvas_info');
+  validateToolArguments(tool, { max_nodes: 100, max_edges: 500 });
+  assert.throws(() => validateToolArguments(tool, { max_nodes: '100' }), /数值参数/);
+
+  const nodes = Array.from({ length: 120 }, (_, index) => ({
+    id: `node-${index}`, type: 'Task', version: 1, data: { text: `步骤 ${index}` }, children: [],
+  }));
+  const editor = {
+    document: { snapshot: () => ({ nodes, edges: [], settings: {} }) },
+    app: { tree: { scaleX: 1 }, editor: { list: [] } },
+    renderer: { getId: element => element.id },
+  };
+  const result = JSON.parse(tool.execute(editor, { max_nodes: 100, max_edges: 500 }));
+  assert.equal(result.nodes.length, 80);
+  assert.equal(result.nextOffsetNodes, 80);
+});
+
 test('agent search paginates large canvases and filters by kind', () => {
   const search = loadAgentTools().getAgentTools().find(candidate => candidate.name === 'search_elements');
   const nodes = Array.from({ length: 150 }, (_, index) => ({

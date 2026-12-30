@@ -166,6 +166,13 @@ function normalizeOffset(value: unknown): number {
     : 0;
 }
 
+/** Soft page-size limit: models often ask for a round number above the cap; clamp instead of failing. */
+function clampLimit(value: unknown, fallback: number, max: number): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(max, Math.max(1, Math.floor(value)))
+    : fallback;
+}
+
 /**
  * Breadth-first summary so a bounded snapshot reveals root structure before
  * deeply nested children; all matching nodes are counted for overview/pagination.
@@ -1374,8 +1381,8 @@ const AGENT_TOOLS: AgentTool[] = [
     parameters: {
       type: "object",
       properties: {
-        max_nodes: { type: "integer", minimum: 1, maximum: MAX_CANVAS_INFO_NODES, description: "最多返回多少节点，默认 80" },
-        max_edges: { type: "integer", minimum: 1, maximum: MAX_CANVAS_INFO_EDGES, description: "最多返回多少连线，默认 100" },
+        max_nodes: { type: "integer", description: `最多返回多少节点，默认 ${MAX_CANVAS_INFO_NODES}，上限 ${MAX_CANVAS_INFO_NODES}（超出自动截断）` },
+        max_edges: { type: "integer", description: `最多返回多少连线，默认 ${MAX_CANVAS_INFO_EDGES}，上限 ${MAX_CANVAS_INFO_EDGES}（超出自动截断）` },
         offset_nodes: { type: "integer", minimum: 0, maximum: MAX_OFFSET, description: "节点分页起点，默认 0" },
         offset_edges: { type: "integer", minimum: 0, maximum: MAX_OFFSET, description: "连线分页起点，默认 0" },
         query: { type: "string", description: "按文字、name、kind 或类型过滤节点" },
@@ -1386,8 +1393,8 @@ const AGENT_TOOLS: AgentTool[] = [
     },
     execute: (editor, args) => {
       const document = editor.document.snapshot();
-      const maxNodes = typeof args.max_nodes === "number" ? args.max_nodes : MAX_CANVAS_INFO_NODES;
-      const maxEdges = typeof args.max_edges === "number" ? args.max_edges : MAX_CANVAS_INFO_EDGES;
+      const maxNodes = clampLimit(args.max_nodes, MAX_CANVAS_INFO_NODES, MAX_CANVAS_INFO_NODES);
+      const maxEdges = clampLimit(args.max_edges, MAX_CANVAS_INFO_EDGES, MAX_CANVAS_INFO_EDGES);
       const offsetNodes = normalizeOffset(args.offset_nodes);
       const offsetEdges = normalizeOffset(args.offset_edges);
       const { summaries: nodes, total: nodeCount, labels, kinds, groups, groupCount } = cachedCanvasSummary(editor, {
