@@ -1,4 +1,5 @@
 import { collectResourceReferencesShared, referencesIn, validateResource } from "./resources";
+import { createDocumentId } from "./ids";
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;
 export interface JsonObject { [key: string]: JsonValue }
@@ -88,7 +89,7 @@ export function createDocument(): EditorDocument {
   return {
     schema: "leafer-flow.document",
     version: 6,
-    id: crypto.randomUUID(),
+    id: createDocumentId("d"),
     nodes: [],
     edges: [],
     assets: {},

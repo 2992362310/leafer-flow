@@ -36,6 +36,13 @@ Object.defineProperty(SHARED_DEPS, '@leafer-flow/core/core/layout-rules', {
   },
 });
 let layoutRulesModule = null;
+let idsModule = null;
+function getIdsModule() {
+  return idsModule ??= loadModule('packages/core/src/document/ids.ts', {}, { crypto });
+}
+for (const key of ['./ids', '../document/ids', './document/ids']) {
+  Object.defineProperty(SHARED_DEPS, key, { get: getIdsModule });
+}
 let uiTransitionsModule = null;
 Object.defineProperty(SHARED_DEPS, './core/ui-transitions', {
   get() {
@@ -44,12 +51,11 @@ Object.defineProperty(SHARED_DEPS, './core/ui-transitions', {
   },
 });
 let selectionModule = null;
-Object.defineProperty(SHARED_DEPS, '../utils/selection', {
-  get() {
-    if (!selectionModule) selectionModule = loadModule('packages/core/src/utils/selection.ts');
-    return selectionModule;
-  },
-});
+function getSelectionModule() {
+  return selectionModule ??= loadModule('packages/core/src/utils/selection.ts');
+}
+Object.defineProperty(SHARED_DEPS, '../utils/selection', { get: getSelectionModule });
+Object.defineProperty(SHARED_DEPS, './utils/selection', { get: getSelectionModule });
 let persistentModule = null;
 Object.defineProperty(SHARED_DEPS, './persistent', {
   get() {
@@ -408,7 +414,7 @@ function loadMcpBrowser(globals = {}, toolModule = loadAgentTools()) {
 }
 
 function createAgentService(globals = {}, toolModule = { getAgentTools: () => [] }, connectorModule) {
-  const { AgentService, parseToolResult } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
+  const { AgentService, parseToolResult, extractDocumentIds } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
     '@leafer-flow/core/core/connector': connectorModule ?? SHARED_DEPS['@leafer-flow/core/core/connector'],
     './agent-config': { isConfigValid: () => true },
     './agent-tools': toolModule,
@@ -419,6 +425,7 @@ function createAgentService(globals = {}, toolModule = { getAgentTools: () => []
   const service = new AgentService({ beginTransaction() { }, endTransaction() { }, autoSave: { async flush() { } } }, {});
   service.getCanvasContext = () => '';
   service.parseToolResult = parseToolResult;
+  service.extractDocumentIds = extractDocumentIds;
   return service;
 }
 
@@ -519,10 +526,18 @@ function createEditor(options = {}) {
     './core/history': { HistoryManager: class { dispose() { } } },
     './core/auto-save': { AutoSave: class { start() { disposed.push('autosave.start'); } async destroy() { disposed.push('autosave'); } } },
     './core/plugin-manager': { PluginManager: class { async destroy() { disposed.push('plugins'); if (options.failPlugins) throw new Error('plugin failure'); } } },
-    './core/connector-labels': {},
+    './core/connector-labels': {
+      CONNECTOR_LABEL_PROP: '__connectorLabelFor',
+      CONNECTOR_LABEL_OFFSET_X_PROP: '__connectorLabelOffsetX',
+      CONNECTOR_LABEL_OFFSET_Y_PROP: '__connectorLabelOffsetY',
+      captureSelectedConnectorLabelOffsets() { },
+      syncConnectorLabels() { },
+    },
     './core/connector': {
+      Connector: function Connector() { },
       onConnectorGeometryUpdated(handler) { geometryHandlers.add(handler); return () => geometryHandlers.delete(handler); },
       hasConnectors: () => false,
+      syncConnectors() { },
     },
     './document/document-store': {
       DocumentStore: class {

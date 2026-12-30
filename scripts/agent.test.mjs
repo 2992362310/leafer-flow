@@ -1855,3 +1855,12 @@ test('agent refines local connector routes after a connector turn', async () => 
   assert.equal(refineCalls[0].app, app);
   assert.equal(refineCalls[0].options.affectedNodes.length, 2);
 });
+
+test('history id extraction recognizes compact ids and ignores ordinary words', () => {
+  const { extractDocumentIds } = createAgentService();
+  const ids = extractDocumentIds([{
+    role: 'tool',
+    content: JSON.stringify({ node: 'n7k2m9x4q1b', edge: 'e0a1b2c3d4e', word: 'development', legacy: '541c59a7-611e-46f1-b4ac-7a945fdc68a1' }),
+  }]);
+  assert.deepEqual([...ids].sort(), ['541c59a7-611e-46f1-b4ac-7a945fdc68a1', 'e0a1b2c3d4e', 'n7k2m9x4q1b']);
+});

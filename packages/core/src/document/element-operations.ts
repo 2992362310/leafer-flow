@@ -1,4 +1,5 @@
 import type { DocumentEdge, DocumentNode, EditorDocument } from "./model";
+import { createDocumentId } from "./ids";
 
 export type LayerOrderAction = "bringForward" | "sendBackward" | "bringToFront" | "sendToBack";
 export interface ElementStatePatch { locked?: boolean; visible?: boolean }
@@ -242,7 +243,7 @@ export function groupDocumentNodes(document: EditorDocument, ids: string[]): Gro
     const y = Math.min(...coordinates.map((point) => point.y));
     const maxX = Math.max(...coordinates.map((point) => point.x));
     const maxY = Math.max(...coordinates.map((point) => point.y));
-    const groupId = crypto.randomUUID();
+    const groupId = createDocumentId("n");
     for (const node of chosen) {
         node.data.x = Number(node.data.x ?? 0) - x;
         node.data.y = Number(node.data.y ?? 0) - y;

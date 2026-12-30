@@ -3,6 +3,7 @@ import { Connector, createConnector } from "../core/connector";
 import { CUSTOM_DATA_PROP } from "../constants";
 import { normalizeAtomicGroups } from "../core/group-selection";
 import { INTERNAL_SIMULATE_TAG, isInternalEditorElement } from "../utils/selection";
+import { createDocumentId } from "./ids";
 import {
     bindConnectorLabel,
     persistConnectorLabel,
@@ -74,7 +75,7 @@ export class LeaferDocumentAdapter {
         private app: App,
         private nodeTypes: NodeTypeRegistry,
         private resources: ResourceService,
-        private onConnectorEndpointEditEnd?: () => void,
+        private onConnectorEndpointEditEnd?: (connector: Connector) => void,
     ) { }
 
     setDocumentIndex(index: DocumentIndex) { this.index = index; }
@@ -125,7 +126,7 @@ export class LeaferDocumentAdapter {
         if (this.visualChildren.has(node) && node.parent) return this.getId(node.parent);
         let id = this.ids.get(node);
         if (!id) {
-            id = crypto.randomUUID();
+            id = createDocumentId("n");
             this.ids.set(node, id);
         }
         return id;

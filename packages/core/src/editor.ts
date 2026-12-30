@@ -21,8 +21,16 @@ import { PropertyPanelRegistry } from "./core/property-panel-registry";
 import { PanelRegistry } from "./core/panel-registry";
 import type { ToolContribution } from "./api/tool";
 import type { Snap } from "leafer-x-easy-snap";
-import { captureSelectedConnectorLabelOffsets, syncConnectorLabels } from "./core/connector-labels";
+import {
+  captureSelectedConnectorLabelOffsets,
+  syncConnectorLabels,
+  CONNECTOR_LABEL_PROP,
+  CONNECTOR_LABEL_OFFSET_X_PROP,
+  CONNECTOR_LABEL_OFFSET_Y_PROP,
+} from "./core/connector-labels";
 import { Connector, hasConnectors, onConnectorGeometryUpdated, syncConnectors } from "./core/connector";
+import { isInternalEditorElement } from "./utils/selection";
+import type { JsonObject } from "./document/model";
 import { fadeInUI } from "./core/ui-transitions";
 import { DocumentStore } from "./document/document-store";
 import { LeaferDocumentAdapter } from "./document/leafer-document-adapter";
@@ -35,6 +43,8 @@ import { DocumentClipboard } from "./document/clipboard";
 import { MediaController } from "./core/media-controller";
 import { createDocumentConnector, createDocumentShape, type ShapeCreationSpec } from "./shape-creation";
 import { syncConnectorWorkbenchModules } from "./core/connector-workbench-settings";
+
+const INTERACTION_TRANSFORM_KEYS = ["x", "y", "width", "height", "rotation", "scaleX", "scaleY", "skewX", "skewY", "opacity"] as const;
 
 const INIT_CONFIG = {
   view: window,
@@ -101,7 +111,7 @@ export default class Editor {
       app,
       this.nodeTypes,
       this.resources,
-      () => this.commitInteraction({ syncConnectorLabels: true }),
+      (connector) => this.commitConnectorEdit(connector),
     );
     this.renderer.setDocumentIndex?.(this.document.index);
     this.media = new MediaController(app, this.resources, (id) => this.renderer.getNode(id));
@@ -263,10 +273,70 @@ export default class Editor {
   }
 
   private saveAfterTransform() {
-    // Flush the finished drag/transform into the document before any command
-    // (e.g. nesting into a container) reads document geometry.
-    this.commitInteraction({ syncConnectorLabels: true });
+    // Flush the finished drag/transform as an explicit delta instead of
+    // re-reading the entire runtime tree into the document.
+    syncConnectors(this.app);
+    captureSelectedConnectorLabelOffsets(this.app);
+    syncConnectorLabels(this.app);
+    const { nodes, labels } = this.collectInteractionPatches();
+    if (Object.keys(nodes).length) this.documentCommands.updateNodes(nodes);
+    for (const [id, offset] of Object.entries(labels)) {
+      this.documentCommands.updateConnectorLabelOffset(id, offset.offsetX, offset.offsetY);
+    }
     this.nestSelectedElement();
+  }
+
+  private collectInteractionPatches() {
+    const nodes: Record<string, JsonObject> = {};
+    const labels: Record<string, { offsetX: number; offsetY: number }> = {};
+    const selected = (this.app.editor?.list ?? []) as IUI[];
+    for (const element of selected) {
+      if (isInternalEditorElement(element) || element instanceof Connector) continue;
+      const id = this.renderer.getId(element);
+      const node = this.document.getNode?.(id);
+      if (!node) continue;
+      const patch: JsonObject = {};
+      for (const key of INTERACTION_TRANSFORM_KEYS) {
+        const value = element[key];
+        if (typeof value === "number" && Number.isFinite(value) && !Object.is(node.data[key], value)) {
+          patch[key] = value;
+        }
+      }
+      if (Object.keys(patch).length) nodes[id] = patch;
+      const attrs = element as IUI & Record<string, unknown>;
+      if (attrs[CONNECTOR_LABEL_PROP] != null && node.label) {
+        const offsetX = Number(attrs[CONNECTOR_LABEL_OFFSET_X_PROP] ?? 0);
+        const offsetY = Number(attrs[CONNECTOR_LABEL_OFFSET_Y_PROP] ?? 0);
+        if (node.label.offsetX !== offsetX || node.label.offsetY !== offsetY) {
+          labels[id] = { offsetX, offsetY };
+        }
+      }
+    }
+    return { nodes, labels };
+  }
+
+  private commitConnectorEdit(connector: Connector) {
+    const id = this.renderer.getId(connector);
+    const edge = this.document.getEdge?.(id);
+    if (!edge) return;
+    const state = connector.getState();
+    const { fromNode, toNode } = connector.getEndpointNodes();
+    const from = fromNode
+      ? { nodeId: this.renderer.getId(fromNode), port: this.json(state.opt1 ?? {}) }
+      : state.fromPoint ?? edge.from;
+    const to = toNode
+      ? { nodeId: this.renderer.getId(toNode), port: this.json(state.opt2 ?? {}) }
+      : state.toPoint ?? edge.to;
+    const waypoints = state.waypoints?.map((point) => ({ x: point.x, y: point.y }));
+    this.documentCommands.updateConnectorEndpoints(id, {
+      from: from as typeof edge.from,
+      to: to as typeof edge.to,
+      waypoints,
+    });
+  }
+
+  private json(value: unknown): JsonObject {
+    return JSON.parse(JSON.stringify(value)) as JsonObject;
   }
 
   private nestSelectedElement() {

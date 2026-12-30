@@ -110,7 +110,7 @@ export type ConnectorOptions = ConnectorEndpoints & {
   opt2?: TargetOption;
   routeType?: ConnectorRouteType;
   getNodeId?: (node: IUI) => string | number;
-  onEndpointEditEnd?: () => void;
+  onEndpointEditEnd?: (connector: Connector) => void;
   onDraw?: (param: {
     s: ConnectorPoint;
     e: ConnectorPoint;
@@ -1235,7 +1235,7 @@ export class Connector extends Group {
       };
       this.updateDraggedEndpoint(endpoint, point);
     });
-    handle.on("drag.end", () => this.options.onEndpointEditEnd?.());
+    handle.on("drag.end", () => this.options.onEndpointEditEnd?.(this));
   }
 
   private updateDraggedEndpoint(endpoint: "from" | "to", documentPoint: IPointData) {
@@ -1367,7 +1367,7 @@ export class Connector extends Group {
           this.syncWaypointHandles();
           this.update();
         }
-        this.options.onEndpointEditEnd?.();
+        this.options.onEndpointEditEnd?.(this);
       });
     }
     // 更新 handle 位置
@@ -1493,7 +1493,7 @@ function visitConnectors(nodes: IUI[] | undefined, visit: (connector: Connector)
   }
 }
 
-export function createConnector(app: App, onEndpointEditEnd?: () => void) {
+export function createConnector(app: App, onEndpointEditEnd?: (connector: Connector) => void) {
   return new Connector(app, {
     fromPoint: { x: 0, y: 0 },
     toPoint: { x: 0, y: 0 },

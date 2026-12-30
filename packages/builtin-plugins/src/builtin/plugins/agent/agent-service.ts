@@ -563,6 +563,7 @@ export function parseVerification(content: string): SemanticVerification {
 }
 
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const COMPACT_ID_PATTERN = /\b[ned][0-9a-z]{10}\b/g;
 const SHORT_ID_PATTERN = /\b(?:node|edge|shape|text|image|video|audio)-\d+\b/gi;
 
 /** Collect document IDs from both tool results and tool-call arguments. */
@@ -572,6 +573,10 @@ export function extractDocumentIds(messages: ChatMessage[]): string[] {
     const sources = [message.content, ...(message.tool_calls?.map((call) => call.function.arguments) ?? [])];
     for (const source of sources) {
       for (const id of source.match(UUID_PATTERN) ?? []) found.add(id.toLowerCase());
+      // Require a digit so ordinary 11-letter words like "development" are not mistaken for ids.
+      for (const id of source.match(COMPACT_ID_PATTERN) ?? []) {
+        if (/[0-9]/.test(id)) found.add(id);
+      }
       for (const id of source.match(SHORT_ID_PATTERN) ?? []) found.add(id);
     }
   }

@@ -1,5 +1,6 @@
 import { TOOL_NAME } from "./constants";
 import type { DocumentEdge, DocumentNode } from "./document/model";
+import { createDocumentId } from "./document/ids";
 import { FLOW_NODE_DOCUMENT_TYPE } from "./core/builtin-node-types";
 import {
   CURVED_TEXT_CURVATURE_ATTR,
@@ -46,7 +47,7 @@ export function hasShapeDocumentFactory(tool: string): boolean {
 
 function textNode(spec: ShapeCreationSpec, text: string, widthInset = 20, heightInset = 20): DocumentNode {
   return {
-    id: crypto.randomUUID(),
+    id: createDocumentId("n"),
     type: "Text",
     version: 1,
     data: {
@@ -74,12 +75,12 @@ function shapeText(definitionLabel: string, spec: ShapeCreationSpec) {
 registerShapeDocumentFactory("draw_rect", (spec, label) => {
   const text = shapeText(label, spec);
   return {
-    id: crypto.randomUUID(),
+    id: createDocumentId("n"),
     type: "Group",
     version: 1,
     data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "矩形", editable: true },
     children: [
-      { id: crypto.randomUUID(), type: "Rect", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, fill: "#FEB027", stroke: "#13ad8cff", strokeWidth: 1, cornerRadius: 10, opacity: 0.7, editable: false }, children: [] },
+      { id: createDocumentId("n"), type: "Rect", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, fill: "#FEB027", stroke: "#13ad8cff", strokeWidth: 1, cornerRadius: 10, opacity: 0.7, editable: false }, children: [] },
       textNode(spec, text),
     ],
   };
@@ -87,12 +88,12 @@ registerShapeDocumentFactory("draw_rect", (spec, label) => {
 registerShapeDocumentFactory("draw_circle", (spec, label) => {
   const text = shapeText(label, spec);
   return {
-    id: crypto.randomUUID(),
+    id: createDocumentId("n"),
     type: "Group",
     version: 1,
     data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "圆形", editable: true },
     children: [
-      { id: crypto.randomUUID(), type: "Ellipse", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, fill: "#FEB027", stroke: "#13ad8cff", strokeWidth: 1, opacity: 0.7, editable: false }, children: [] },
+      { id: createDocumentId("n"), type: "Ellipse", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, fill: "#FEB027", stroke: "#13ad8cff", strokeWidth: 1, opacity: 0.7, editable: false }, children: [] },
       textNode(spec, text),
     ],
   };
@@ -100,39 +101,39 @@ registerShapeDocumentFactory("draw_circle", (spec, label) => {
 registerShapeDocumentFactory("draw_diamond", (spec, label) => {
   const text = shapeText(label, spec);
   return {
-    id: crypto.randomUUID(),
+    id: createDocumentId("n"),
     type: "Group",
     version: 1,
     data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "判断", editable: true },
     children: [
-      { id: crypto.randomUUID(), type: "Path", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, path: `M ${spec.width / 2} 0 L ${spec.width} ${spec.height / 2} L ${spec.width / 2} ${spec.height} L 0 ${spec.height / 2} Z`, fill: "#FEB027", stroke: "#13ad8cff", strokeWidth: 1, opacity: 0.7, editable: false }, children: [] },
+      { id: createDocumentId("n"), type: "Path", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, path: `M ${spec.width / 2} 0 L ${spec.width} ${spec.height / 2} L ${spec.width / 2} ${spec.height} L 0 ${spec.height / 2} Z`, fill: "#FEB027", stroke: "#13ad8cff", strokeWidth: 1, opacity: 0.7, editable: false }, children: [] },
       textNode(spec, text),
     ],
   };
 });
 registerShapeDocumentFactory("draw_text", (spec) => ({
-  id: crypto.randomUUID(),
+  id: createDocumentId("n"),
   type: "Text",
   version: 1,
   data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, text: spec.text?.trim() || "文本", fill: "#000000", fontSize: 16, name: "文本", editable: true },
   children: [],
 }));
 registerShapeDocumentFactory("draw_freehand", (spec) => ({
-  id: crypto.randomUUID(),
+  id: createDocumentId("n"),
   type: "Path",
   version: 1,
   data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "自由绘制", path: `M 0 0 L ${spec.width} ${spec.height}`, stroke: "#333333", strokeWidth: 2, opacity: 1, strokeLineCap: "round", strokeLineJoin: "round", editable: true },
   children: [],
 }));
 registerShapeDocumentFactory("draw_container", (spec) => ({
-  id: crypto.randomUUID(),
+  id: createDocumentId("n"),
   type: "Flow",
   version: 1,
   data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "容器", fill: "#f8fafcdd", stroke: "#94a3b8", strokeWidth: 1.5, cornerRadius: 12, opacity: 1, flow: "y", gap: 12, padding: 16, editable: true },
   children: [],
 }));
 registerShapeDocumentFactory("draw_curved_text", (spec) => ({
-  id: crypto.randomUUID(),
+  id: createDocumentId("n"),
   type: CURVED_TEXT_DOCUMENT_TYPE,
   version: 1,
   data: {
@@ -148,7 +149,7 @@ registerShapeDocumentFactory("draw_curved_text", (spec) => ({
   children: [],
 }));
 registerShapeDocumentFactory("draw_swimlane", (spec) => ({
-  id: crypto.randomUUID(),
+  id: createDocumentId("n"),
   type: SWIMLANE_DOCUMENT_TYPE,
   version: 1,
   data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "泳道", [SWIMLANE_DIRECTION_ATTR]: "x", [SWIMLANE_HEADER_SIZE_ATTR]: SWIMLANE_DEFAULT_HEADER_SIZE, [SWIMLANE_LANE_COUNT_ATTR]: SWIMLANE_DEFAULT_LANES },
@@ -161,7 +162,7 @@ for (const definition of toolDefinitions) {
     const registration = definition.registration;
     if (registration.type !== "flow-node") return null;
     return {
-      id: crypto.randomUUID(),
+      id: createDocumentId("n"),
       type: FLOW_NODE_DOCUMENT_TYPE,
       version: 1,
       data: {
@@ -197,7 +198,7 @@ export function createDocumentShape(spec: ShapeCreationSpec): DocumentNode | nul
 export function createDocumentConnector(spec: ShapeCreationSpec): DocumentEdge | null {
   if (spec.tool !== TOOL_NAME.DRAW_ARROW) return null;
   return {
-    id: crypto.randomUUID(),
+    id: createDocumentId("e"),
     parentId: null,
     from: { x: spec.x, y: spec.y },
     to: { x: spec.x + Math.max(spec.width, 1), y: spec.y + Math.max(spec.height, 1) },

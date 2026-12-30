@@ -1,4 +1,5 @@
 import type { DocumentStore } from "./document-store";
+import { createDocumentId } from "./ids";
 import type { DocumentAsset, DocumentEdge, DocumentNode, JsonObject } from "./model";
 import type { NodeTypeRegistry } from "../core/node-type-registry";
 import type { ResourceService } from "./resources";
@@ -114,7 +115,7 @@ export class DocumentCommands {
     const definition = this.nodeTypes.get(type);
     if (!definition) throw new Error(`Unknown node type: ${type}`);
     const node: DocumentNode = {
-      id: crypto.randomUUID(),
+      id: createDocumentId("n"),
       type,
       version: definition.version,
       data: { ...clone(definition.defaults ?? {}), ...clone(data) },
@@ -284,6 +285,34 @@ export class DocumentCommands {
     return count;
   }
 
+  updateConnectorEndpoints(
+    id: string,
+    endpoints: {
+      from?: DocumentEdge["from"];
+      to?: DocumentEdge["to"];
+      waypoints?: Array<{ x: number; y: number }>;
+    },
+  ) {
+    return this.document.transact("Update connector endpoints", (draft) => {
+      const edge = draft.edges.find((item) => item.id === id);
+      if (!edge) throw new Error(`Unknown connector: ${id}`);
+      if (endpoints.from) edge.from = clone(endpoints.from);
+      if (endpoints.to) edge.to = clone(endpoints.to);
+      if (endpoints.waypoints !== undefined) {
+        if (endpoints.waypoints.length) edge.data.waypoints = clone(endpoints.waypoints);
+        else delete edge.data.waypoints;
+      }
+    });
+  }
+
+  updateConnectorLabelOffset(id: string, offsetX: number, offsetY: number) {
+    return this.document.transact("Update connector label offset", (draft) => {
+      const node = this.find(draft.nodes, id);
+      if (!node?.label) throw new Error(`Unknown connector label: ${id}`);
+      node.label = { ...node.label, offsetX, offsetY };
+    });
+  }
+
   insertEdge(edge: DocumentEdge) {
     this.assertContainer(edge.parentId);
     return this.insertElements([], [edge]).edges[0]?.id ?? edge.id;
@@ -329,7 +358,7 @@ export class DocumentCommands {
     // recomputation, which is why Agent-drawn graphs could pick poor endpoints.
     const autoPort = { side: "auto", percent: 0.5 };
     const edge: DocumentEdge = {
-      id: crypto.randomUUID(),
+      id: createDocumentId("e"),
       parentId: null,
       from: { nodeId: fromId, port: { ...autoPort } },
       to: { nodeId: toId, port: { ...autoPort } },
@@ -374,7 +403,7 @@ export class DocumentCommands {
       if (existing) { labelId = existing.id; return; }
       const from = this.endpointPosition(draft.nodes, edge.from);
       const to = this.endpointPosition(draft.nodes, edge.to);
-      labelId = crypto.randomUUID();
+      labelId = createDocumentId("n");
       draft.nodes.push({
         id: labelId,
         type: "Text",
@@ -436,7 +465,7 @@ export class DocumentCommands {
     const ids = new Map<string, string>();
     const nodes: DocumentNode[] = graph.nodes.map((item) => {
       if (ids.has(item.id)) throw new Error(`Duplicate template node id: ${item.id}`);
-      const id = crypto.randomUUID();
+      const id = createDocumentId("n");
       ids.set(item.id, id);
       return {
         id,
@@ -470,12 +499,12 @@ export class DocumentCommands {
       delete data.toId;
       delete data.fromPoint;
       delete data.toPoint;
-      const id = crypto.randomUUID();
+      const id = createDocumentId("e");
       if (edge.label) {
         const centerX = (from.x + from.width / 2 + to.x + to.width / 2) / 2;
         const centerY = (from.y + from.height / 2 + to.y + to.height / 2) / 2;
         nodes.push({
-          id: crypto.randomUUID(),
+          id: createDocumentId("n"),
           type: "Text",
           version: 1,
           data: { x: centerX - 18, y: centerY - 10, width: 36, height: 20, text: edge.label, editable: true, fill: "#1f2937", fontSize: 12, textAlign: "center", verticalAlign: "middle", name: "连接线标签" },

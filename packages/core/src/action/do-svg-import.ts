@@ -1,5 +1,6 @@
 import type { DocumentNode, JsonObject } from "../document/model";
 import type Editor from "../editor";
+import { createDocumentId } from "../document/ids";
 
 export function doImportSVG(editor: Editor): Promise<{ success: boolean; message: string }> {
   return new Promise((resolve) => {
@@ -183,13 +184,13 @@ function parseSVGToNode(svgText: string, fileName: string): DocumentNode | null 
   // 创建 Group 包裹路径和名称文本
   const name = fileName.replace(/\.svg$/i, "");
   return {
-    id: crypto.randomUUID(),
+    id: createDocumentId("n"),
     type: "Group",
     version: 1,
     data: { x: 200, y: 200, width: finalWidth, height: finalHeight, editable: true, name: name || "SVG 图形" },
     children: [
       {
-        id: crypto.randomUUID(),
+        id: createDocumentId("n"),
         type: "Path",
         version: 1,
         data: {
@@ -204,7 +205,7 @@ function parseSVGToNode(svgText: string, fileName: string): DocumentNode | null 
         children: [],
       },
       {
-        id: crypto.randomUUID(),
+        id: createDocumentId("n"),
         type: "Text",
         version: 1,
         data: {

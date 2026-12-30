@@ -2,6 +2,7 @@ import type Editor from "../editor";
 import type { CommandResult } from "../api/command";
 import { fitMedia, prepareImagePreview, readMediaMetadata } from "../core/media-import";
 import type { JsonObject } from "../document/model";
+import { createDocumentId } from "../document/ids";
 
 type MediaKind = "image" | "video" | "audio";
 
@@ -67,7 +68,7 @@ function chooseMedia(editor: Editor, kind: MediaKind): Promise<CommandResult> {
           }
         }
         if (editor.isDisposed) throw new Error("编辑器已关闭");
-        const id = crypto.randomUUID();
+        const id = createDocumentId("n");
         editor.documentCommands.insertNode(
           {
             id,

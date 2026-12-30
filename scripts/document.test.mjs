@@ -788,3 +788,45 @@ test('document index stays consistent across edits, reparenting, undo and querie
   assert.equal(index.queryNodes({ query: '审批节点' }).total, 1);
   assert.equal(index.getOverview().edgeCount, 1);
 });
+
+test('compact document ids are short, unique and backward-compatible with UUIDs', () => {
+  const { createDocumentId } = loadModule('packages/core/src/document/ids.ts', {}, { crypto });
+  const { document } = createDocumentRuntime();
+  const ids = new Set();
+  for (let i = 0; i < 500; i++) {
+    const id = createDocumentId(i % 3 === 0 ? 'e' : 'n');
+    assert.match(id, /^[ne][0-9a-z]{10}$/);
+    ids.add(id);
+  }
+  assert.equal(ids.size, 500);
+  assert.match(document.snapshot().id, /^d[0-9a-z]{10}$/);
+  const legacy = {
+    ...document.snapshot(),
+    id: '541c59a7-611e-46f1-b4ac-7a945fdc68a1',
+    nodes: [{ id: '541c59a7-611e-46f1-b4ac-7a945fdc68a2', type: 'Rect', version: 1, data: { x: 1 }, children: [] }],
+  };
+  assert.doesNotThrow(() => document.replace(legacy, 'load', 'Legacy UUID document'), ' existing UUID documents stay valid');
+});
+
+test('connector endpoint and label offset delta commands update only those fields', () => {
+  const { document, commands } = createDocumentRuntime();
+  commands.insertElements(
+    [
+      { id: 'n1', type: 'Rect', version: 1, data: { x: 0, y: 0, width: 100, height: 60 }, children: [] },
+      { id: 'n2', type: 'Rect', version: 1, data: { x: 200, y: 0, width: 100, height: 60 }, children: [] },
+    ],
+    [{ id: 'e1', parentId: null, from: { nodeId: 'n1', port: {} }, to: { nodeId: 'n2', port: {} }, data: {} }],
+  );
+  const labelId = commands.addConnectorLabel('e1');
+  commands.updateConnectorEndpoints('e1', {
+    from: { nodeId: 'n1', port: { side: 'bottom', percent: 0.5 } },
+    to: { nodeId: 'n2', port: { side: 'top', percent: 0.5 } },
+    waypoints: [{ x: 50, y: 100 }],
+  });
+  commands.updateConnectorLabelOffset(labelId, 12, -8);
+  const edge = document.getEdge('e1');
+  assert.equal(JSON.stringify(edge.from), JSON.stringify({ nodeId: 'n1', port: { side: 'bottom', percent: 0.5 } }));
+  assert.equal(JSON.stringify(edge.to), JSON.stringify({ nodeId: 'n2', port: { side: 'top', percent: 0.5 } }));
+  assert.equal(JSON.stringify(edge.data.waypoints), JSON.stringify([{ x: 50, y: 100 }]));
+  assert.equal(JSON.stringify(document.getNode(labelId).label), JSON.stringify({ edgeId: 'e1', offsetX: 12, offsetY: -8 }));
+});

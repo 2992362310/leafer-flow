@@ -2,6 +2,7 @@ import type { DocumentEdge, DocumentNode, EditorDocument } from "./model";
 import { collectResourceReferences, type ResourceService } from "./resources";
 import { DocumentStore } from "./document-store";
 import { clone } from "./persistent";
+import { createDocumentId } from "./ids";
 
 interface ClipboardPayload {
   nodes: DocumentNode[];
@@ -42,7 +43,7 @@ export class DocumentClipboard {
       const nodeIds = new Map<string, string>();
       const edgeIds = new Map<string, string>();
       const cloneNode = (node: DocumentNode): DocumentNode => {
-        const id = crypto.randomUUID();
+        const id = createDocumentId("n");
         nodeIds.set(node.id, id);
         const copy = clone(node);
         copy.id = id;
@@ -57,7 +58,7 @@ export class DocumentClipboard {
         if (typeof node.data.x === "number") node.data.x += offset;
         if (typeof node.data.y === "number") node.data.y += offset;
       }
-      for (const edge of this.payload!.edges) edgeIds.set(edge.id, crypto.randomUUID());
+      for (const edge of this.payload!.edges) edgeIds.set(edge.id, createDocumentId("e"));
       const edges = this.payload!.edges.map((edge) => {
         const copy = clone(edge);
         copy.id = edgeIds.get(edge.id)!;

@@ -85,23 +85,29 @@ test('caller editor config does not drop skipNested', () => {
   assert.equal(state.app.config.tree.type, 'design');
 });
 
-test('editor commits canvas transforms on drag and gesture end, not during dragging', async () => {
+test('editor commits canvas transforms as delta commands on drag and gesture end', async () => {
   const state = createEditor();
   const commits = [];
+  const updates = [];
   state.editor.commitInteraction = options => commits.push(options);
+  state.editor.documentCommands.updateNodes = patches => updates.push(patches);
+  state.editor.renderer.getId = () => 'node-1';
+  state.editor.document.getNode = id => ({ id, data: { x: 0, y: 0 }, label: undefined });
+  state.app.editor.list = [{ tag: 'Rect', x: 10, y: 20, getBounds: () => ({ x: 10, y: 20, width: 10, height: 10 }) }];
   state.app.emit('ready');
   state.app.emit('drag.start');
   state.app.emit('drag');
-  assert.equal(commits.length, 0);
+  assert.equal(updates.length, 0);
   for (const event of ['drag.end', 'move.end', 'zoom.end', 'rotate.end']) {
-    const before = commits.length;
+    const before = updates.length;
     state.app.emit(event);
-    assert.equal(commits.length, before + 1, event);
-    assert.equal(commits.at(-1).syncConnectorLabels, true);
+    assert.equal(updates.length, before + 1, event);
+    assert.equal(JSON.stringify(updates.at(-1)), JSON.stringify({ 'node-1': { x: 10, y: 20 } }));
   }
+  assert.deepEqual(commits, [], ' transform end does not re-read the whole runtime tree');
   await state.editor.dispose();
   state.app.emit('drag.end');
-  assert.equal(commits.length, 4);
+  assert.equal(updates.length, 4);
 });
 
 test('document commands do not force an interaction readback before running', async () => {
@@ -114,15 +120,18 @@ test('document commands do not force an interaction readback before running', as
   await state.editor.dispose();
 });
 
-test('drag end flushes interaction before inspecting nesting targets', async () => {
+test('drag end flushes interaction delta before inspecting nesting targets', async () => {
   const state = createEditor();
   const events = [];
   state.app.emit('ready');
-  state.app.editor.list = [{ tag: 'Rect', getBounds: () => ({ x: 0, y: 0, width: 10, height: 10 }) }];
-  state.editor.commitInteraction = () => events.push('commitInteraction');
+  state.app.editor.list = [{ tag: 'Rect', x: 5, getBounds: () => ({ x: 0, y: 0, width: 10, height: 10 }) }];
+  state.editor.document.getNode = () => ({ id: 'node-1', data: { x: 0 }, label: undefined });
+  state.editor.documentCommands.updateNodes = () => events.push('updateNodes');
   state.editor.renderer.getId = () => { events.push('readSelectionId'); return 'node-1'; };
   state.app.emit('drag.end');
-  assert.deepEqual(events, ['commitInteraction', 'readSelectionId'], ' drag transform is committed before container nesting reads geometry');
+  assert.ok(events.includes('updateNodes'), ' drag transform is submitted as a delta');
+  assert.ok(events.indexOf('updateNodes') < events.lastIndexOf('readSelectionId'),
+    ' delta is committed before container nesting reads geometry');
   await state.editor.dispose();
 });
 
@@ -1037,4 +1046,26 @@ test('autosave chunked serialization preserves large documents and yields betwee
   const parsed = JSON.parse(state.storage.get('leafer-flow.document.v6'));
   assert.equal(parsed.nodes.length, 1600);
   assert.equal(parsed.nodes[1599].data.text, '步骤 1599');
+});
+
+test('connector endpoint drag commits only the changed endpoints', async () => {
+  const state = createEditor();
+  let captured;
+  state.editor.document.getEdge = () => ({ id: 'e1', from: { nodeId: 'n1', port: {} }, to: { nodeId: 'n2', port: {} }, data: {} });
+  state.editor.renderer.getId = element => element.docId ?? 'e1';
+  state.editor.documentCommands.updateConnectorEndpoints = (id, patch) => { captured = { id, patch }; };
+  const connector = {
+    getState: () => ({
+      opt1: { side: 'left', percent: 0.5 },
+      opt2: { side: 'right', percent: 0.5 },
+      waypoints: [{ x: 1, y: 2 }],
+    }),
+    getEndpointNodes: () => ({ fromNode: { docId: 'n1' }, toNode: { docId: 'n2' } }),
+  };
+  state.editor.commitConnectorEdit(connector);
+  assert.equal(captured.id, 'e1');
+  assert.equal(JSON.stringify(captured.patch.from), JSON.stringify({ nodeId: 'n1', port: { side: 'left', percent: 0.5 } }));
+  assert.equal(JSON.stringify(captured.patch.to), JSON.stringify({ nodeId: 'n2', port: { side: 'right', percent: 0.5 } }));
+  assert.equal(JSON.stringify(captured.patch.waypoints), JSON.stringify([{ x: 1, y: 2 }]));
+  await state.editor.dispose();
 });
