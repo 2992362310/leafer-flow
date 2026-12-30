@@ -1,5 +1,6 @@
-import { Text, type App, type IUI } from "leafer";
+import type { App, IUI } from "leafer";
 import { Connector } from "./connector";
+import { polylineMidpoint } from "./connector-paths";
 
 export const CONNECTOR_LABEL_PROP = "__connectorLabelFor";
 export const CONNECTOR_LABEL_OFFSET_X_PROP = "__connectorLabelOffsetX";
@@ -18,28 +19,6 @@ type ConnectorLabel = IUI & {
 
 export function getConnectorLabelTarget(label: IUI): string | number | undefined {
   return readLabelProp(label, CONNECTOR_LABEL_PROP);
-}
-
-export function createConnectorLabel(connector: Connector): ConnectorLabel {
-  const position = getConnectorCenter(connector);
-  const label = new Text({
-    x: position.x - 18,
-    y: position.y - 10,
-    width: 36,
-    height: 20,
-    text: "标签",
-    editable: true,
-    fill: "#1f2937",
-    fontSize: 12,
-    textAlign: "center",
-    verticalAlign: "middle",
-    padding: 2,
-    boxStyle: { fill: "#ffffff" },
-    name: "连接线标签",
-  }) as ConnectorLabel;
-
-  bindConnectorLabel(connector, label);
-  return label;
 }
 
 /** Bind label ↔ connector for live follow during connector.update(). */
@@ -220,7 +199,7 @@ function writeLabelProp(target: IUI, key: string, value: string | number) {
 }
 
 function getConnectorCenter(connector: Connector) {
-  const routeCenter = getPolylineMidpoint(connector.getRoutePoints());
+  const routeCenter = polylineMidpoint(connector.getRoutePoints());
   if (routeCenter) return routeCenter;
 
   const points = connector.getPoints();
@@ -264,36 +243,6 @@ function getConnectorCenter(connector: Connector) {
 
 type IPoint = { x: number; y: number };
 
-function getPolylineMidpoint(points: IPoint[]): IPoint | null {
-  if (points.length < 2) return null;
-
-  let totalLength = 0;
-  const segmentLengths: number[] = [];
-  for (let i = 1; i < points.length; i++) {
-    const length = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-    segmentLengths.push(length);
-    totalLength += length;
-  }
-
-  if (totalLength === 0) return points[Math.floor(points.length / 2)];
-
-  const halfLength = totalLength / 2;
-  let accumulated = 0;
-  for (let i = 0; i < segmentLengths.length; i++) {
-    const segmentLength = segmentLengths[i];
-    if (accumulated + segmentLength >= halfLength) {
-      const t = segmentLength > 0 ? (halfLength - accumulated) / segmentLength : 0;
-      return {
-        x: points[i].x + t * (points[i + 1].x - points[i].x),
-        y: points[i].y + t * (points[i + 1].y - points[i].y),
-      };
-    }
-    accumulated += segmentLength;
-  }
-
-  return points[points.length - 1];
-}
-
 function cubicBezierPoint(p0: IPoint, p1: IPoint, p2: IPoint, p3: IPoint, t: number): IPoint {
   const mt = 1 - t;
   return {
@@ -314,7 +263,7 @@ function sampleSvgPathMid(d: string): IPoint | null {
         vertices.push({ x: cmd.args[0], y: cmd.args[1] });
       }
     }
-    return getPolylineMidpoint(vertices);
+    return polylineMidpoint(vertices);
   }
 
   const firstCmd = commands[0];

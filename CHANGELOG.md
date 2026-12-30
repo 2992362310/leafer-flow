@@ -19,6 +19,10 @@
 - **泳道（真泳道容器）**：工具面板"布局"组新增"泳道"绘制工具——拖出的泳道带外框、表头带与泳道标题（默认 3 条，标题为文档 Text 节点可持久化）；泳道随容器缩放自动重新均分（画布拖拽缩放实时重排），区别于流程图组里原有的"泳道(图形)"扁平形状。
 - **统一元素集合面板**：原"图层树"面板重构为"元素"集合面板——树状展示画布全部元素（容器可展开），支持搜索过滤（按名称/类型，命中自动展开）、双击重命名、单行删除，保留原有的选择、锁定、隐藏、层级调整与拖拽排序；内容变化（含撤回/粘贴）通过 watch.data 实时刷新。
 
+### Changed
+
+- **连线路由模块清理与简化**：删除无调用的方法（`setRouteCornerRadius`、`bindPoints`、`isPointMode`、`isMixedMode`、`requestUpdate`、`setLabelText`、`setLabelStyle`、`detachLabel`、`addWaypoint`、`removeWaypoint`）、只写不读的配置字段（`bezierCurvature`、`scaleMode`、`arrowBaseScale`、`routeOptions`、`pointsEditable`）与无引用导出（`PORT_GRID_STEP`、`lerpPoint`、`sampleCubic`、`createConnectorLabel`）；`polylineMidpoint` 与 `strictlyCross` 收敛为共享几何函数，消除重复实现；`Connector.update()` 的自动绕障拆为 `computeAutoRoute()`，`resolveEndpoints()` 的两处端点打分配置合并为 `choosePorts()`，样式同步收敛为 `syncStyle()`；`routeAroundObstacles()` 拆为 `buildRouteGrid()` / `markRouteCosts()` / `searchRoute()` 三段，行为不变。
+
 ### Fixed
 
 - **正交 A* 端口法线约束误杀全部绕障路径**：`fromStartDirection()` 此前用起点自身坐标而非候选邻居坐标做判断，导致 `startDirection` 存在时起点永远无法展开，节点间连线的正交绕障实际上被禁用；现改为在 `relax` 中校验首步邻居，恢复端口法线约束下的真实绕行，并补充回归测试。

@@ -1,7 +1,34 @@
 import type { IPointData } from "leafer";
 
-export function lerpPoint(a: IPointData, b: IPointData, t: number): IPointData {
-  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+/** Midpoint along a polyline by arc length; used to park connector labels. */
+export function polylineMidpoint(points: readonly IPointData[]): IPointData | null {
+  if (points.length < 2) return null;
+
+  let totalLength = 0;
+  const segmentLengths: number[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const length = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    segmentLengths.push(length);
+    totalLength += length;
+  }
+
+  if (totalLength === 0) return { ...points[Math.floor(points.length / 2)] };
+
+  const halfLength = totalLength / 2;
+  let accumulated = 0;
+  for (let i = 0; i < segmentLengths.length; i++) {
+    const segmentLength = segmentLengths[i];
+    if (accumulated + segmentLength >= halfLength) {
+      const t = segmentLength > 0 ? (halfLength - accumulated) / segmentLength : 0;
+      return {
+        x: points[i].x + t * (points[i + 1].x - points[i].x),
+        y: points[i].y + t * (points[i + 1].y - points[i].y),
+      };
+    }
+    accumulated += segmentLength;
+  }
+
+  return { ...points[points.length - 1] };
 }
 
 export function sampleQuadratic(
@@ -17,25 +44,6 @@ export function sampleQuadratic(
     points.push({
       x: u * u * from.x + 2 * u * t * control.x + t * t * to.x,
       y: u * u * from.y + 2 * u * t * control.y + t * t * to.y,
-    });
-  }
-  return points;
-}
-
-export function sampleCubic(
-  from: IPointData,
-  c1: IPointData,
-  c2: IPointData,
-  to: IPointData,
-  segments = 24,
-): IPointData[] {
-  const points: IPointData[] = [];
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments;
-    const u = 1 - t;
-    points.push({
-      x: u ** 3 * from.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t ** 3 * to.x,
-      y: u ** 3 * from.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t ** 3 * to.y,
     });
   }
   return points;

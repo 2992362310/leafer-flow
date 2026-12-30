@@ -614,8 +614,8 @@ test('waypoint handles follow selection, commit on drag end, and drop degenerate
 test('connectors nested in groups can be found from their labels', () => {
   const { app, connector: { Connector }, StubUI } = createConnectorRuntime();
   const labels = loadModule('packages/core/src/core/connector-labels.ts', {
-    leafer: { Text: StubUI },
     './connector': { Connector },
+    './connector-paths': loadModule('packages/core/src/core/connector-paths.ts'),
   });
 
   const connector = new Connector(app, { fromPoint: { x: 0, y: 0 }, toPoint: { x: 100, y: 0 } });

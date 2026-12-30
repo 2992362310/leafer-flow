@@ -11,7 +11,6 @@ export type FlowConnectorState = {
   padding: number;
   margin: number;
   cornerRadius: number;
-  bezierCurvature: number;
   stroke: string;
   strokeWidth: number;
   endArrow: "arrow";
@@ -59,7 +58,6 @@ const DEFAULT_ROUTE = {
   padding: 28,
   margin: 0,
   cornerRadius: 10,
-  bezierCurvature: 0.45,
   stroke: "#278bfe",
   strokeWidth: 2,
   endArrow: "arrow" as const,

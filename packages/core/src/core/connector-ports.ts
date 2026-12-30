@@ -1,4 +1,4 @@
-import { inflateBounds, segmentCrossesBounds, type RoutingBounds } from "./connector-routing";
+import { inflateBounds, segmentCrossesBounds, strictlyCross, type RoutingBounds } from "./connector-routing";
 
 export type ConnectorSide = "top" | "right" | "bottom" | "left";
 
@@ -261,28 +261,13 @@ function countRouteCrossings(path: readonly PortPoint[], routes: readonly (reado
   for (let index = 1; index < path.length; index++) {
     for (const route of routes) {
       for (let routeIndex = 1; routeIndex < route.length; routeIndex++) {
-        if (segmentsCross(path[index - 1], path[index], route[routeIndex - 1], route[routeIndex])) {
+        if (strictlyCross(path[index - 1], path[index], route[routeIndex - 1], route[routeIndex])) {
           crossings++;
         }
       }
     }
   }
   return crossings;
-}
-
-function segmentsCross(a: PortPoint, b: PortPoint, c: PortPoint, d: PortPoint): boolean {
-  const c1 = cross(a, b, c);
-  const c2 = cross(a, b, d);
-  const c3 = cross(c, d, a);
-  const c4 = cross(c, d, b);
-  if (Math.abs(c1) < 1e-6 || Math.abs(c2) < 1e-6 || Math.abs(c3) < 1e-6 || Math.abs(c4) < 1e-6) {
-    return false;
-  }
-  return (c1 > 0) !== (c2 > 0) && (c3 > 0) !== (c4 > 0);
-}
-
-function cross(a: PortPoint, b: PortPoint, c: PortPoint): number {
-  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 }
 
 function unitVector(x: number, y: number): PortPoint {
@@ -301,9 +286,6 @@ function samePort(a: ConnectorPort, b: ConnectorPort): boolean {
 function nearPort(a: ConnectorPort, b: ConnectorPort): boolean {
   return a.side === b.side && Math.abs(a.percent - b.percent) < 0.08;
 }
-
-/** Kept for compatibility; default grid for shared connection points. */
-export const PORT_GRID_STEP = DEFAULT_PORT_GRID_STEP;
 
 export function inferSideFromBounds(bounds: PortBounds, toward: PortPoint): ConnectorSide {
   return inferSideByVector(getBoundsCenter(bounds), toward);

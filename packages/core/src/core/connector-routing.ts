@@ -232,7 +232,6 @@ function acquireScratch(width: number, height: number): RouteScratch {
   return scratch;
 }
 
-/** Dominant axis and sign of a port direction; undefined means unconstrained. */
 /** Keep a bounded, evenly sampled set of extra grid coordinates. */
 function limitCoordinates(values: number[], max: number): number[] {
   const unique = [...new Set(values)].sort((a, b) => a - b);
@@ -248,45 +247,26 @@ function portAxis(direction: IPointData | undefined): { x: number; y: number } |
   return direction.y === 0 ? undefined : { x: 0, y: Math.sign(direction.y) };
 }
 
-/**
- * Orthogonal obstacle avoidance on a sparse grid built from obstacle edges.
- * Returns world-space polyline points including start and end, or null when
- * no path exists within the configured limits.
- */
-export function routeAroundObstacles(
+interface RouteGrid {
+  xs: number[];
+  ys: number[];
+  startColumn: number;
+  startRow: number;
+  endColumn: number;
+  endRow: number;
+}
+
+type AvoidSegment = [IPointData, IPointData];
+
+/** Build a sparse orthogonal grid from obstacle edges and parallel wire lanes. */
+function buildRouteGrid(
   start: IPointData,
   end: IPointData,
-  obstacles: RoutingBounds[],
-  options: RoutingOptions = {},
-): IPointData[] | null {
-  const clearance = options.clearance ?? DEFAULT_CLEARANCE;
-  const maxObstacles = options.maxObstacles ?? DEFAULT_MAX_OBSTACLES;
-  const maxGridNodes = options.maxGridNodes ?? DEFAULT_MAX_GRID_NODES;
-  const turnCost = options.turnCost ?? DEFAULT_TURN_COST;
-  const crossingCost = options.crossingCost ?? DEFAULT_CROSSING_COST;
-  const overlapCost = options.overlapCost ?? DEFAULT_OVERLAP_COST;
-  const avoidSegments = (options.avoidRoutes ?? []).flatMap(axisAlignedSegments);
-  const startDir = portAxis(options.startDirection);
-  const endDir = portAxis(options.endDirection);
-
-  // Only nearby obstacles matter. Keep the closest ones so a crowded canvas
-  // cannot blow up the grid or silently disable routing.
-  const relevant = [...obstacles]
-    .sort((a, b) => spanDistance(a, start, end) - spanDistance(b, start, end))
-    .slice(0, maxObstacles);
-  // An obstacle covering an endpoint makes every outgoing segment illegal.
-  // Drop it so a connector can escape nodes that overlap its endpoints.
-  const padded = relevant
-    .filter((bounds) => {
-      const covers = (point: IPointData) =>
-        point.x > bounds.x - clearance
-        && point.x < bounds.x + bounds.width + clearance
-        && point.y > bounds.y - clearance
-        && point.y < bounds.y + bounds.height + clearance;
-      return !covers(start) && !covers(end);
-    })
-    .map((bounds) => inflateBounds(bounds, clearance));
-
+  padded: RoutingBounds[],
+  avoidSegments: AvoidSegment[],
+  clearance: number,
+  maxGridNodes: number,
+): RouteGrid | null {
   // Include coordinates just outside the endpoints so the route can leave a
   // tightly packed cluster instead of being trapped on the start/end axis.
   const escape = clearance * 2;
@@ -338,18 +318,72 @@ export function routeAroundObstacles(
     ys.sort((a, b) => a - b);
   }
 
-  const width = xs.length;
-  const height = ys.length;
   const startColumn = xs.indexOf(startX);
   const startRow = ys.indexOf(startY);
   const endColumn = xs.indexOf(endX);
   const endRow = ys.indexOf(endY);
   if (startColumn < 0 || startRow < 0 || endColumn < 0 || endRow < 0) return null;
+  return { xs, ys, startColumn, startRow, endColumn, endRow };
+}
 
-  // Precompute blocked/crossing edge costs once. The search then only reads
-  // typed arrays instead of scanning every obstacle and avoid route per edge.
-  const state = acquireScratch(width, height);
-  const { blockedH, blockedV, avoidH, avoidV, overlapH, overlapV, distances, previous, stamp, generation, queue } = state;
+/**
+ * Orthogonal obstacle avoidance on a sparse grid built from obstacle edges.
+ * Returns world-space polyline points including start and end, or null when
+ * no path exists within the configured limits.
+ */
+export function routeAroundObstacles(
+  start: IPointData,
+  end: IPointData,
+  obstacles: RoutingBounds[],
+  options: RoutingOptions = {},
+): IPointData[] | null {
+  const clearance = options.clearance ?? DEFAULT_CLEARANCE;
+  const maxObstacles = options.maxObstacles ?? DEFAULT_MAX_OBSTACLES;
+  const maxGridNodes = options.maxGridNodes ?? DEFAULT_MAX_GRID_NODES;
+  const avoidSegments = (options.avoidRoutes ?? []).flatMap(axisAlignedSegments);
+
+  // Only nearby obstacles matter. Keep the closest ones so a crowded canvas
+  // cannot blow up the grid or silently disable routing.
+  const relevant = [...obstacles]
+    .sort((a, b) => spanDistance(a, start, end) - spanDistance(b, start, end))
+    .slice(0, maxObstacles);
+  // An obstacle covering an endpoint makes every outgoing segment illegal.
+  // Drop it so a connector can escape nodes that overlap its endpoints.
+  const padded = relevant
+    .filter((bounds) => {
+      const covers = (point: IPointData) =>
+        point.x > bounds.x - clearance
+        && point.x < bounds.x + bounds.width + clearance
+        && point.y > bounds.y - clearance
+        && point.y < bounds.y + bounds.height + clearance;
+      return !covers(start) && !covers(end);
+    })
+    .map((bounds) => inflateBounds(bounds, clearance));
+
+  const grid = buildRouteGrid(start, end, padded, avoidSegments, clearance, maxGridNodes);
+  if (!grid) return null;
+  const state = acquireScratch(grid.xs.length, grid.ys.length);
+  markRouteCosts(grid, padded, avoidSegments, state);
+  return searchRoute(grid, state, {
+    turnCost: options.turnCost ?? DEFAULT_TURN_COST,
+    crossingCost: options.crossingCost ?? DEFAULT_CROSSING_COST,
+    overlapCost: options.overlapCost ?? DEFAULT_OVERLAP_COST,
+    startDir: portAxis(options.startDirection),
+    endDir: portAxis(options.endDirection),
+  });
+}
+
+/** Precompute blocked/crossing edge costs once so A* only reads typed arrays. */
+function markRouteCosts(
+  grid: RouteGrid,
+  padded: RoutingBounds[],
+  avoidSegments: AvoidSegment[],
+  state: RouteScratch,
+): void {
+  const { xs, ys } = grid;
+  const width = xs.length;
+  const height = ys.length;
+  const { blockedH, blockedV, avoidH, avoidV, overlapH, overlapV } = state;
   for (const bounds of padded) {
     const left = bounds.x;
     const right = left + bounds.width;
@@ -429,7 +463,27 @@ export function routeAroundObstacles(
       }
     }
   }
+}
 
+/** A* over the precomputed grid, constrained by the port normals at both ends. */
+function searchRoute(
+  grid: RouteGrid,
+  state: RouteScratch,
+  costs: {
+    turnCost: number;
+    crossingCost: number;
+    overlapCost: number;
+    startDir?: { x: number; y: number };
+    endDir?: { x: number; y: number };
+  },
+): IPointData[] | null {
+  const { xs, ys, startColumn, startRow, endColumn, endRow } = grid;
+  const width = xs.length;
+  const height = ys.length;
+  const endX = xs[endColumn];
+  const endY = ys[endRow];
+  const { blockedH, blockedV, avoidH, avoidV, overlapH, overlapV, distances, previous, stamp, generation, queue } = state;
+  const { turnCost, crossingCost, overlapCost, startDir, endDir } = costs;
   const startNode = startRow * width + startColumn;
   const endNode = endRow * width + endColumn;
   const push = (s: number, g: number, f: number) => {
@@ -565,7 +619,8 @@ function fromStartDirection(
   return dx * startDir.x + dy * startDir.y <= 0;
 }
 
-function strictlyCross(a: IPointData, b: IPointData, c: IPointData, d: IPointData): boolean {
+/** Whether two segments cross strictly (shared endpoints and touching do not count). */
+export function strictlyCross(a: IPointData, b: IPointData, c: IPointData, d: IPointData): boolean {
   const c1 = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
   const c2 = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x);
   const c3 = (d.x - c.x) * (a.y - c.y) - (d.y - c.y) * (a.x - c.x);

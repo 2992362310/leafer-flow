@@ -18,6 +18,7 @@ import {
   inferSideFromBounds,
   type ConnectorPort,
   type ConnectorSide,
+  type PortBounds,
 } from "./connector-ports";
 import {
   countRouteConflicts,
@@ -30,6 +31,7 @@ import {
 } from "./connector-routing";
 import {
   arcControlPoint,
+  polylineMidpoint,
   sampleCatmullRom,
   sampleQuadratic,
   sampleRoundedPolyline,
@@ -43,7 +45,6 @@ export type ConnectorRouteType =
   | "arc"
   | "smooth"
   | "custom";
-export type ConnectorScaleMode = "world" | "pixel";
 export const CONNECTOR_ARROW_SHAPES = ["arrow", "triangle", "circle", "diamond", "square", "angle", "mark"] as const;
 export type ConnectorArrowShape = (typeof CONNECTOR_ARROW_SHAPES)[number];
 export type { ConnectorSide };
@@ -82,7 +83,6 @@ export interface ConnectorState {
   padding: number;
   margin: number;
   cornerRadius: number;
-  bezierCurvature: number;
   opt1?: TargetOption;
   opt2?: TargetOption;
   stroke?: string;
@@ -90,8 +90,6 @@ export interface ConnectorState {
   dashPattern?: number[];
   startArrow?: IArrowStyle;
   endArrow?: IArrowStyle;
-  scaleMode?: ConnectorScaleMode;
-  arrowBaseScale?: number;
   label?: {
     text?: string;
     editable?: boolean;
@@ -111,8 +109,6 @@ export type ConnectorOptions = ConnectorEndpoints & {
   opt1?: TargetOption;
   opt2?: TargetOption;
   routeType?: ConnectorRouteType;
-  bezierCurvature?: number;
-  routeOptions?: Record<string, unknown>;
   getNodeId?: (node: IUI) => string | number;
   onEndpointEditEnd?: () => void;
   onDraw?: (param: {
@@ -125,10 +121,7 @@ export type ConnectorOptions = ConnectorEndpoints & {
   dashPattern?: number[];
   startArrow?: IArrowStyle;
   endArrow?: IArrowStyle;
-  scaleMode?: ConnectorScaleMode;
-  arrowBaseScale?: number;
   label?: ConnectorState["label"];
-  pointsEditable?: boolean;
 };
 
 type RuntimeOptions = Omit<ConnectorOptions, "from" | "to" | "fromPoint" | "toPoint">;
@@ -136,7 +129,6 @@ type RuntimeOptions = Omit<ConnectorOptions, "from" | "to" | "fromPoint" | "toPo
 const DEFAULT_PADDING = 28;
 const DEFAULT_MARGIN = 0;
 const DEFAULT_CORNER_RADIUS = 10;
-const DEFAULT_BEZIER_CURVATURE = 0.45;
 const HANDLE_SIZE = 12;
 /** Dash pattern applied when a route cannot avoid crossing an element. */
 const CROSSING_DASH_PATTERN = [6, 4];
@@ -166,6 +158,14 @@ type SharedRoutingData = {
   nodes: CachedRoutingNode[];
   index: RoutingSpatialIndex;
   routes: Array<{ connector: Connector; points: IPointData[]; bounds: RoutingBounds; ports?: RoutePorts }>;
+};
+type AutoRouteContext = {
+  endpoints: { from: ConnectorPoint; to: ConnectorPoint };
+  simpleMiddle: IPointData[];
+  routeArea: RoutingBounds;
+  sharedRouting: SharedRoutingData;
+  getObstacles: () => RoutingBounds[];
+  getHugObstacles: () => RoutingBounds[];
 };
 
 function readRoutePorts(connector: Connector): RoutePorts | undefined {
@@ -446,26 +446,8 @@ export class Connector extends Group {
     );
   }
 
-  setRouteCornerRadius(value: number) {
-    this.options.cornerRadius = value;
-    (this as unknown as { cornerRadius?: number }).cornerRadius = value;
-    this.update();
-  }
-
   bind(from: IUI, to: IUI) {
     this.switchToNodeMode(from, to);
-  }
-
-  bindPoints(from: IPointData, to: IPointData) {
-    this.switchToPointMode(from, to);
-  }
-
-  isPointMode() {
-    return this.mode === "point";
-  }
-
-  isMixedMode() {
-    return this.mode === "mixed";
   }
 
   getPoints() {
@@ -500,11 +482,6 @@ export class Connector extends Group {
   }
 
   invalidate() {
-    invalidateRoutingContext(this.rootApp);
-    this.update();
-  }
-
-  requestUpdate() {
     invalidateRoutingContext(this.rootApp);
     this.update();
   }
@@ -586,7 +563,6 @@ export class Connector extends Group {
       padding: this.options.padding ?? DEFAULT_PADDING,
       margin: this.options.margin ?? DEFAULT_MARGIN,
       cornerRadius: this.getRouteCornerRadius(),
-      bezierCurvature: this.options.bezierCurvature ?? DEFAULT_BEZIER_CURVATURE,
       opt1: cloneTargetOption(this.options.opt1),
       opt2: cloneTargetOption(this.options.opt2),
       stroke: this.wire.stroke as string | undefined,
@@ -594,8 +570,6 @@ export class Connector extends Group {
       dashPattern: this.userDashPattern ? [...this.userDashPattern] : undefined,
       startArrow: this.wire.startArrow,
       endArrow: this.wire.endArrow,
-      scaleMode: this.options.scaleMode,
-      arrowBaseScale: this.options.arrowBaseScale,
       label: this.options.label ? structuredClone(this.options.label) : undefined,
       waypoints: this.waypoints.length > 0 ? this.waypoints.map((p) => ({ ...p })) : undefined,
     };
@@ -610,9 +584,6 @@ export class Connector extends Group {
       opt1: state.opt1,
       opt2: state.opt2,
       routeType: state.routeType,
-      bezierCurvature: state.bezierCurvature,
-      scaleMode: state.scaleMode,
-      arrowBaseScale: state.arrowBaseScale,
       label: state.label,
       stroke: state.stroke,
       strokeWidth: state.strokeWidth,
@@ -666,23 +637,12 @@ export class Connector extends Group {
     this.update();
   }
 
-  setLabelText(text: string) {
-    this.options.label = { ...(this.options.label || {}), text };
-  }
-
-  setLabelStyle(style: Partial<ITextInputData>) {
-    this.options.label = { ...(this.options.label || {}), style };
-  }
-
   update() {
     if (this.disposed || this.isUpdating) return;
     this.isUpdating = true;
     try {
       const sharedRouting = this.getSharedRoutingData();
-      syncConnectorStyle(this);
-      const styleDash = (this as unknown as { dashPattern?: unknown }).dashPattern;
-      this.userDashPattern = Array.isArray(styleDash) ? [...styleDash] : undefined;
-      this.wire.dashPattern = this.routeCrossing ? CROSSING_DASH_PATTERN : this.userDashPattern;
+      this.syncStyle();
       const endpoints = this.resolveEndpoints(sharedRouting);
       if (!endpoints?.from?.linkPoint || !endpoints?.to?.linkPoint) return;
       this.lastEndpoints = endpoints;
@@ -713,7 +673,6 @@ export class Connector extends Group {
           endpoints.to.side,
           this.routeType,
           this.getRouteCornerRadius(),
-          this.options.bezierCurvature ?? DEFAULT_BEZIER_CURVATURE,
         );
         const override = this.options.onDraw?.({
           s: endpoints.from,
@@ -776,56 +735,19 @@ export class Connector extends Group {
         cachedHugObstacles ??= getObstacles().map((bounds) => inflateBounds(bounds, HUG_PROBE_MARGIN));
       applyMiddlePoints(middlePoints);
       if (isPolylineRoute && !this.waypoints.length && !this.options.onDraw) {
-        const probe = [endpoints.from.paddingPoint, ...simpleMiddle, endpoints.to.paddingPoint];
-        const avoidRoutes = this.getRoutingAvoidRoutes(sharedRouting, inflateBounds(routeArea, ROUTE_GRID_SIZE));
-        const probeConflicts = avoidRoutes.length > 0 ? routeConflictsWith(probe, avoidRoutes) : 0;
-        const crossesHug = routeCrossesObstacles(probe, getHugObstacles());
-        if (crossesHug || probeConflicts > 0) {
-          const obstacles = getObstacles();
-          const simpleLength = polylineLength(probe);
-          // Constrain the first and last segments to the port normals. Without
-          // this, dense clusters let A* back out of a port and curl into a tiny
-          // loop around the adjacent obstacle instead of taking a clean detour.
-          const fromNormal = sideDirection(endpoints.from.side);
-          const toNormal = sideDirection(endpoints.to.side);
-          const routingOptions = {
-            avoidRoutes,
-            startDirection: fromNormal,
-            endDirection: { x: -toNormal.x, y: -toNormal.y },
-          };
-          let routed = false;
-          for (const clearance of [ROUTE_MIN_CLEARANCE, ROUTE_CLEARANCE, FALLBACK_ROUTE_CLEARANCE]) {
-            const route = routeAroundObstacles(
-              endpoints.from.paddingPoint,
-              endpoints.to.paddingPoint,
-              obstacles,
-              { ...routingOptions, clearance },
-            );
-            if (!route || route.length <= 1 || route.length > 14) continue;
-            const detourLength = polylineLength([
-              endpoints.from.linkPoint,
-              ...route,
-              endpoints.to.linkPoint,
-            ]);
-            if (simpleLength > 0 && detourLength > simpleLength * detourBudgetFactor(simpleLength)) continue;
-            const smoothed = this.routeType === "smooth" || this.routeType === "custom"
-              ? sampleRoundedPolyline(route, Math.max(this.getRouteCornerRadius(), 24)).slice(1, -1)
-              : route;
-            const recheck = [endpoints.from.paddingPoint, ...smoothed, endpoints.to.paddingPoint];
-            if (recheck.length < 2 || routeCrossesObstacles(recheck, obstacles)) continue;
-            const recheckConflicts = avoidRoutes.length > 0 ? routeConflictsWith(recheck, avoidRoutes) : 0;
-            if (!crossesHug && recheckConflicts >= probeConflicts) continue;
-            applyMiddlePoints(smoothed);
-            routed = true;
-            break;
-          }
-          if (!routed) applyMiddlePoints(simpleMiddle);
-        }
+        const routed = this.computeAutoRoute({
+          endpoints,
+          simpleMiddle,
+          routeArea,
+          sharedRouting,
+          getObstacles,
+          getHugObstacles,
+        });
+        applyMiddlePoints(routed ?? simpleMiddle);
       }
       if (this.lastRoutePoints.length < 2) this.lastRoutePoints = points.map(clonePoint);
       this.updateCrossingMarker(getObstacles());
       this.hitArea.path = this.wire.__.path;
-      this.hitArea.strokeWidth = Math.max(getNumericProperty(this.wire, "strokeWidth", 2) + 10, 12);
       this.positionHandles(endpoints.from.linkPoint, endpoints.to.linkPoint);
       this.syncAttachedLabels();
       notifyConnectorGeometryUpdated(this);
@@ -836,19 +758,62 @@ export class Connector extends Group {
     }
   }
 
-  attachLabel(label: IUI) {
-    this.attachedLabels.add(label);
+  /** Try a progressive-clearance A* detour; null keeps the caller's direct route. */
+  private computeAutoRoute(context: AutoRouteContext): IPointData[] | null {
+    const { endpoints, simpleMiddle, routeArea, sharedRouting, getObstacles, getHugObstacles } = context;
+    const probe = [endpoints.from.paddingPoint, ...simpleMiddle, endpoints.to.paddingPoint];
+    const avoidRoutes = this.getRoutingAvoidRoutes(sharedRouting, inflateBounds(routeArea, ROUTE_GRID_SIZE));
+    const probeConflicts = avoidRoutes.length > 0 ? routeConflictsWith(probe, avoidRoutes) : 0;
+    const crossesHug = routeCrossesObstacles(probe, getHugObstacles());
+    if (!crossesHug && probeConflicts === 0) return null;
+
+    const obstacles = getObstacles();
+    const simpleLength = polylineLength(probe);
+    // Constrain the first and last segments to the port normals. Without
+    // this, dense clusters let A* back out of a port and curl into a tiny
+    // loop around the adjacent obstacle instead of taking a clean detour.
+    const fromNormal = sideDirection(endpoints.from.side);
+    const toNormal = sideDirection(endpoints.to.side);
+    const routingOptions = {
+      avoidRoutes,
+      startDirection: fromNormal,
+      endDirection: { x: -toNormal.x, y: -toNormal.y },
+    };
+    for (const clearance of [ROUTE_MIN_CLEARANCE, ROUTE_CLEARANCE, FALLBACK_ROUTE_CLEARANCE]) {
+      const route = routeAroundObstacles(
+        endpoints.from.paddingPoint,
+        endpoints.to.paddingPoint,
+        obstacles,
+        { ...routingOptions, clearance },
+      );
+      if (!route || route.length <= 1 || route.length > 14) continue;
+      const detourLength = polylineLength([
+        endpoints.from.linkPoint,
+        ...route,
+        endpoints.to.linkPoint,
+      ]);
+      if (simpleLength > 0 && detourLength > simpleLength * detourBudgetFactor(simpleLength)) continue;
+      const smoothed = this.routeType === "smooth" || this.routeType === "custom"
+        ? sampleRoundedPolyline(route, Math.max(this.getRouteCornerRadius(), 24)).slice(1, -1)
+        : route;
+      const recheck = [endpoints.from.paddingPoint, ...smoothed, endpoints.to.paddingPoint];
+      if (recheck.length < 2 || routeCrossesObstacles(recheck, obstacles)) continue;
+      const recheckConflicts = avoidRoutes.length > 0 ? routeConflictsWith(recheck, avoidRoutes) : 0;
+      if (!crossesHug && recheckConflicts >= probeConflicts) continue;
+      return smoothed;
+    }
+    return null;
   }
 
-  detachLabel(label: IUI) {
-    this.attachedLabels.delete(label);
+  attachLabel(label: IUI) {
+    this.attachedLabels.add(label);
   }
 
   /** Reposition bound labels to the current route midpoint (+ stored offsets). */
   syncAttachedLabels() {
     if (this.attachedLabels.size === 0) return;
 
-    const center = routeLabelAnchor(this.lastRoutePoints);
+    const center = polylineMidpoint(this.lastRoutePoints);
     if (!center) return;
 
     for (const label of this.attachedLabels) {
@@ -911,7 +876,7 @@ export class Connector extends Group {
       && this.lastRoutePoints.length >= 2
       && routeCrossesObstacles(this.lastRoutePoints, obstacles);
     this.routeCrossing = crossing;
-    // syncConnectorStyle() resets the dash from user style on every update,
+    // syncStyle() resets the dash from user style on every update,
     // so the marker has to be re-applied idempotently.
     this.wire.dashPattern = crossing ? CROSSING_DASH_PATTERN : this.userDashPattern;
   }
@@ -1063,18 +1028,22 @@ export class Connector extends Group {
           boundsOfPoints([fromCenter, toCenter]),
           ROUTE_GRID_SIZE + FALLBACK_ROUTE_CLEARANCE,
         );
-        const bestPorts = chooseBestPortPair(fromBounds, toBounds, {
-          padding: this.options.padding,
-          obstacles: this.getRoutingObstacles(routingData, routeArea),
-          avoidRoutes: this.getRoutingAvoidRoutes(routingData, routeArea),
-          sharedPorts: this.getSharedPorts(routingData, routeArea),
-          fromSides: fromAuto ? undefined : [fromOption!.side as ConnectorSide],
-          toSides: toAuto ? undefined : [toOption!.side as ConnectorSide],
-          fromPercents: getConstrainedPercents(this.fromNode)
-            ?? (fromAuto ? undefined : [clamp(fromOption!.percent ?? 0.5, 0, 1)]),
-          toPercents: getConstrainedPercents(this.toNode)
-            ?? (toAuto ? undefined : [clamp(toOption!.percent ?? 0.5, 0, 1)]),
-          preferred: {
+        const bestPorts = this.choosePorts(
+          routingData,
+          fromBounds,
+          toBounds,
+          routeArea,
+          {
+            from: fromAuto ? undefined : [fromOption!.side as ConnectorSide],
+            to: toAuto ? undefined : [toOption!.side as ConnectorSide],
+          },
+          {
+            from: getConstrainedPercents(this.fromNode)
+              ?? (fromAuto ? undefined : [clamp(fromOption!.percent ?? 0.5, 0, 1)]),
+            to: getConstrainedPercents(this.toNode)
+              ?? (toAuto ? undefined : [clamp(toOption!.percent ?? 0.5, 0, 1)]),
+          },
+          {
             from: fromAuto
               ? fromOption?.preferred ?? connectorPortOf(this.lastEndpoints?.from)
               : explicitPortOf(fromOption),
@@ -1082,7 +1051,7 @@ export class Connector extends Group {
               ? toOption?.preferred ?? connectorPortOf(this.lastEndpoints?.to)
               : explicitPortOf(toOption),
           },
-        });
+        );
         if (fromAuto) {
           fromOption = { ...(fromOption ?? {}), side: bestPorts.from.side, percent: bestPorts.from.percent };
         }
@@ -1141,26 +1110,26 @@ export class Connector extends Group {
             boundsOfPoints([nodeCenter, point]),
             ROUTE_GRID_SIZE + FALLBACK_ROUTE_CLEARANCE,
           );
-          const best = chooseBestPortPair(
+          const best = this.choosePorts(
+            routingData,
             nodeIsFrom ? nodeBounds : pointBounds,
             nodeIsFrom ? pointBounds : nodeBounds,
+            routeArea,
             {
-              padding: this.options.padding,
-              obstacles: this.getRoutingObstacles(routingData, routeArea),
-              avoidRoutes: this.getRoutingAvoidRoutes(routingData, routeArea),
-              sharedPorts: this.getSharedPorts(routingData, routeArea),
-              fromSides: nodeIsFrom ? undefined : [pointSide],
-              toSides: nodeIsFrom ? [pointSide] : undefined,
-              fromPercents: nodeIsFrom ? getConstrainedPercents(node) : [0.5],
-              toPercents: nodeIsFrom ? [0.5] : getConstrainedPercents(node),
-              preferred: {
-                from: nodeIsFrom
-                  ? nodeOption?.preferred ?? connectorPortOf(this.lastEndpoints?.from)
-                  : pointPort,
-                to: nodeIsFrom
-                  ? pointPort
-                  : nodeOption?.preferred ?? connectorPortOf(this.lastEndpoints?.to),
-              },
+              from: nodeIsFrom ? undefined : [pointSide],
+              to: nodeIsFrom ? [pointSide] : undefined,
+            },
+            {
+              from: nodeIsFrom ? getConstrainedPercents(node) : [0.5],
+              to: nodeIsFrom ? [0.5] : getConstrainedPercents(node),
+            },
+            {
+              from: nodeIsFrom
+                ? nodeOption?.preferred ?? connectorPortOf(this.lastEndpoints?.from)
+                : pointPort,
+              to: nodeIsFrom
+                ? pointPort
+                : nodeOption?.preferred ?? connectorPortOf(this.lastEndpoints?.to),
             },
           );
           nodePort = nodeIsFrom ? best.from : best.to;
@@ -1190,12 +1159,34 @@ export class Connector extends Group {
     return null;
   }
 
+  /** Shared port scoring context for node↔node and node↔point endpoint pairs. */
+  private choosePorts(
+    routingData: SharedRoutingData,
+    fromBounds: PortBounds,
+    toBounds: PortBounds,
+    routeArea: RoutingBounds,
+    sides: { from?: readonly ConnectorSide[]; to?: readonly ConnectorSide[] },
+    percents: { from?: readonly number[]; to?: readonly number[] },
+    preferred: { from?: ConnectorPort; to?: ConnectorPort },
+  ) {
+    return chooseBestPortPair(fromBounds, toBounds, {
+      padding: this.options.padding,
+      obstacles: this.getRoutingObstacles(routingData, routeArea),
+      avoidRoutes: this.getRoutingAvoidRoutes(routingData, routeArea),
+      sharedPorts: this.getSharedPorts(routingData, routeArea),
+      fromSides: sides.from,
+      toSides: sides.to,
+      fromPercents: percents.from,
+      toPercents: percents.to,
+      preferred,
+    });
+  }
+
   private getNodeId(node: IUI) {
     return this.options.getNodeId?.(node) ?? node.innerId;
   }
 
   private applyStyle(state: ConnectorState) {
-    syncConnectorStyle(this);
     this.options.stroke = state.stroke ?? this.options.stroke;
     this.options.strokeWidth = state.strokeWidth ?? this.options.strokeWidth;
     this.options.dashPattern = state.dashPattern;
@@ -1208,12 +1199,24 @@ export class Connector extends Group {
     this.startArrow = state.startArrow;
     this.endArrow = state.endArrow;
 
-    this.wire.stroke = state.stroke ?? this.wire.stroke;
-    this.wire.strokeWidth = state.strokeWidth ?? this.wire.strokeWidth;
-    this.userDashPattern = state.dashPattern;
-    this.wire.dashPattern = this.routeCrossing ? CROSSING_DASH_PATTERN : state.dashPattern;
-    this.wire.startArrow = state.startArrow;
-    this.wire.endArrow = state.endArrow;
+    this.syncStyle();
+  }
+
+  /** Mirror style set directly on the connector group onto the wire and hit area. */
+  private syncStyle() {
+    const style = this as unknown as {
+      stroke?: unknown;
+      strokeWidth?: unknown;
+      dashPattern?: unknown;
+      startArrow?: unknown;
+      endArrow?: unknown;
+    };
+    this.userDashPattern = Array.isArray(style.dashPattern) ? [...style.dashPattern] : undefined;
+    this.wire.stroke = style.stroke as never;
+    this.wire.strokeWidth = typeof style.strokeWidth === "number" ? style.strokeWidth : this.wire.strokeWidth;
+    this.wire.dashPattern = this.routeCrossing ? CROSSING_DASH_PATTERN : this.userDashPattern;
+    this.wire.startArrow = style.startArrow as never;
+    this.wire.endArrow = style.endArrow as never;
     this.hitArea.strokeWidth = Math.max(getNumericProperty(this.wire, "strokeWidth", 2) + 10, 12);
   }
 
@@ -1298,20 +1301,6 @@ export class Connector extends Group {
   }
 
   // ---- Waypoint 支持 ----
-
-  addWaypoint(point: IPointData) {
-    this.waypoints.push({ ...point });
-    this.syncWaypointHandles();
-    this.update();
-  }
-
-  removeWaypoint(index: number) {
-    if (index >= 0 && index < this.waypoints.length) {
-      this.waypoints.splice(index, 1);
-      this.syncWaypointHandles();
-      this.update();
-    }
-  }
 
   getWaypoints(): IPointData[] {
     return this.waypoints.map((p) => ({ ...p }));
@@ -1545,7 +1534,6 @@ function normalizeOptions(options: Partial<RuntimeOptions>): RuntimeOptions {
     margin: options.margin ?? DEFAULT_MARGIN,
     cornerRadius: options.cornerRadius ?? DEFAULT_CORNER_RADIUS,
     routeType: options.routeType || "orthogonal",
-    bezierCurvature: options.bezierCurvature ?? DEFAULT_BEZIER_CURVATURE,
   };
 }
 
@@ -1915,7 +1903,6 @@ export function buildRoute(
   toSide: ConnectorSide,
   routeType: ConnectorRouteType,
   cornerRadius: number,
-  _bezierCurvature: number,
 ): ConnectorDrawResult {
   if (routeType === "straight" || routeType === "bezier") {
     return { points: [fromLink, toLink] };
@@ -2054,56 +2041,6 @@ function getNumericProperty(source: unknown, key: string, fallback: number) {
   return typeof value === "number" ? value : fallback;
 }
 
-function syncConnectorStyle(connector: Connector) {
-  const style = connector as unknown as {
-    stroke?: unknown;
-    strokeWidth?: unknown;
-    dashPattern?: unknown;
-    startArrow?: unknown;
-    endArrow?: unknown;
-  };
-  connector.wire.stroke = style.stroke as never;
-  connector.wire.strokeWidth =
-    typeof style.strokeWidth === "number" ? style.strokeWidth : connector.wire.strokeWidth;
-  connector.wire.startArrow = style.startArrow as never;
-  connector.wire.endArrow = style.endArrow as never;
-  connector.hitArea.strokeWidth = Math.max(
-    getNumericProperty(connector.wire, "strokeWidth", 2) + 10,
-    12,
-  );
-}
-
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
-}
-
-/** Midpoint along a polyline — used to park connector labels. */
-function routeLabelAnchor(points: IPointData[]): IPointData | null {
-  if (points.length < 2) return null;
-
-  let totalLength = 0;
-  const segmentLengths: number[] = [];
-  for (let i = 1; i < points.length; i++) {
-    const length = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-    segmentLengths.push(length);
-    totalLength += length;
-  }
-
-  if (totalLength === 0) return clonePoint(points[Math.floor(points.length / 2)]);
-
-  const halfLength = totalLength / 2;
-  let accumulated = 0;
-  for (let i = 0; i < segmentLengths.length; i++) {
-    const segmentLength = segmentLengths[i];
-    if (accumulated + segmentLength >= halfLength) {
-      const t = segmentLength > 0 ? (halfLength - accumulated) / segmentLength : 0;
-      return {
-        x: points[i].x + t * (points[i + 1].x - points[i].x),
-        y: points[i].y + t * (points[i + 1].y - points[i].y),
-      };
-    }
-    accumulated += segmentLength;
-  }
-
-  return clonePoint(points[points.length - 1]);
 }
