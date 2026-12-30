@@ -76,6 +76,8 @@ TypeScript 暂留 6.x 最新版 6.0.3：最新 `vue-tsc 3.3.13` 仍依赖 TypeSc
 
 命令集合通过 `CommandRegistry.executeBatch()`（及 `batch.execute` 命令）提供原子批处理：按序执行、失败回滚到批前快照并汇总逐条结果与 `rolledBack` / `rollbackFailed` 状态；Agent/MCP 仍保持「每工具独立事务、已提交工具不跨模型请求回滚」，`Editor.isInTransaction` 保证嵌套批处理不会破坏外层事务。
 
+浮动 `PanelShell` 默认按内容自适应高度；内容区使用 `container-type: size` 的面板（如 AI 助手）需通过 `sizing.floatHeight` 提供确定高度（折叠态自动忽略），否则容器查询会让正文高度塌成 0。
+
 `agent-tools.ts` 另提供只读 `screenshot_check`：由 `screenshot-check.ts` 调用 `tree.export("png", { screenshot: true, scale: 0.5 })` 截取可见视口，用 `onCanvas` 先降采样到至多 96×96 再采样像素判断空白截图（离屏画布不可用时退化为逐行条带读取），并基于 `collectSelectableItems()` 的渲染包围盒检查重叠、近距（`< 20px` 报 `tight_spacing` error）与异常坐标；截图通过 `onScreenshot` 回调交给面板预览/下载，不把 base64 写入工具结果或对话历史。面板预览支持点击缩略图或「放大」打开灯箱（滚轮缩放 0.5–4 倍、拖拽平移、Esc 关闭、保留下载按钮）。
 
 绘图质量由 `@leafer-flow/core/core/layout-rules` 统一提供阈值与纯函数：`MIN_NODE_GAP = 28`、`TIGHT_GAP_THRESHOLD = 20`、`OVERLAP_RATIO_THRESHOLD = 0.05`、`estimateNodeSize()` / `estimateTextLines()`、`findLayoutConflicts()`、`resolveLayoutConflicts()` 与 `computeLayeredLayout()`。Agent 侧新增 `fix_layout`（按真实渲染尺寸一键推开重叠/近距节点，单事务 `updateNodes` 并重置相关连线端口）与 `create_flowchart`（只传语义 `nodes: { key, text, shape }` 与 `edges: { from, to }`，内部按图形库默认尺寸估算文本换行、分层布局并消解重叠，返回 key→文档 ID 映射），让绘图质量由工具保证而非仅靠提示词约束。`SYSTEM_PROMPT` 与 `create_flowchart` / `layout_diagram` 技能已改为以这两个工具为主路径。

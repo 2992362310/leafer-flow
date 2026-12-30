@@ -11,6 +11,8 @@ interface PanelSizing {
   flyoutWidth?: number;
   /** 浮动卡片宽度，默认等于 flyoutWidth。 */
   floatWidth?: number;
+  /** 浮动卡片固定高度；内容依赖容器查询（如 AI 助手）时提供确定高度，避免正文塌成 0。 */
+  floatHeight?: string | number;
   /** 浮动卡片最大高度。 */
   floatMaxHeight?: string;
   /** 栏内弹出最大高度；fillFlyoutHeight 时也用它作为高度。 */
@@ -69,6 +71,7 @@ const resolvedSizing = computed(() => {
   return {
     flyoutWidth,
     floatWidth: props.sizing.floatWidth ?? flyoutWidth,
+    floatHeight: props.sizing.floatHeight,
     floatMaxHeight: props.sizing.floatMaxHeight ?? "calc(100vh - 8rem)",
     flyoutMaxHeight: props.sizing.flyoutMaxHeight ?? "calc(100vh - 5rem)",
     fillFlyoutHeight: props.sizing.fillFlyoutHeight ?? false,
@@ -128,6 +131,11 @@ const rootStyle = computed(() => {
     left: `${panel.position.value.x}px`,
     top: `${panel.position.value.y}px`,
     ...collapsedStyle.value,
+    height: !isCollapsed.value && resolvedSizing.value.floatHeight !== undefined
+      ? typeof resolvedSizing.value.floatHeight === "number"
+        ? `${resolvedSizing.value.floatHeight}px`
+        : resolvedSizing.value.floatHeight
+      : undefined,
     maxWidth: "calc(100vw - 2rem)",
     maxHeight: resolvedSizing.value.floatMaxHeight,
   } as const;

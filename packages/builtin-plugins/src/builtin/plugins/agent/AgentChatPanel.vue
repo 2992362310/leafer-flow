@@ -238,7 +238,7 @@ function handleKeydown(e: KeyboardEvent) {
 
 <template>
   <PanelShell panel-id="agent-chat" :title="flyoutTitle" :subtitle="agentSubtitle" icon="agent"
-    :sizing="{ flyoutWidth: 400, floatMaxHeight: 'calc(100dvh - 16px)', fillFlyoutHeight: true, snapHeight: 672 }"
+    :sizing="{ flyoutWidth: 400, floatHeight: 'min(672px, calc(100dvh - 16px))', floatMaxHeight: 'calc(100dvh - 16px)', fillFlyoutHeight: true, snapHeight: 672 }"
     :initial-position="initialPosition" :collapsed-width="160" :scrollable="false">
     <template #actions>
       <button v-if="shouldRefine && isReady" class="agent-icon-button" title="精炼上下文" aria-label="精炼上下文"
