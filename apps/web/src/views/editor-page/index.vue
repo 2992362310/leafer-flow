@@ -82,7 +82,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="w-full h-full" ref="editorRef"></section>
+  <section class="leafer-canvas-surface w-full h-full" ref="editorRef"></section>
   <EditorLog ref="logRef" />
   <StatusBar :editor="editor" :selected-tool="selectedTool" :tool-labels="toolLabels" />
   <PanelDockRail />

@@ -102,6 +102,10 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 
 针对性验证：先 `pnpm mcp:build`，再运行根 `pnpm test`；浏览器执行器测试位于 `scripts/agent.test.mjs`，MCP 协议与桥接测试位于 `packages/mcp/test/mcp.test.mjs`。NodeNext 的 `.js` 源导入允许解析到同名 `.ts`；包边界检查仍禁止越包私有路径。
 
+## 视觉令牌
+
+画布与界面共用 `@leafer-flow/core/core/whiteboard-palette`（`WHITEBOARD`）：暖纸底 `#faf8f3`、纸白节点 `#fffdf8`、暖墨文字 `#3a352e`、柔墨描边 `#6f6558`、1.5px 默认线宽与 8 组低饱和暖色系（`neutral` / `terracotta` / `sage` / `dustyBlue` / `honey` / `mauve` / `teal` / `rose`）。`apps/web/src/assets/main.css` 通过 `@plugin "daisyui/theme"` 定义 `warmboard` 主题，把同一套色值映射为 DaisyUI 的 `base` / `primary` / `secondary` / `accent` 令牌，并给画布容器 `.leafer-canvas-surface` 加暖纸点阵底。新增节点类型、模板、样式预设或连线色板时优先取 `WHITEBOARD` 色系，不再散落 Tailwind 高饱和色值；只影响默认样式与新建元素，已有文档里的显式颜色不变。
+
 ## 宿主策略与界面
 
 应用通过 `createBuiltinPlugins({ canUseTemplateAction })` 注入模板使用权限；插件不导入市场服务。不传策略的宿主默认允许模板使用。Web 应用显式传入原有购买策略。

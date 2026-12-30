@@ -12,6 +12,7 @@ import type { Editor } from "@leafer-flow/core";
 import { applyStylePreset } from "@leafer-flow/core/core/style-presets";
 import type { StylePresetId } from "@leafer-flow/core/core/style-presets";
 import { getConnectorLabelTarget } from "@leafer-flow/core/core/connector-labels";
+import { WHITEBOARD } from "@leafer-flow/core/core/whiteboard-palette";
 import { useSelectionInspector } from "./useSelectionInspector";
 
 interface EditorPanelStateOptions {
@@ -25,13 +26,13 @@ export function useEditorPanelState(options: EditorPanelStateOptions) {
   const y = ref(0);
   const width = ref(0);
   const height = ref(0);
-  const fill = ref("#ffffff");
-  const stroke = ref("#2563eb");
-  const strokeWidth = ref(2);
+  const fill = ref<string>(WHITEBOARD.paper);
+  const stroke = ref<string>(WHITEBOARD.inkMuted);
+  const strokeWidth = ref<number>(WHITEBOARD.strokeWidth);
   const opacity = ref(1);
   const textContent = ref("");
   const fontSize = ref(14);
-  const textColor = ref("#1f2937");
+  const textColor = ref<string>(WHITEBOARD.ink);
   const fontWeight = ref("normal");
   const fontStyle = ref("normal");
   const textAlign = ref("center");
@@ -77,13 +78,13 @@ export function useEditorPanelState(options: EditorPanelStateOptions) {
       y.value = 0;
       width.value = 0;
       height.value = 0;
-      fill.value = "#ffffff";
-      stroke.value = "#2563eb";
-      strokeWidth.value = 2;
+      fill.value = WHITEBOARD.paper;
+      stroke.value = WHITEBOARD.inkMuted;
+      strokeWidth.value = WHITEBOARD.strokeWidth;
       opacity.value = 1;
       textContent.value = "";
       fontSize.value = 14;
-      textColor.value = "#1f2937";
+      textColor.value = WHITEBOARD.ink;
       fontWeight.value = "normal";
       fontStyle.value = "normal";
       textAlign.value = "center";

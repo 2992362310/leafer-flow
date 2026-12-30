@@ -2,11 +2,12 @@ import { Group, Text, type IUI } from "leafer";
 import { createFlowNodeShape, setFlowBoxSize, updateFlowNodeShape } from "./flow-node-shape";
 import type { FlowGraphNode, FlowGraphNodeStyle } from "./flow-graph";
 import { makeGroupSelectionAtomic } from "./group-selection";
+import { WHITEBOARD } from "./whiteboard-palette";
 
 const DEFAULT_NODE_STYLE: FlowGraphNodeStyle = {
-  fill: "#eff6ff",
-  stroke: "#2563eb",
-  strokeWidth: 2,
+  fill: WHITEBOARD.families.dustyBlue.fill,
+  stroke: WHITEBOARD.families.dustyBlue.stroke,
+  strokeWidth: WHITEBOARD.strokeWidth,
 };
 
 /** Create the Leafer view for a flow-node document value. */
@@ -15,7 +16,7 @@ export function createFlowGraphNode(node: FlowGraphNode): IUI {
   const shape = createFlowNodeShape(node.kind, {
     fill: style.fill,
     stroke: style.stroke,
-    strokeWidth: style.strokeWidth ?? 2,
+    strokeWidth: style.strokeWidth ?? WHITEBOARD.strokeWidth,
   });
   updateFlowNodeShape(shape, node.kind, node.width, node.height);
 
@@ -23,9 +24,9 @@ export function createFlowGraphNode(node: FlowGraphNode): IUI {
     draggable: false,
     editable: true,
     text: node.text,
-    fill: "#1f2937",
+    fill: WHITEBOARD.ink,
     fontSize: 14,
-    fontWeight: "bold",
+    fontWeight: "500",
     textAlign: "center",
     verticalAlign: "middle",
     x: 12,

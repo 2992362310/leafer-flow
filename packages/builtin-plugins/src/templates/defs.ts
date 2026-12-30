@@ -1,4 +1,5 @@
 import type { FlowGraph, FlowGraphEdge, FlowGraphNode, FlowGraphNodeStyle } from "@leafer-flow/core/core/flow-graph";
+import { WHITEBOARD } from "@leafer-flow/core/core/whiteboard-palette";
 import type { FlowNodeKind } from "@leafer-flow/core/core/flow-node-shape";
 import type { FlowDocumentSettings } from "@leafer-flow/core";
 
@@ -32,27 +33,27 @@ export const templateMap: Record<TemplateKind, () => TemplateDefinition> = {
 };
 
 export function getTemplateStyle(kind: FlowNodeKind): FlowGraphNodeStyle {
-  const base = { strokeWidth: 2 };
+  const base = { strokeWidth: WHITEBOARD.strokeWidth };
   if (kind === "startEnd" || kind === "bpmnStartEvent" || kind === "bpmnEndEvent") {
-    return { ...base, fill: "#ecfdf5", stroke: "#059669" };
+    return { ...base, fill: "#eef2e8", stroke: "#6b8264" };
   }
   if (kind === "decision" || kind === "bpmnExclusiveGateway") {
-    return { ...base, fill: "#fffbeb", stroke: "#d97706" };
+    return { ...base, fill: "#f9f0dc", stroke: "#b5853e" };
   }
-  if (kind === "database") return { ...base, fill: "#ecfeff", stroke: "#0891b2" };
-  if (kind === "document") return { ...base, fill: "#fff7ed", stroke: "#ea580c" };
-  if (kind === "swimlane") return { ...base, fill: "#f0f9ff", stroke: "#0284c7" };
+  if (kind === "database") return { ...base, fill: "#e8f0f1", stroke: "#5b7d82" };
+  if (kind === "document") return { ...base, fill: "#fbece3", stroke: "#b4643f" };
+  if (kind === "swimlane") return { ...base, fill: "#e9eff2", stroke: "#5f7b8c" };
   if (kind === "archActor" || kind === "archUseCase") {
-    return { ...base, fill: "#f0fdf4", stroke: "#16a34a" };
+    return { ...base, fill: "#eef2e8", stroke: "#6b8264" };
   }
   if (kind === "archComponent" || kind === "archService" || kind === "archDevice") {
-    return { ...base, fill: "#eff6ff", stroke: "#2563eb" };
+    return { ...base, fill: "#e9eff2", stroke: "#5f7b8c" };
   }
-  if (kind === "archCloud") return { ...base, fill: "#fef3c7", stroke: "#d97706" };
+  if (kind === "archCloud") return { ...base, fill: "#f9f0dc", stroke: "#b5853e" };
   if (kind === "archCache" || kind === "archQueue") {
-    return { ...base, fill: "#f0f9ff", stroke: "#0284c7" };
+    return { ...base, fill: "#e9eff2", stroke: "#5f7b8c" };
   }
-  return { ...base, fill: "#eff6ff", stroke: "#2563eb" };
+  return { ...base, fill: "#e9eff2", stroke: "#5f7b8c" };
 }
 
 /** Shared box sizes — keep orthogonal routing anchors predictable. */

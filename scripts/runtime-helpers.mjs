@@ -43,6 +43,13 @@ function getIdsModule() {
 for (const key of ['./ids', '../document/ids', './document/ids']) {
   Object.defineProperty(SHARED_DEPS, key, { get: getIdsModule });
 }
+let whiteboardPaletteModule = null;
+function getWhiteboardPalette() {
+  return whiteboardPaletteModule ??= loadModule('packages/core/src/core/whiteboard-palette.ts');
+}
+Object.defineProperty(SHARED_DEPS, './whiteboard-palette', { get: getWhiteboardPalette });
+Object.defineProperty(SHARED_DEPS, './core/whiteboard-palette', { get: getWhiteboardPalette });
+Object.defineProperty(SHARED_DEPS, '../core/whiteboard-palette', { get: getWhiteboardPalette });
 let uiTransitionsModule = null;
 Object.defineProperty(SHARED_DEPS, './core/ui-transitions', {
   get() {

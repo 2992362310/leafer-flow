@@ -369,7 +369,7 @@ function drawConnector(ctx: CanvasRenderingContext2D, connector: any) {
     const routePoints = connector.getRoutePoints?.() || connector.getPoints?.();
     if (!routePoints || routePoints.length < 2) return;
 
-    ctx.strokeStyle = normalizeColor(connector.stroke) || "#278bfe";
+    ctx.strokeStyle = normalizeColor(connector.stroke) || "#6f6558";
     ctx.lineWidth = Math.max(connector.strokeWidth || 2, 1);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";

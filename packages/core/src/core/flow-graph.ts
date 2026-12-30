@@ -58,7 +58,7 @@ const DEFAULT_ROUTE = {
   padding: 28,
   margin: 0,
   cornerRadius: 10,
-  stroke: "#278bfe",
+  stroke: "#6f6558",
   strokeWidth: 2,
   endArrow: "arrow" as const,
 };

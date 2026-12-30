@@ -1,11 +1,58 @@
 @import "tailwindcss";
 @source "../../../../packages";
 @plugin "daisyui";
+@plugin "daisyui/theme" {
+  name: "warmboard";
+  default: true;
+  color-scheme: light;
+  --color-base-100: #faf8f3;
+  --color-base-200: #f2eee5;
+  --color-base-300: #e5ded1;
+  --color-base-content: #3a352e;
+  --color-primary: #b4643f;
+  --color-primary-content: #fffaf5;
+  --color-secondary: #6b8264;
+  --color-secondary-content: #fbfaf6;
+  --color-accent: #5f7b8c;
+  --color-accent-content: #f8fafb;
+  --color-neutral: #6f6558;
+  --color-neutral-content: #faf8f3;
+  --color-info: #5f7b8c;
+  --color-info-content: #f8fafb;
+  --color-success: #6b8264;
+  --color-success-content: #fbfaf6;
+  --color-warning: #b5853e;
+  --color-warning-content: #fffaf0;
+  --color-error: #b2544a;
+  --color-error-content: #fff7f5;
+  --radius-box: 0.75rem;
+  --radius-field: 0.5rem;
+  --radius-selector: 0.5rem;
+  --border: 1px;
+  --depth: 0;
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+}
 
 #app {
   width: 100vw;
   height: 100vh;
   position: relative;
+}
+
+/* 暖纸点阵画布：与白板节点的低饱和纸色、柔墨描边保持同一套质感 */
+.leafer-canvas-surface {
+  background-color: #faf8f3;
+  background-image: radial-gradient(circle, #d9d0c1 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* 面板阴影统一为暖棕柔影，避免纯黑重影带来的廉价感 */
+.shadow,
+.shadow-sm,
+.shadow-md,
+.shadow-lg,
+.shadow-xl {
+  box-shadow: 0 2px 10px -2px rgba(92, 74, 52, 0.12), 0 1px 3px rgba(92, 74, 52, 0.06);
 }
 
 /* 强制光标样式覆盖 */

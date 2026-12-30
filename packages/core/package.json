@@ -53,6 +53,7 @@
     "./core/shortcut-config": "./src/core/shortcut-config.ts",
     "./core/style-presets": "./src/core/style-presets.ts",
     "./core/tool-shortcuts": "./src/core/tool-shortcuts.ts",
+    "./core/whiteboard-palette": "./src/core/whiteboard-palette.ts",
     "./editor": "./src/editor.ts",
     "./shape-library": "./src/shape-library.ts",
     "./tool-definitions": "./src/tool-definitions.ts",

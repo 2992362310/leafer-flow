@@ -1,5 +1,6 @@
 import { TOOL_NAME } from "./constants";
 import type { DocumentEdge, DocumentNode } from "./document/model";
+import { WHITEBOARD } from "./core/whiteboard-palette";
 import { createDocumentId } from "./document/ids";
 import { FLOW_NODE_DOCUMENT_TYPE } from "./core/builtin-node-types";
 import {
@@ -56,9 +57,9 @@ function textNode(spec: ShapeCreationSpec, text: string, widthInset = 20, height
       width: Math.max(spec.width - widthInset, 1),
       height: Math.max(spec.height - heightInset, 1),
       text,
-      fill: "#1f2937",
+      fill: WHITEBOARD.ink,
       fontSize: 12,
-      fontWeight: "bold",
+      fontWeight: "500",
       textAlign: "center",
       verticalAlign: "middle",
       editable: true,
@@ -80,7 +81,7 @@ registerShapeDocumentFactory("draw_rect", (spec, label) => {
     version: 1,
     data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "矩形", editable: true },
     children: [
-      { id: createDocumentId("n"), type: "Rect", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, fill: "#FEB027", stroke: "#13ad8cff", strokeWidth: 1, cornerRadius: 10, opacity: 0.7, editable: false }, children: [] },
+      { id: createDocumentId("n"), type: "Rect", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, fill: WHITEBOARD.paper, stroke: WHITEBOARD.inkMuted, strokeWidth: WHITEBOARD.strokeWidth, cornerRadius: 10, opacity: 1, editable: false }, children: [] },
       textNode(spec, text),
     ],
   };
@@ -93,7 +94,7 @@ registerShapeDocumentFactory("draw_circle", (spec, label) => {
     version: 1,
     data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "圆形", editable: true },
     children: [
-      { id: createDocumentId("n"), type: "Ellipse", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, fill: "#FEB027", stroke: "#13ad8cff", strokeWidth: 1, opacity: 0.7, editable: false }, children: [] },
+      { id: createDocumentId("n"), type: "Ellipse", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, fill: WHITEBOARD.paper, stroke: WHITEBOARD.inkMuted, strokeWidth: WHITEBOARD.strokeWidth, opacity: 1, editable: false }, children: [] },
       textNode(spec, text),
     ],
   };
@@ -106,7 +107,7 @@ registerShapeDocumentFactory("draw_diamond", (spec, label) => {
     version: 1,
     data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "判断", editable: true },
     children: [
-      { id: createDocumentId("n"), type: "Path", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, path: `M ${spec.width / 2} 0 L ${spec.width} ${spec.height / 2} L ${spec.width / 2} ${spec.height} L 0 ${spec.height / 2} Z`, fill: "#FEB027", stroke: "#13ad8cff", strokeWidth: 1, opacity: 0.7, editable: false }, children: [] },
+      { id: createDocumentId("n"), type: "Path", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, path: `M ${spec.width / 2} 0 L ${spec.width} ${spec.height / 2} L ${spec.width / 2} ${spec.height} L 0 ${spec.height / 2} Z`, fill: WHITEBOARD.paper, stroke: WHITEBOARD.inkMuted, strokeWidth: WHITEBOARD.strokeWidth, opacity: 1, editable: false }, children: [] },
       textNode(spec, text),
     ],
   };
@@ -122,14 +123,14 @@ registerShapeDocumentFactory("draw_freehand", (spec) => ({
   id: createDocumentId("n"),
   type: "Path",
   version: 1,
-  data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "自由绘制", path: `M 0 0 L ${spec.width} ${spec.height}`, stroke: "#333333", strokeWidth: 2, opacity: 1, strokeLineCap: "round", strokeLineJoin: "round", editable: true },
+  data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "自由绘制", path: `M 0 0 L ${spec.width} ${spec.height}`, stroke: WHITEBOARD.inkMuted, strokeWidth: WHITEBOARD.strokeWidth, opacity: 1, strokeLineCap: "round", strokeLineJoin: "round", editable: true },
   children: [],
 }));
 registerShapeDocumentFactory("draw_container", (spec) => ({
   id: createDocumentId("n"),
   type: "Flow",
   version: 1,
-  data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "容器", fill: "#f8fafcdd", stroke: "#94a3b8", strokeWidth: 1.5, cornerRadius: 12, opacity: 1, flow: "y", gap: 12, padding: 16, editable: true },
+  data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "容器", fill: "#f5f0e6dd", stroke: "#a99e8c", strokeWidth: WHITEBOARD.strokeWidth, cornerRadius: 12, opacity: 1, flow: "y", gap: 12, padding: 16, editable: true },
   children: [],
 }));
 registerShapeDocumentFactory("draw_curved_text", (spec) => ({
@@ -138,12 +139,12 @@ registerShapeDocumentFactory("draw_curved_text", (spec) => ({
   version: 1,
   data: {
     x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "弧形文字",
-    text: spec.text?.trim() || "弧形文字", curvature: 0.6, fontSize: 20, fill: "#1f2937", fontWeight: "bold", letterSpacing: 0,
+    text: spec.text?.trim() || "弧形文字", curvature: 0.6, fontSize: 20, fill: WHITEBOARD.ink, fontWeight: "500", letterSpacing: 0,
     [CURVED_TEXT_TEXT_ATTR]: spec.text?.trim() || "弧形文字",
     [CURVED_TEXT_CURVATURE_ATTR]: 0.6,
     [CURVED_TEXT_FONT_SIZE_ATTR]: 20,
-    [CURVED_TEXT_FILL_ATTR]: "#1f2937",
-    [CURVED_TEXT_FONT_WEIGHT_ATTR]: "bold",
+    [CURVED_TEXT_FILL_ATTR]: WHITEBOARD.ink,
+    [CURVED_TEXT_FONT_WEIGHT_ATTR]: "500",
     [CURVED_TEXT_LETTER_SPACING_ATTR]: 0,
   },
   children: [],
@@ -175,7 +176,7 @@ for (const definition of toolDefinitions) {
         style: {
           fill: registration.fill,
           stroke: registration.stroke,
-          strokeWidth: registration.strokeWidth ?? 2,
+          strokeWidth: registration.strokeWidth ?? WHITEBOARD.strokeWidth,
           opacity: 1,
           ...(registration.cornerRadius !== undefined ? { cornerRadius: registration.cornerRadius } : {}),
         },
@@ -205,9 +206,9 @@ export function createDocumentConnector(spec: ShapeCreationSpec): DocumentEdge |
     data: {
       routeType: "orthogonal",
       endArrow: "arrow",
-      stroke: "#13ad8c",
-      strokeWidth: 1,
-      opacity: 0.7,
+      stroke: WHITEBOARD.inkMuted,
+      strokeWidth: WHITEBOARD.strokeWidth,
+      opacity: 1,
     },
   };
 }

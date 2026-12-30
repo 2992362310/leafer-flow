@@ -4,6 +4,7 @@
  * and useEditorPanelState (property-panel resize).
  */
 import { Ellipse, Path, Rect, type IUI } from "leafer";
+import { WHITEBOARD } from "./whiteboard-palette";
 
 export type FlowNodeKind =
   | "startEnd"
@@ -85,9 +86,9 @@ export function getFlowShapeKind(shape: IUI): FlowNodeKind | undefined {
 export function createFlowNodeShape(kind: FlowNodeKind, style: FlowNodeShapeStyle = {}): IUI {
   const base = {
     editable: false,
-    fill: style.fill ?? "#ffffff",
-    stroke: style.stroke ?? "#2563eb",
-    strokeWidth: style.strokeWidth ?? 2,
+    fill: style.fill ?? WHITEBOARD.paper,
+    stroke: style.stroke ?? WHITEBOARD.inkMuted,
+    strokeWidth: style.strokeWidth ?? WHITEBOARD.strokeWidth,
     opacity: style.opacity ?? 1,
   };
 

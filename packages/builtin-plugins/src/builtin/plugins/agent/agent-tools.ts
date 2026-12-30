@@ -92,7 +92,7 @@ const FLOWCHART_TOOLS: Set<string> = new Set<string>(
 
 /** Distinct calm strokes so overlapping wires from different sources stay traceable. */
 const CONNECTOR_STROKE_PALETTE = [
-  "#278bfe", "#f59e0b", "#10b981", "#8b5cf6", "#14b8a6", "#f43f5e",
+  "#6f6558", "#b4643f", "#6b8264", "#5f7b8c", "#b5853e", "#8a6d86",
 ] as const;
 
 /** Prefer the rendered geometry (e.g. document wavy bottom) over declared node size. */

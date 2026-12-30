@@ -1,4 +1,5 @@
 import type Editor from "@leafer-flow/core/editor";
+import { WHITEBOARD } from "@leafer-flow/core/core/whiteboard-palette";
 import type { PropertyPanelContext, PropertyPanelContribution } from "@leafer-flow/core/api/property-panel";
 import ConnectorPropertyPanel from "../../components/EditorPanel/builtin/ConnectorPropertyPanel.vue";
 import GeometryPanel from "../../components/EditorPanel/builtin/GeometryPropertyPanel.vue";
@@ -118,7 +119,7 @@ export function registerDefaultPropertyPanels(editor: Editor) {
       },
       {
         key: "fill", label: "文字色", type: "color", order: 50,
-        getValue: (context) => String(getLayoutNode(context)?.data.fill ?? "#1f2937"),
+        getValue: (context) => String(getLayoutNode(context)?.data.fill ?? WHITEBOARD.ink),
         setValue: (context, value) => updateLayoutNode(context, { fill: String(value) }),
       },
     ],

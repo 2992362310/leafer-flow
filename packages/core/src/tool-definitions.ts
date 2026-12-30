@@ -118,7 +118,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_TRIANGLE,
     label: "三角形",
-    registration: { type: "flow-node", kind: "triangle", fill: "#f8fafc", stroke: "#475569" },
+    registration: { type: "flow-node", kind: "triangle", fill: "#fffdf8", stroke: "#6f6558" },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -131,7 +131,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_PENTAGON,
     label: "五边形",
-    registration: { type: "flow-node", kind: "pentagon", fill: "#f8fafc", stroke: "#475569" },
+    registration: { type: "flow-node", kind: "pentagon", fill: "#fffdf8", stroke: "#6f6558" },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -144,7 +144,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_HEXAGON,
     label: "六边形",
-    registration: { type: "flow-node", kind: "hexagon", fill: "#f8fafc", stroke: "#475569" },
+    registration: { type: "flow-node", kind: "hexagon", fill: "#fffdf8", stroke: "#6f6558" },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -157,7 +157,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_PARALLELOGRAM,
     label: "平行四边形",
-    registration: { type: "flow-node", kind: "parallelogram", fill: "#f8fafc", stroke: "#475569" },
+    registration: { type: "flow-node", kind: "parallelogram", fill: "#fffdf8", stroke: "#6f6558" },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -170,7 +170,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_STAR,
     label: "星形",
-    registration: { type: "flow-node", kind: "star", fill: "#fffbeb", stroke: "#d97706" },
+    registration: { type: "flow-node", kind: "star", fill: "#f9f0dc", stroke: "#b5853e" },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -183,7 +183,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_NOTE,
     label: "便签",
-    registration: { type: "flow-node", kind: "note", fill: "#fef9c3", stroke: "#ca8a04" },
+    registration: { type: "flow-node", kind: "note", fill: "#f9f0dc", stroke: "#b5853e" },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -196,7 +196,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_CYLINDER,
     label: "圆柱",
-    registration: { type: "flow-node", kind: "cylinder", fill: "#ecfeff", stroke: "#0891b2" },
+    registration: { type: "flow-node", kind: "cylinder", fill: "#e8f0f1", stroke: "#5b7d82" },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -279,7 +279,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_START_END,
     label: "开始/结束",
-    registration: { type: "flow-node", kind: "startEnd", fill: "#ecfdf5", stroke: "#059669" },
+    registration: { type: "flow-node", kind: "startEnd", fill: "#eef2e8", stroke: "#6b8264" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -292,7 +292,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_PROCESS,
     label: "处理",
-    registration: { type: "flow-node", kind: "process", fill: "#eff6ff", stroke: "#2563eb" },
+    registration: { type: "flow-node", kind: "process", fill: "#e9eff2", stroke: "#5f7b8c" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -305,7 +305,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_DECISION,
     label: "判断",
-    registration: { type: "flow-node", kind: "decision", fill: "#fffbeb", stroke: "#d97706" },
+    registration: { type: "flow-node", kind: "decision", fill: "#f9f0dc", stroke: "#b5853e" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -318,7 +318,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_IO,
     label: "输入/输出",
-    registration: { type: "flow-node", kind: "io", fill: "#f5f3ff", stroke: "#7c3aed" },
+    registration: { type: "flow-node", kind: "io", fill: "#f1eaf0", stroke: "#8a6d86" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -331,7 +331,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_DOCUMENT,
     label: "文档",
-    registration: { type: "flow-node", kind: "document", fill: "#fff7ed", stroke: "#ea580c" },
+    registration: { type: "flow-node", kind: "document", fill: "#fbece3", stroke: "#b4643f" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -344,7 +344,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_DATABASE,
     label: "数据存储",
-    registration: { type: "flow-node", kind: "database", fill: "#ecfeff", stroke: "#0891b2" },
+    registration: { type: "flow-node", kind: "database", fill: "#e8f0f1", stroke: "#5b7d82" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -357,7 +357,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_SUBPROCESS,
     label: "子流程",
-    registration: { type: "flow-node", kind: "subprocess", fill: "#f8fafc", stroke: "#475569" },
+    registration: { type: "flow-node", kind: "subprocess", fill: "#fffdf8", stroke: "#6f6558" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -370,12 +370,12 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_CONNECTOR,
     label: "连接点",
-    registration: { type: "flow-node", kind: "connector", fill: "#ffffff", stroke: "#64748b" },
+    registration: { type: "flow-node", kind: "connector", fill: "#fffdf8", stroke: "#6f6558" },
   },
   {
     tool: TOOL_NAME.FLOW_SWIMLANE,
     label: "泳道(图形)",
-    registration: { type: "flow-node", kind: "swimlane", fill: "#f0f9ff", stroke: "#0284c7" },
+    registration: { type: "flow-node", kind: "swimlane", fill: "#e8f0f1", stroke: "#5b7d82" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -388,7 +388,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_DELAY,
     label: "延迟",
-    registration: { type: "flow-node", kind: "delay", fill: "#fefce8", stroke: "#ca8a04" },
+    registration: { type: "flow-node", kind: "delay", fill: "#f9f0dc", stroke: "#b5853e" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -401,7 +401,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_PREPARATION,
     label: "准备",
-    registration: { type: "flow-node", kind: "preparation", fill: "#f0fdf4", stroke: "#16a34a" },
+    registration: { type: "flow-node", kind: "preparation", fill: "#eef2e8", stroke: "#6b8264" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -414,7 +414,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_MANUAL_INPUT,
     label: "手动输入",
-    registration: { type: "flow-node", kind: "manualInput", fill: "#fdf2f8", stroke: "#db2777" },
+    registration: { type: "flow-node", kind: "manualInput", fill: "#f1eaf0", stroke: "#8a6d86" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -430,8 +430,8 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "manualOperation",
-      fill: "#f5f3ff",
-      stroke: "#7c3aed",
+      fill: "#f1eaf0",
+      stroke: "#8a6d86",
     },
     library: {
       groupId: "flow",
@@ -445,7 +445,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_STORED_DATA,
     label: "存储数据",
-    registration: { type: "flow-node", kind: "storedData", fill: "#ecfeff", stroke: "#0891b2" },
+    registration: { type: "flow-node", kind: "storedData", fill: "#e8f0f1", stroke: "#5b7d82" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -458,7 +458,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_DISPLAY,
     label: "显示",
-    registration: { type: "flow-node", kind: "display", fill: "#eef2ff", stroke: "#4f46e5" },
+    registration: { type: "flow-node", kind: "display", fill: "#e9eff2", stroke: "#5f7b8c" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -471,7 +471,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_OFF_PAGE,
     label: "离页连接",
-    registration: { type: "flow-node", kind: "offPage", fill: "#fff7ed", stroke: "#ea580c" },
+    registration: { type: "flow-node", kind: "offPage", fill: "#fbece3", stroke: "#b4643f" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -484,7 +484,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_MERGE,
     label: "合并",
-    registration: { type: "flow-node", kind: "merge", fill: "#fef2f2", stroke: "#dc2626" },
+    registration: { type: "flow-node", kind: "merge", fill: "#fbece3", stroke: "#b4643f" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -497,7 +497,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_ANNOTATION,
     label: "注释",
-    registration: { type: "flow-node", kind: "annotation", fill: "#ffffff", stroke: "#64748b" },
+    registration: { type: "flow-node", kind: "annotation", fill: "#fffdf8", stroke: "#6f6558" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -510,7 +510,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.BPMN_START_EVENT,
     label: "开始事件",
-    registration: { type: "flow-node", kind: "bpmnStartEvent", fill: "#ffffff", stroke: "#16a34a" },
+    registration: { type: "flow-node", kind: "bpmnStartEvent", fill: "#eef2e8", stroke: "#6b8264" },
     library: {
       groupId: "bpmn",
       groupTitle: "BPMN",
@@ -526,8 +526,8 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "bpmnIntermediateEvent",
-      fill: "#ffffff",
-      stroke: "#ca8a04",
+      fill: "#f9f0dc",
+      stroke: "#b5853e",
       strokeWidth: 3,
     },
     library: {
@@ -545,8 +545,8 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "bpmnEndEvent",
-      fill: "#ffffff",
-      stroke: "#dc2626",
+      fill: "#fbece3",
+      stroke: "#b4643f",
       strokeWidth: 4,
     },
     library: {
@@ -564,8 +564,8 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "bpmnExclusiveGateway",
-      fill: "#fffbeb",
-      stroke: "#d97706",
+      fill: "#f9f0dc",
+      stroke: "#b5853e",
     },
     library: {
       groupId: "bpmn",
@@ -582,8 +582,8 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "bpmnParallelGateway",
-      fill: "#eff6ff",
-      stroke: "#2563eb",
+      fill: "#e9eff2",
+      stroke: "#5f7b8c",
     },
     library: {
       groupId: "bpmn",
@@ -600,8 +600,8 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "bpmnInclusiveGateway",
-      fill: "#f5f3ff",
-      stroke: "#7c3aed",
+      fill: "#f1eaf0",
+      stroke: "#8a6d86",
     },
     library: {
       groupId: "bpmn",
@@ -618,8 +618,8 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "bpmnTask",
-      fill: "#ffffff",
-      stroke: "#475569",
+      fill: "#fffdf8",
+      stroke: "#6f6558",
       cornerRadius: 10,
     },
     library: {
@@ -634,7 +634,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.BPMN_DATA_OBJECT,
     label: "数据对象",
-    registration: { type: "flow-node", kind: "bpmnDataObject", fill: "#f8fafc", stroke: "#475569" },
+    registration: { type: "flow-node", kind: "bpmnDataObject", fill: "#fffdf8", stroke: "#6f6558" },
     library: {
       groupId: "bpmn",
       groupTitle: "BPMN",
@@ -647,7 +647,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.BPMN_DATA_STORE,
     label: "数据存储",
-    registration: { type: "flow-node", kind: "bpmnDataStore", fill: "#ecfeff", stroke: "#0891b2" },
+    registration: { type: "flow-node", kind: "bpmnDataStore", fill: "#e8f0f1", stroke: "#5b7d82" },
     library: {
       groupId: "bpmn",
       groupTitle: "BPMN",
@@ -660,7 +660,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_ACTOR,
     label: "Actor",
-    registration: { type: "flow-node", kind: "archActor", fill: "#ffffff", stroke: "#111827" },
+    registration: { type: "flow-node", kind: "archActor", fill: "#fffdf8", stroke: "#6f6558" },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -673,7 +673,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_USE_CASE,
     label: "用例",
-    registration: { type: "flow-node", kind: "archUseCase", fill: "#f8fafc", stroke: "#475569" },
+    registration: { type: "flow-node", kind: "archUseCase", fill: "#fffdf8", stroke: "#6f6558" },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -686,7 +686,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_COMPONENT,
     label: "组件",
-    registration: { type: "flow-node", kind: "archComponent", fill: "#eff6ff", stroke: "#2563eb" },
+    registration: { type: "flow-node", kind: "archComponent", fill: "#e9eff2", stroke: "#5f7b8c" },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -699,7 +699,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_PACKAGE,
     label: "包",
-    registration: { type: "flow-node", kind: "archPackage", fill: "#fff7ed", stroke: "#ea580c" },
+    registration: { type: "flow-node", kind: "archPackage", fill: "#fbece3", stroke: "#b4643f" },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -712,7 +712,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_NODE,
     label: "部署节点",
-    registration: { type: "flow-node", kind: "archNode", fill: "#f8fafc", stroke: "#475569" },
+    registration: { type: "flow-node", kind: "archNode", fill: "#fffdf8", stroke: "#6f6558" },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -725,7 +725,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_QUEUE,
     label: "队列",
-    registration: { type: "flow-node", kind: "archQueue", fill: "#f0f9ff", stroke: "#0284c7" },
+    registration: { type: "flow-node", kind: "archQueue", fill: "#e8f0f1", stroke: "#5b7d82" },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -738,7 +738,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_CACHE,
     label: "缓存",
-    registration: { type: "flow-node", kind: "archCache", fill: "#ecfeff", stroke: "#0891b2" },
+    registration: { type: "flow-node", kind: "archCache", fill: "#e8f0f1", stroke: "#5b7d82" },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -751,7 +751,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_CLOUD,
     label: "云",
-    registration: { type: "flow-node", kind: "archCloud", fill: "#eef2ff", stroke: "#4f46e5" },
+    registration: { type: "flow-node", kind: "archCloud", fill: "#e9eff2", stroke: "#5f7b8c" },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -764,7 +764,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_SERVICE,
     label: "服务",
-    registration: { type: "flow-node", kind: "archService", fill: "#f0fdf4", stroke: "#16a34a" },
+    registration: { type: "flow-node", kind: "archService", fill: "#eef2e8", stroke: "#6b8264" },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -777,7 +777,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_DEVICE,
     label: "设备",
-    registration: { type: "flow-node", kind: "archDevice", fill: "#f8fafc", stroke: "#334155" },
+    registration: { type: "flow-node", kind: "archDevice", fill: "#fffdf8", stroke: "#6f6558" },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",

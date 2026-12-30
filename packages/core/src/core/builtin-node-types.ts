@@ -23,6 +23,7 @@ import type { FlowGraphNode, FlowGraphNodeStyle } from "./flow-graph";
 import type { IUI } from "leafer";
 import { PropertyEvent } from "leafer";
 import { toLeaferImageFilters } from "../document/image-filters";
+import { WHITEBOARD } from "./whiteboard-palette";
 
 export const FLOW_NODE_DOCUMENT_TYPE = "leafer-flow.flow-node";
 export const SWIMLANE_DOCUMENT_TYPE = "Swimlane";
@@ -40,8 +41,8 @@ export function registerBuiltinNodeTypes(registry: NodeTypeRegistry) {
                 if (type === "Audio") return {
                     tag: "Group", x: data.x ?? 0, y: data.y ?? 0, width: data.width ?? 240, height: data.height ?? 64,
                     children: [
-                        { tag: "Rect", width: data.width ?? 240, height: data.height ?? 64, fill: "#f0fdf4", stroke: "#16a34a", cornerRadius: 6 },
-                        { tag: "Text", x: 12, y: 20, width: Number(data.width ?? 240) - 24, text: String(data.name ?? "Audio"), fontSize: 14, fill: "#14532d", textAlign: "center" },
+                        { tag: "Rect", width: data.width ?? 240, height: data.height ?? 64, fill: WHITEBOARD.families.sage.fill, stroke: WHITEBOARD.families.sage.stroke, strokeWidth: WHITEBOARD.strokeWidth, cornerRadius: 8 },
+                        { tag: "Text", x: 12, y: 20, width: Number(data.width ?? 240) - 24, text: String(data.name ?? "Audio"), fontSize: 14, fill: WHITEBOARD.ink, textAlign: "center" },
                     ],
                 };
                 if (type === "Image" || type === "Video") {
@@ -71,7 +72,7 @@ export function registerBuiltinNodeTypes(registry: NodeTypeRegistry) {
         acceptsChildren: false,
         defaults: {
             text: "弧形文字", curvature: 0.6, fontSize: 20,
-            fill: "#1f2937", fontWeight: "bold", letterSpacing: 0,
+            fill: WHITEBOARD.ink, fontWeight: "500", letterSpacing: 0,
             width: 200, height: 80,
         },
         validate(data) {
