@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Agent 批量绘制连线路由整理**：共享路由快照在每条连线更新后即时发布新路径与端口，同批后续连线不再只看到批开始时的旧快照；端口择优感知已占用端口使扇出连线分散锚点；A* 对已有连线的交叉与共线重叠均计入代价并生成 ±16px 并行通道车道；`AgentService` 在连线相关回合收尾调用 `refineConnectorRoutes()` 对本轮受影响连线做有上限（默认 64 条、2 轮）的局部冲突整理，按短连线优先重算并以 `countRouteConflicts` 择优保留，不触发万级画布全局重排。
 - **Agent 绘制后自动布局护栏（按需局部执行）**：`AgentService` 仅在本轮创建/移动了节点时，把受影响的文档 ID 传给 `fix_layout`；`fix_layout` 只对目标节点及其邻近节点调用 `getBounds`，先用文档坐标做空间筛选（上限 240 个候选），并在 `findLayoutConflicts` 中用 x 轴扫描剪枝替代全量两两比较，无冲突时直接 no-op、不触发 `updateNodes`，最后才 `VIEW_FIT`。万级画布下不再每轮全量测量与 O(n²) 扫描。
 ：新增 `@leafer-flow/core/core/layout-rules`（统一 `MIN_NODE_GAP=28`、`TIGHT_GAP_THRESHOLD=20`、`OVERLAP_RATIO_THRESHOLD=0.05` 与文本尺寸估算、冲突检测/推开、分层布局纯函数）；`screenshot_check` 增加横向/纵向 `tight_spacing` error；新增 `fix_layout` 一键推开重叠与近距节点并重算相关连线端口，新增 `create_flowchart` 只传语义 `nodes/edges` 不传坐标即可生成无重叠流程图并返回 key→文档 ID；`SYSTEM_PROMPT` 与技能主路径改为优先使用两者。截图预览新增灯箱放大（滚轮缩放、拖拽平移、Esc 关闭，保留下载）。
 
@@ -20,6 +21,7 @@
 
 ### Fixed
 
+- **正交 A* 端口法线约束误杀全部绕障路径**：`fromStartDirection()` 此前用起点自身坐标而非候选邻居坐标做判断，导致 `startDirection` 存在时起点永远无法展开，节点间连线的正交绕障实际上被禁用；现改为在 `relax` 中校验首步邻居，恢复端口法线约束下的真实绕行，并补充回归测试。
 - **对话不自动滚动到最新、截图预览挡住对话内容**：新增 `stickToBottom` 滚动跟随（用户主动上滚才暂停，发送/续跑/精炼时恢复），并监听状态与截图变化；截图预览由占据对话区的大图改为输入框底部的 22×14 缩略「截图」按钮，点击仍进入灯箱放大与下载，不再压缩消息区高度。
 - **AI 助手浮动面板只剩标题栏、无法展开正文**：`.agent-shell` 使用 `container-type: size` 支撑矮面板响应式规则，但浮动 `PanelShell` 未给定确定高度，导致高度自动解析为 0、正文被压成 0px 而只显示标题栏（图标仍显示为已展开）；现 `PanelSizing` 新增可选 `floatHeight`，AI 助手设为 `min(672px, calc(100dvh - 16px))`，折叠态仍保持标题栏窄条，展开即显示完整对话内容。
 - **复杂流程图节点重叠且自校验未拦截**：`create_shape` / `batch_create_shapes` 此前对所有图形统一用 120×72 默认尺寸，忽略图形库里 `flow_document` 132×82 等形状差异，且文档波浪底路径略微溢出名义 `height`，按较小名义高度排布时会压到相邻节点；现改为按图形库每类默认宽高创建并计算间距，波浪底收敛在名义高度内，`autoLayout` 也改用真实渲染包围盒喂给 dagre。`screenshot_check` 的重叠检测排除连线包围盒、阈值降至 5% 并升级为 `error`，Agent 技能明确要求修复全部重叠后再结束。

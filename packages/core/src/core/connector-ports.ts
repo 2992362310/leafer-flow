@@ -70,6 +70,8 @@ export type BestPortPairOptions = {
   avoidRoutes?: readonly (readonly PortPoint[])[];
   /** Previously resolved ports; a small bonus keeps endpoints from jittering. */
   preferred?: { from?: ConnectorPort; to?: ConnectorPort };
+  /** Ports already used by other connectors on the same endpoints; soft spread penalty. */
+  usedPorts?: { from?: readonly ConnectorPort[]; to?: readonly ConnectorPort[] };
   /** Restrict the from endpoint to these percents (e.g. [0.5] for diamonds). */
   fromPercents?: readonly number[];
   /** Restrict the to endpoint to these percents. */
@@ -158,9 +160,13 @@ export function chooseBestPortPair(
   candidates.sort((a, b) => a.score - b.score);
   let best = candidates[0];
   let bestScore = Infinity;
+  const usedFrom = options.usedPorts?.from ?? [];
+  const usedTo = options.usedPorts?.to ?? [];
   for (const candidate of candidates.slice(0, MAX_DETAILED_CANDIDATES)) {
     let score = candidate.score;
     if (avoidRoutes.length > 0) score += countRouteCrossings(candidate.path, avoidRoutes) * 420;
+    if (usedFrom.some((port) => nearPort(port, candidate.from))) score += 150;
+    if (usedTo.some((port) => nearPort(port, candidate.to))) score += 150;
     if (score < bestScore) {
       bestScore = score;
       best = candidate;
@@ -290,6 +296,10 @@ function dot(a: PortPoint, b: PortPoint): number {
 
 function samePort(a: ConnectorPort, b: ConnectorPort): boolean {
   return a.side === b.side && Math.abs(a.percent - b.percent) < 1e-6;
+}
+
+function nearPort(a: ConnectorPort, b: ConnectorPort): boolean {
+  return a.side === b.side && Math.abs(a.percent - b.percent) < 0.08;
 }
 
 /** Kept for compatibility; default grid for shared connection points. */

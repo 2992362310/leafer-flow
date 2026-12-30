@@ -20,6 +20,8 @@ export interface RoutingOptions {
   avoidRoutes?: IPointData[][];
   /** Cost added when a segment crosses an existing route. */
   crossingCost?: number;
+  /** Cost added when a segment runs collinearly on top of an existing route. */
+  overlapCost?: number;
   /** Required travel direction leaving the start point (port normal). */
   startDirection?: IPointData;
   /** Required travel direction arriving at the end point (negative of target port normal). */
@@ -31,6 +33,10 @@ const DEFAULT_MAX_OBSTACLES = 120;
 const DEFAULT_MAX_GRID_NODES = 20000;
 const DEFAULT_TURN_COST = 48;
 const DEFAULT_CROSSING_COST = 900;
+const DEFAULT_OVERLAP_COST = 260;
+/** Parallel lane offset around existing wires so A* has a channel to shift onto. */
+const ROUTE_CHANNEL_OFFSET = 16;
+const MAX_CHANNEL_COORDS = 24;
 
 /** Inflate a bounds rect by a margin (used for hug detection and clearance padding). */
 export function inflateBounds(bounds: RoutingBounds, margin: number): RoutingBounds {
@@ -174,6 +180,8 @@ interface RouteScratch {
   blockedV: Uint8Array;
   avoidH: Uint16Array;
   avoidV: Uint16Array;
+  overlapH: Uint16Array;
+  overlapV: Uint16Array;
   distances: Float64Array;
   previous: Int32Array;
   stamp: Int32Array;
@@ -196,6 +204,8 @@ function acquireScratch(width: number, height: number): RouteScratch {
       blockedV: new Uint8Array(vEdges),
       avoidH: new Uint16Array(hEdges),
       avoidV: new Uint16Array(vEdges),
+      overlapH: new Uint16Array(hEdges),
+      overlapV: new Uint16Array(vEdges),
       distances: new Float64Array(stateCount),
       previous: new Int32Array(stateCount),
       stamp: new Int32Array(stateCount),
@@ -207,6 +217,8 @@ function acquireScratch(width: number, height: number): RouteScratch {
     scratch.blockedV.fill(0);
     scratch.avoidH.fill(0);
     scratch.avoidV.fill(0);
+    scratch.overlapH.fill(0);
+    scratch.overlapV.fill(0);
     if (scratch.generation >= 0x7ffffffe) {
       scratch.stamp.fill(0);
       scratch.generation = 1;
@@ -219,6 +231,13 @@ function acquireScratch(width: number, height: number): RouteScratch {
 }
 
 /** Dominant axis and sign of a port direction; undefined means unconstrained. */
+/** Keep a bounded, evenly sampled set of extra grid coordinates. */
+function limitCoordinates(values: number[], max: number): number[] {
+  const unique = [...new Set(values)].sort((a, b) => a - b);
+  if (unique.length <= max) return unique;
+  return Array.from({ length: max }, (_, index) => unique[Math.round(index * (unique.length - 1) / (max - 1))]);
+}
+
 function portAxis(direction: IPointData | undefined): { x: number; y: number } | undefined {
   if (!direction) return undefined;
   if (Math.abs(direction.x) >= Math.abs(direction.y)) {
@@ -243,6 +262,7 @@ export function routeAroundObstacles(
   const maxGridNodes = options.maxGridNodes ?? DEFAULT_MAX_GRID_NODES;
   const turnCost = options.turnCost ?? DEFAULT_TURN_COST;
   const crossingCost = options.crossingCost ?? DEFAULT_CROSSING_COST;
+  const overlapCost = options.overlapCost ?? DEFAULT_OVERLAP_COST;
   const avoidSegments = (options.avoidRoutes ?? []).flatMap(axisAlignedSegments);
   const startDir = portAxis(options.startDirection);
   const endDir = portAxis(options.endDirection);
@@ -274,6 +294,18 @@ export function routeAroundObstacles(
     allX.push(bounds.x, bounds.x + bounds.width);
     allY.push(bounds.y, bounds.y + bounds.height);
   }
+  // Existing wires create parallel channels next to them; without these lanes
+  // A* can only cross or overlap an earlier route when no obstacle edge aligns.
+  const channelX: number[] = [];
+  const channelY: number[] = [];
+  for (const [a, b] of avoidSegments) {
+    if (a.y === b.y) channelY.push(a.y - ROUTE_CHANNEL_OFFSET, a.y + ROUTE_CHANNEL_OFFSET);
+    else channelX.push(a.x - ROUTE_CHANNEL_OFFSET, a.x + ROUTE_CHANNEL_OFFSET);
+  }
+  const extraX = limitCoordinates(channelX, MAX_CHANNEL_COORDS);
+  const extraY = limitCoordinates(channelY, MAX_CHANNEL_COORDS);
+  allX.push(...extraX);
+  allY.push(...extraY);
   const startX = start.x;
   const startY = start.y;
   const endX = end.x;
@@ -285,8 +317,8 @@ export function routeAroundObstacles(
   if (step > 1) {
     // Obstacle edges are the only viable turn lanes; dropping one during
     // thinning can make every valid route disappear. Keep them explicitly.
-    const criticalX = new Set<number>([startX, endX]);
-    const criticalY = new Set<number>([startY, endY]);
+    const criticalX = new Set<number>([startX, endX, ...extraX]);
+    const criticalY = new Set<number>([startY, endY, ...extraY]);
     for (const bounds of padded) {
       criticalX.add(bounds.x);
       criticalX.add(bounds.x + bounds.width);
@@ -315,7 +347,7 @@ export function routeAroundObstacles(
   // Precompute blocked/crossing edge costs once. The search then only reads
   // typed arrays instead of scanning every obstacle and avoid route per edge.
   const state = acquireScratch(width, height);
-  const { blockedH, blockedV, avoidH, avoidV, distances, previous, stamp, generation, queue } = state;
+  const { blockedH, blockedV, avoidH, avoidV, overlapH, overlapV, distances, previous, stamp, generation, queue } = state;
   for (const bounds of padded) {
     const left = bounds.x;
     const right = left + bounds.width;
@@ -358,6 +390,18 @@ export function routeAroundObstacles(
           }
         }
       }
+      const row = ys.indexOf(y);
+      if (row >= 0 && row < height) {
+        const xMin = Math.min(a.x, b.x);
+        const xMax = Math.max(a.x, b.x);
+        const firstColumn = Math.max(0, upperBound(xs, xMin) - 1);
+        const lastColumn = Math.min(width - 2, lowerBound(xs, xMax) - 1);
+        for (let column = firstColumn; column <= lastColumn; column++) {
+          if (xs[column] < xMax - 1e-6 && xs[column + 1] > xMin + 1e-6) {
+            overlapH[column + row * (width - 1)]++;
+          }
+        }
+      }
     } else {
       const x = a.x;
       const rowStart = upperBound(ys, Math.min(a.y, b.y));
@@ -368,6 +412,18 @@ export function routeAroundObstacles(
         for (let row = rowStart; row <= rowEnd; row++) {
           if (column >= 0 && column < width - 1 && row >= 0 && row < height) {
             avoidH[column + row * (width - 1)]++;
+          }
+        }
+      }
+      const column = xs.indexOf(x);
+      if (column >= 0 && column < width) {
+        const yMin = Math.min(a.y, b.y);
+        const yMax = Math.max(a.y, b.y);
+        const firstRow = Math.max(0, upperBound(ys, yMin) - 1);
+        const lastRow = Math.min(height - 2, lowerBound(ys, yMax) - 1);
+        for (let row = firstRow; row <= lastRow; row++) {
+          if (ys[row] < yMax - 1e-6 && ys[row + 1] > yMin + 1e-6) {
+            overlapV[column + row * width]++;
           }
         }
       }
@@ -406,6 +462,7 @@ export function routeAroundObstacles(
   const heuristic = (column: number, row: number) =>
     Math.abs(xs[column] - endX) + Math.abs(ys[row] - endY);
   const costOf = (s: number) => stamp[s] === generation ? distances[s] : Infinity;
+  const initial = startNode * 3;
   const relax = (
     fromState: number,
     fromG: number,
@@ -414,13 +471,16 @@ export function routeAroundObstacles(
     nextRow: number,
     axis: number,
     crossings: number,
+    overlaps: number,
     distance: number,
   ) => {
+    if (startDir && fromState === initial && fromStartDirection(nextColumn, nextRow, startColumn, startRow, startDir)) return;
     const nextState = (nextRow * width + nextColumn) * 3 + axis;
     const score = fromG
       + distance
       + (previousAxis && previousAxis !== axis ? turnCost : 0)
-      + crossings * crossingCost;
+      + crossings * crossingCost
+      + overlaps * overlapCost;
     if (score >= costOf(nextState)) return;
     stamp[nextState] = generation;
     distances[nextState] = score;
@@ -428,7 +488,6 @@ export function routeAroundObstacles(
     push(nextState, score, score + heuristic(nextColumn, nextRow));
   };
 
-  const initial = startNode * 3;
   stamp[initial] = generation;
   distances[initial] = 0;
   previous[initial] = -1;
@@ -452,33 +511,30 @@ export function routeAroundObstacles(
     const column = node % width;
     const row = Math.floor(node / width);
     const previousAxis = current.state % 3;
-    // Enforce the outgoing port direction so dense clusters cannot make a
-    // connector back out of its port and curl into a small loop.
-    if (startDir && node === startNode && fromStartDirection(column, row, startColumn, startRow, startDir)) continue;
     const hBase = row * (width - 1);
     const vBase = row * width;
     if (column > 0) {
       const edge = (column - 1) + hBase;
       if (!blockedH[edge]) {
-        relax(current.state, current.g, previousAxis, column - 1, row, 1, avoidH[edge], Math.abs(xs[column] - xs[column - 1]));
+        relax(current.state, current.g, previousAxis, column - 1, row, 1, avoidH[edge], overlapH[edge], Math.abs(xs[column] - xs[column - 1]));
       }
     }
     if (column < width - 1) {
       const edge = column + hBase;
       if (!blockedH[edge]) {
-        relax(current.state, current.g, previousAxis, column + 1, row, 1, avoidH[edge], Math.abs(xs[column] - xs[column + 1]));
+        relax(current.state, current.g, previousAxis, column + 1, row, 1, avoidH[edge], overlapH[edge], Math.abs(xs[column] - xs[column + 1]));
       }
     }
     if (row > 0) {
       const edge = column + (row - 1) * width;
       if (!blockedV[edge]) {
-        relax(current.state, current.g, previousAxis, column, row - 1, 2, avoidV[edge], Math.abs(ys[row] - ys[row - 1]));
+        relax(current.state, current.g, previousAxis, column, row - 1, 2, avoidV[edge], overlapV[edge], Math.abs(ys[row] - ys[row - 1]));
       }
     }
     if (row < height - 1) {
       const edge = column + vBase;
       if (!blockedV[edge]) {
-        relax(current.state, current.g, previousAxis, column, row + 1, 2, avoidV[edge], Math.abs(ys[row] - ys[row + 1]));
+        relax(current.state, current.g, previousAxis, column, row + 1, 2, avoidV[edge], overlapV[edge], Math.abs(ys[row] - ys[row + 1]));
       }
     }
   }
@@ -507,4 +563,77 @@ function fromStartDirection(
   const dx = column - startColumn;
   const dy = row - startRow;
   return dx * startDir.x + dy * startDir.y <= 0;
+}
+
+function strictlyCross(a: IPointData, b: IPointData, c: IPointData, d: IPointData): boolean {
+  const c1 = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const c2 = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x);
+  const c3 = (d.x - c.x) * (a.y - c.y) - (d.y - c.y) * (a.x - c.x);
+  const c4 = (d.x - c.x) * (b.y - c.y) - (d.y - c.y) * (b.x - c.x);
+  if (Math.abs(c1) < 1e-6 || Math.abs(c2) < 1e-6 || Math.abs(c3) < 1e-6 || Math.abs(c4) < 1e-6) return false;
+  return (c1 > 0) !== (c2 > 0) && (c3 > 0) !== (c4 > 0);
+}
+
+function runsCollinearly(a: IPointData, b: IPointData, c: IPointData, d: IPointData): boolean {
+  if (a.y === b.y && c.y === d.y && a.y === c.y) {
+    return Math.min(a.x, b.x) < Math.max(c.x, d.x) - 1e-6
+      && Math.max(a.x, b.x) > Math.min(c.x, d.x) + 1e-6;
+  }
+  if (a.x === b.x && c.x === d.x && a.x === c.x) {
+    return Math.min(a.y, b.y) < Math.max(c.y, d.y) - 1e-6
+      && Math.max(a.y, b.y) > Math.min(c.y, d.y) + 1e-6;
+  }
+  return false;
+}
+
+function routeBox(points: readonly IPointData[]): RoutingBounds {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const point of points) {
+    minX = Math.min(minX, point.x);
+    minY = Math.min(minY, point.y);
+    maxX = Math.max(maxX, point.x);
+    maxY = Math.max(maxY, point.y);
+  }
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+/** Weighted conflicts (crossings + collinear overlaps) between one route and a slice of others. */
+function conflictsFrom(
+  route: readonly IPointData[],
+  routes: readonly (readonly IPointData[])[],
+  start: number,
+): number {
+  let conflicts = 0;
+  const boxA = routeBox(route);
+  for (let j = start; j < routes.length; j++) {
+    const b = routes[j];
+    const boxB = routeBox(b);
+    if (boxA.x + boxA.width < boxB.x || boxB.x + boxB.width < boxA.x
+      || boxA.y + boxA.height < boxB.y || boxB.y + boxB.height < boxA.y) continue;
+    for (let ai = 1; ai < route.length; ai++) {
+      for (let bi = 1; bi < b.length; bi++) {
+        if (strictlyCross(route[ai - 1], route[ai], b[bi - 1], b[bi])) conflicts += 2;
+        else if (runsCollinearly(route[ai - 1], route[ai], b[bi - 1], b[bi])) conflicts += 3;
+      }
+    }
+  }
+  return conflicts;
+}
+
+/** Weighted conflicts between one candidate route and existing routes. */
+export function routeConflictsWith(
+  route: readonly IPointData[],
+  others: readonly (readonly IPointData[])[],
+): number {
+  return conflictsFrom(route, others, 0);
+}
+
+/** Total weighted conflict count used to compare batch refinements. */
+export function countRouteConflicts(routes: readonly (readonly IPointData[])[]): number {
+  let conflicts = 0;
+  for (let i = 0; i < routes.length; i++) conflicts += conflictsFrom(routes[i], routes, i + 1);
+  return conflicts;
 }

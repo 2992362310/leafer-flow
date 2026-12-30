@@ -24,6 +24,11 @@ const SHARED_DEPS = {
   '@leafer-in/motion-path': {},
   '@leafer-in/motion-text': {},
 };
+Object.defineProperty(SHARED_DEPS, '@leafer-flow/core/core/connector', {
+  get() {
+    return { refineConnectorRoutes: () => 0 };
+  },
+});
 Object.defineProperty(SHARED_DEPS, '@leafer-flow/core/core/layout-rules', {
   get() {
     if (!layoutRulesModule) layoutRulesModule = loadModule('packages/core/src/core/layout-rules.ts');
@@ -402,8 +407,9 @@ function loadMcpBrowser(globals = {}, toolModule = loadAgentTools()) {
   }, { AbortController, AbortSignal, crypto, TextEncoder, setTimeout, clearTimeout, ...globals });
 }
 
-function createAgentService(globals = {}, toolModule = { getAgentTools: () => [] }) {
+function createAgentService(globals = {}, toolModule = { getAgentTools: () => [] }, connectorModule) {
   const { AgentService, parseToolResult } = loadModule('packages/builtin-plugins/src/builtin/plugins/agent/agent-service.ts', {
+    '@leafer-flow/core/core/connector': connectorModule ?? SHARED_DEPS['@leafer-flow/core/core/connector'],
     './agent-config': { isConfigValid: () => true },
     './agent-tools': toolModule,
     './agent-client': { requestChat: (...args) => service.requestChat(...args) },

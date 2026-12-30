@@ -239,7 +239,7 @@ test('avoidRoutes penalizes crossings with both horizontal and vertical existing
 });
 
 test('port direction constraints suppress backward-exit loops in dense clusters', () => {
-  const { routeAroundObstacles } = loadModule('packages/core/src/core/connector-routing.ts');
+  const { routeAroundObstacles, intersectsBounds } = loadModule('packages/core/src/core/connector-routing.ts');
   const start = { x: 100, y: 100 };
   const end = { x: 220, y: 100 };
   const obstacles = [{ x: 140, y: 85, width: 20, height: 30 }];
@@ -250,7 +250,12 @@ test('port direction constraints suppress backward-exit loops in dense clusters'
     startDirection: { x: 1, y: 0 },
     endDirection: { x: 1, y: 0 },
   });
-  assert.equal(constrained, null, ' a backward loop is rejected when no forward lane exists');
+  assert.ok(constrained && constrained.length > 2, ' constrained A* finds a real forward detour');
+  assert.ok(constrained[1].x > start.x && constrained[1].y === start.y, ' first segment exits along the right-facing port');
+  assert.ok(constrained.at(-2).x < end.x && constrained.at(-2).y === end.y, ' last segment arrives along the left-facing target port');
+  for (let index = 1; index < constrained.length; index++) {
+    assert.ok(!intersectsBounds(constrained[index - 1], constrained[index], obstacles[0]), ` segment ${index} clears the obstacle`);
+  }
 });
 
 test('dense routing keeps obstacle-edge lanes available after grid thinning', () => {
@@ -325,9 +330,22 @@ function createConnectorRuntime(options = {}) {
       this['__'] = { path: [] };
     }
     __updatePath() {
-      const path = [1, this.startPoint?.x ?? 0, this.startPoint?.y ?? 0];
+      const resolve = (spec) => {
+        if (!spec) return { x: 0, y: 0 };
+        if (typeof spec.x === 'number' && typeof spec.y === 'number') return { x: spec.x, y: spec.y };
+        const bounds = spec.id?.getBounds?.();
+        if (bounds && spec.point) {
+          const px = spec.point.type === 'percent' ? bounds.x + (spec.point.x ?? 0) * bounds.width : spec.point.x;
+          const py = spec.point.type === 'percent' ? bounds.y + (spec.point.y ?? 0) * bounds.height : spec.point.y;
+          return { x: px + (spec.offset?.x ?? 0), y: py + (spec.offset?.y ?? 0) };
+        }
+        return { x: 0, y: 0 };
+      };
+      const start = resolve(this.startPoint);
+      const path = [1, start.x, start.y];
       for (const point of this.points ?? []) path.push(2, point.x, point.y);
-      if (this.endPoint) path.push(2, this.endPoint.x, this.endPoint.y);
+      const end = resolve(this.endPoint);
+      if (this.endPoint) path.push(2, end.x, end.y);
       this['__'].path = path;
     }
   }
@@ -780,4 +798,75 @@ test('endpoint internal children do not block the direct connector corridor', ()
   assert.equal(endpoints.to.side, 'top');
   assert.equal(endpoints.from.linkPoint.x, 100);
   assert.equal(endpoints.to.linkPoint.x, 100);
+});
+
+test('A* shifts to a parallel channel lane instead of overlapping an existing wire', () => {
+  const { routeAroundObstacles, countRouteConflicts } = loadModule('packages/core/src/core/connector-routing.ts');
+  const existing = [{ x: 100, y: 0 }, { x: 500, y: 0 }];
+  const candidate = routeAroundObstacles(
+    { x: 100, y: 0 },
+    { x: 500, y: 0 },
+    [],
+    { avoidRoutes: [existing] },
+  );
+  assert.ok(candidate && candidate.length >= 2);
+  assert.equal(countRouteConflicts([existing, candidate]), 0, ' no crossing or collinear overlap');
+});
+
+test('best port pair spreads endpoints across occupied ports', () => {
+  const routing = loadModule('packages/core/src/core/connector-routing.ts');
+  const { chooseBestPortPair } = loadModule('packages/core/src/core/connector-ports.ts', {
+    './connector-routing': routing,
+  });
+  const from = { x: 0, y: 0, width: 100, height: 100 };
+  const to = { x: 300, y: 0, width: 100, height: 100 };
+  const baseline = chooseBestPortPair(from, to);
+  const spread = chooseBestPortPair(from, to, {
+    usedPorts: { from: [baseline.from], to: [baseline.to] },
+  });
+  assert.ok(
+    baseline.from.side !== spread.from.side || Math.abs(baseline.from.percent - spread.from.percent) >= 0.2,
+    ' occupied port is avoided',
+  );
+});
+
+test('connectors in one routing batch spread fan-out ports and avoid overlapping routes', () => {
+  const { countRouteConflicts } = loadModule('packages/core/src/core/connector-routing.ts');
+  const { app, connector: { Connector, syncConnectors }, makeNode } = createConnectorRuntime();
+  const a = makeNode('a', 0, 0, 100, 60);
+  const b = makeNode('b', 300, 0, 100, 60);
+  const c = makeNode('c', 300, 120, 100, 60);
+  app.tree.add([a, b, c]);
+  const c1 = new Connector(app, { from: a, to: b, getNodeId: node => node.innerId });
+  const c2 = new Connector(app, { from: a, to: c, getNodeId: node => node.innerId });
+  app.tree.add([c1, c2]);
+  syncConnectors(app);
+  const e1 = c1.getLastEndpoints();
+  const e2 = c2.getLastEndpoints();
+  assert.ok(e1 && e2);
+  assert.ok(
+    e1.from.side !== e2.from.side || Math.abs(e1.from.percent - e2.from.percent) >= 0.2,
+    ' fan-out connectors spread their source ports',
+  );
+  assert.equal(countRouteConflicts([c1.getRoutePoints(), c2.getRoutePoints()]), 0);
+});
+
+test('refineConnectorRoutes reduces wire conflicts and stays bounded on large canvases', () => {
+  const { countRouteConflicts } = loadModule('packages/core/src/core/connector-routing.ts');
+  const { app, connector: { Connector, refineConnectorRoutes }, makeNode } = createConnectorRuntime();
+  const tl = makeNode('tl', 0, 0, 100, 60);
+  const tr = makeNode('tr', 300, 0, 100, 60);
+  const bl = makeNode('bl', 0, 260, 100, 60);
+  const br = makeNode('br', 300, 260, 100, 60);
+  app.tree.add([tl, tr, bl, br]);
+  const first = new Connector(app, { from: tl, to: br, getNodeId: node => node.innerId });
+  const second = new Connector(app, { from: tr, to: bl, getNodeId: node => node.innerId });
+  app.tree.add([first, second]);
+  const before = countRouteConflicts([first.getRoutePoints(), second.getRoutePoints()]);
+  const count = refineConnectorRoutes(app, { affectedNodes: [tl, tr, bl, br] });
+  assert.equal(count, 2);
+  const after = countRouteConflicts([first.getRoutePoints(), second.getRoutePoints()]);
+  assert.ok(after <= before, ` refinement does not worsen conflicts (${before} -> ${after})`);
+  assert.ok(after <= 2, ' crossing wires settle into parallel lanes instead of a shared corridor');
+  assert.equal(refineConnectorRoutes(app, { maxConnectors: 1 }), 0, ' global reflow is capped');
 });

@@ -20,9 +20,11 @@ import {
   type ConnectorSide,
 } from "./connector-ports";
 import {
+  countRouteConflicts,
   detourBudgetFactor,
   inflateBounds,
   routeAroundObstacles,
+  routeConflictsWith,
   routeCrossesObstacles,
   type RoutingBounds,
 } from "./connector-routing";
@@ -156,10 +158,14 @@ type RoutingSpatialIndex = {
   cells: Map<string, CachedRoutingNode[]>;
   oversized: CachedRoutingNode[];
 };
+type RoutePorts = {
+  from: { node?: IUI; side: ConnectorSide; percent: number };
+  to: { node?: IUI; side: ConnectorSide; percent: number };
+};
 type SharedRoutingData = {
   nodes: CachedRoutingNode[];
   index: RoutingSpatialIndex;
-  routes: Array<{ connector: Connector; points: IPointData[]; bounds: RoutingBounds }>;
+  routes: Array<{ connector: Connector; points: IPointData[]; bounds: RoutingBounds; ports?: RoutePorts }>;
 };
 
 const ROUTE_GRID_SIZE = 160;
@@ -289,6 +295,38 @@ function getSharedRoutingData(app: App): SharedRoutingData {
   }
   return data;
 }
+
+function boundsOverlap(a: RoutingBounds, b: RoutingBounds): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x
+    && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+function boundsCenterDistance(a: RoutingBounds, b: RoutingBounds): number {
+  const dx = (a.x + a.width / 2) - (b.x + b.width / 2);
+  const dy = (a.y + a.height / 2) - (b.y + b.height / 2);
+  return dx * dx + dy * dy;
+}
+
+/** Publish a freshly computed route immediately so later connectors in the same batch avoid it. */
+function updateSharedRoute(app: App, connector: Connector) {
+  const data = routingBatch?.app === app ? routingBatch.data : routingContexts.get(app);
+  if (!data) return;
+  const points = connector.getRoutePoints();
+  if (points.length < 2) return;
+  const endpoints = connector.getLastEndpoints();
+  const ports: RoutePorts | undefined = endpoints ? {
+    from: { node: endpoints.from.node, side: endpoints.from.side, percent: endpoints.from.percent },
+    to: { node: endpoints.to.node, side: endpoints.to.side, percent: endpoints.to.percent },
+  } : undefined;
+  const entry = data.routes.find((item) => item.connector === connector);
+  if (entry) {
+    entry.points = points;
+    entry.bounds = boundsOfPoints(points);
+    entry.ports = ports;
+  } else {
+    data.routes.push({ connector, points, bounds: boundsOfPoints(points), ports });
+  }
+}
 /** Keep in sync with connector-labels.ts (avoid circular import). */
 const CONNECTOR_LABEL_OFFSET_X = "__connectorLabelOffsetX";
 const CONNECTOR_LABEL_OFFSET_Y = "__connectorLabelOffsetY";
@@ -299,7 +337,7 @@ export class Connector extends Group {
   readonly fromHandle: Rect;
   readonly toHandle: Rect;
 
-  private readonly rootApp: App;
+  readonly rootApp: App;
   private mode: "node" | "point" | "mixed";
   private fromNode?: IUI;
   private toNode?: IUI;
@@ -735,9 +773,11 @@ export class Connector extends Group {
       applyMiddlePoints(middlePoints);
       if (isPolylineRoute && !this.waypoints.length && !this.options.onDraw) {
         const probe = [endpoints.from.paddingPoint, ...simpleMiddle, endpoints.to.paddingPoint];
-        if (routeCrossesObstacles(probe, getHugObstacles())) {
+        const avoidRoutes = this.getRoutingAvoidRoutes(sharedRouting, inflateBounds(routeArea, ROUTE_GRID_SIZE));
+        const probeConflicts = avoidRoutes.length > 0 ? routeConflictsWith(probe, avoidRoutes) : 0;
+        const crossesHug = routeCrossesObstacles(probe, getHugObstacles());
+        if (crossesHug || probeConflicts > 0) {
           const obstacles = getObstacles();
-          const avoidRoutes = this.getRoutingAvoidRoutes(sharedRouting, inflateBounds(routeArea, ROUTE_GRID_SIZE));
           const simpleLength = polylineLength(probe);
           // Constrain the first and last segments to the port normals. Without
           // this, dense clusters let A* back out of a port and curl into a tiny
@@ -769,6 +809,8 @@ export class Connector extends Group {
               : route;
             const recheck = [endpoints.from.paddingPoint, ...smoothed, endpoints.to.paddingPoint];
             if (recheck.length < 2 || routeCrossesObstacles(recheck, obstacles)) continue;
+            const recheckConflicts = avoidRoutes.length > 0 ? routeConflictsWith(recheck, avoidRoutes) : 0;
+            if (!crossesHug && recheckConflicts >= probeConflicts) continue;
             applyMiddlePoints(smoothed);
             routed = true;
             break;
@@ -826,6 +868,33 @@ export class Connector extends Group {
     return this.lastRoutePoints.map(clonePoint);
   }
 
+  getLastEndpoints() {
+    return this.lastEndpoints;
+  }
+
+  getEndpointNodes(): { fromNode?: IUI; toNode?: IUI } {
+    return { fromNode: this.fromNode, toNode: this.toNode };
+  }
+
+  /** False when manual waypoints or a custom draw override own the route. */
+  canAutoRefine(): boolean {
+    return !this.disposed && this.waypoints.length === 0 && !this.options.onDraw;
+  }
+
+  /** Restore a previously computed route without recomputing endpoints. */
+  applyRoutePoints(points: readonly IPointData[]) {
+    if (this.disposed || points.length < 2) return;
+    const middle = points.slice(1, -1).map(clonePoint);
+    this.wire.points = middle.length
+      ? middle.map((point) => toLinkerLocalPoint(this.wire, point))
+      : undefined;
+    this.wire.__updatePath();
+    this.lastRoutePoints = readLinkerRoutePoints(this.wire);
+    this.updateCrossingMarker(this.getRoutingObstacles(this.getSharedRoutingData()));
+    this.syncAttachedLabels();
+    notifyConnectorGeometryUpdated(this);
+  }
+
   /** Whether the current route passes through an element it could not avoid. */
   isCrossingObstacles() {
     return this.routeCrossing;
@@ -857,15 +926,32 @@ export class Connector extends Group {
       .map(({ bounds }) => bounds);
   }
 
+  /** Closest nearby connector routes, capped to keep dense canvases bounded. */
+  private getNearbyRoutes(data: SharedRoutingData, area?: RoutingBounds) {
+    const routes = data.routes.filter(
+      ({ connector, bounds }) => connector !== this && (!area || boundsOverlap(bounds, area)),
+    );
+    if (area && routes.length > 48) {
+      routes.sort((a, b) => boundsCenterDistance(a.bounds, area) - boundsCenterDistance(b.bounds, area));
+    }
+    return routes.slice(0, 48);
+  }
+
   /** Nearby connector routes, used as a soft avoidance cost during routing. */
   private getRoutingAvoidRoutes(data: SharedRoutingData, area?: RoutingBounds): IPointData[][] {
-    return data.routes
-      .filter(({ connector, bounds }) => connector !== this && (!area || (
-        bounds.x < area.x + area.width && bounds.x + bounds.width > area.x
-        && bounds.y < area.y + area.height && bounds.y + bounds.height > area.y
-      )))
-      .slice(0, 48)
-      .map(({ points }) => points);
+    return this.getNearbyRoutes(data, area).map(({ points }) => points);
+  }
+
+  /** Ports already occupied by nearby connectors on the same endpoints. */
+  private getUsedPorts(data: SharedRoutingData, area: RoutingBounds): { from: ConnectorPort[]; to: ConnectorPort[] } {
+    const from: ConnectorPort[] = [];
+    const to: ConnectorPort[] = [];
+    for (const { ports } of this.getNearbyRoutes(data, area)) {
+      if (!ports) continue;
+      if (ports.from.node === this.fromNode) from.push({ side: ports.from.side, percent: ports.from.percent });
+      if (ports.to.node === this.toNode) to.push({ side: ports.to.side, percent: ports.to.percent });
+    }
+    return { from, to };
   }
 
   /** Release external listeners and any queued frame when the runtime connector is removed. */
@@ -977,6 +1063,7 @@ export class Connector extends Group {
           padding: this.options.padding,
           obstacles: this.getRoutingObstacles(routingData, routeArea),
           avoidRoutes: this.getRoutingAvoidRoutes(routingData, routeArea),
+          usedPorts: this.getUsedPorts(routingData, routeArea),
           fromSides: fromAuto ? undefined : [fromOption!.side as ConnectorSide],
           toSides: toAuto ? undefined : [toOption!.side as ConnectorSide],
           fromPercents: getConstrainedPercents(this.fromNode)
@@ -1057,6 +1144,7 @@ export class Connector extends Group {
               padding: this.options.padding,
               obstacles: this.getRoutingObstacles(routingData, routeArea),
               avoidRoutes: this.getRoutingAvoidRoutes(routingData, routeArea),
+              usedPorts: this.getUsedPorts(routingData, routeArea),
               fromSides: nodeIsFrom ? undefined : [pointSide],
               toSides: nodeIsFrom ? [pointSide] : undefined,
               fromPercents: nodeIsFrom ? getConstrainedPercents(node) : [0.5],
@@ -1309,6 +1397,96 @@ export function syncConnectors(app: App) {
   }
 }
 
+export interface RefineRoutesOptions {
+  /** Runtime nodes touched by the current Agent turn; only attached/nearby connectors are refined. */
+  affectedNodes?: readonly IUI[];
+  /** Number of refinement passes (default 2, max 3). */
+  passes?: number;
+  /** Hard cap on refined connectors; larger sets are skipped to avoid global reflow. */
+  maxConnectors?: number;
+}
+
+/** Post-turn Agent refinement: iterate a bounded connector subset to remove wire crossings and overlaps. */
+export function refineConnectorRoutes(app: App, options: RefineRoutesOptions = {}): number {
+  const maxConnectors = options.maxConnectors ?? 64;
+  const all: Connector[] = [];
+  visitConnectors(app.tree.children as IUI[] | undefined, (connector) => {
+    if (connector.canAutoRefine()) all.push(connector);
+  });
+  if (all.length <= 1) return 0;
+
+  let selected = all;
+  const affected = options.affectedNodes ?? [];
+  if (affected.length > 0) {
+    const affectedSet = new Set(affected);
+    const affectedBounds = affected
+      .map((node) => getNodeBoundsBox(node))
+      .filter((bounds): bounds is BoundsBox => Boolean(bounds))
+      .map((bounds) => inflateBounds(bounds, ROUTE_GRID_SIZE));
+    const attached: Connector[] = [];
+    const nearby: Array<{ connector: Connector; distance: number }> = [];
+    const maxNearbyDistanceSq = (ROUTE_GRID_SIZE * 4) ** 2;
+    for (const connector of all) {
+      const { fromNode, toNode } = connector.getEndpointNodes();
+      if ((fromNode && affectedSet.has(fromNode)) || (toNode && affectedSet.has(toNode))) {
+        attached.push(connector);
+        continue;
+      }
+      const points = connector.getRoutePoints();
+      if (points.length < 2 || affectedBounds.length === 0) continue;
+      const box = boundsOfPoints(points);
+      let distance = Infinity;
+      for (const area of affectedBounds) {
+        if (boundsOverlap(box, area)) {
+          distance = 0;
+          break;
+        }
+        distance = Math.min(distance, boundsCenterDistance(box, area));
+      }
+      if (distance < maxNearbyDistanceSq) nearby.push({ connector, distance });
+    }
+    nearby.sort((a, b) => a.distance - b.distance);
+    selected = [...attached, ...nearby.map((item) => item.connector)].slice(0, maxConnectors);
+  } else if (all.length > maxConnectors) {
+    return 0;
+  }
+  if (selected.length <= 1) return 0;
+
+  // Short links settle first; long trunks then route around them instead of
+  // forcing already-settled local links to move.
+  const ordered = [...selected].sort((a, b) => connectorSpan(a) - connectorSpan(b));
+  const snapshot = () => ordered.map((connector) => connector.getRoutePoints());
+  const scoreOf = (routes: IPointData[][]) => countRouteConflicts(routes)
+    + ordered.reduce((sum, connector) => sum + (connector.isCrossingObstacles() ? 6 : 0), 0);
+
+  let best = snapshot();
+  let bestScore = scoreOf(best);
+  const passes = Math.max(1, Math.min(3, options.passes ?? 2));
+  for (let pass = 0; pass < passes; pass++) {
+    const endBatch = beginRoutingBatch(app);
+    try {
+      for (const connector of ordered) connector.update();
+    } finally {
+      endBatch();
+    }
+    const current = snapshot();
+    const currentScore = scoreOf(current);
+    if (currentScore < bestScore) {
+      bestScore = currentScore;
+      best = current;
+    }
+  }
+  if (scoreOf(snapshot()) > bestScore) {
+    const endBatch = beginRoutingBatch(app);
+    try {
+      ordered.forEach((connector, index) => connector.applyRoutePoints(best[index]));
+    } finally {
+      endBatch();
+    }
+  }
+  return ordered.length;
+}
+
 export function hasConnectors(app: App) {
   let found = false;
   visitConnectors(app.tree.children as IUI[] | undefined, () => { found = true; });
@@ -1345,6 +1523,7 @@ export function onConnectorGeometryUpdated(handler: ConnectorGeometryUpdatedHand
 }
 
 function notifyConnectorGeometryUpdated(connector: Connector) {
+  updateSharedRoute(connector.rootApp, connector);
   if (geometryUpdatedHandlers.size === 0) return;
   geometryUpdatedHandlers.forEach((handler) => handler(connector));
 }
@@ -1559,6 +1738,14 @@ function polylineLength(points: IPointData[]): number {
     length += Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y);
   }
   return length;
+}
+
+function connectorSpan(connector: Connector): number {
+  const points = connector.getRoutePoints();
+  if (points.length < 2) return Infinity;
+  const first = points[0];
+  const last = points[points.length - 1];
+  return Math.abs(first.x - last.x) + Math.abs(first.y - last.y);
 }
 
 export function getNodeBoundsBox(node: IUI): BoundsBox | null {

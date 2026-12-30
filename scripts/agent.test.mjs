@@ -1734,3 +1734,47 @@ test('fix_layout scopes rendered measurements to nearby nodes on large canvases'
   const boxes = nodes.map((node, index) => ({ id: node.id, x: index * 200, y: 0, width: 120, height: 60 }));
   assert.equal(rules.findLayoutConflicts(boxes, 28).length, 0);
 });
+
+test('agent refines local connector routes after a connector turn', async () => {
+  const refineCalls = [];
+  const connectorModule = {
+    refineConnectorRoutes: (app, options) => {
+      refineCalls.push({ app, options });
+      return 2;
+    },
+  };
+  const service = createAgentService({ setTimeout }, {
+    getAgentTools: () => [{
+      name: 'connect_elements',
+      category: 'canvas',
+      parameters: { type: 'object', properties: {} },
+    }],
+  }, connectorModule);
+  const nodeA = { id: 'a' };
+  const nodeB = { id: 'b' };
+  const app = { editor: { cancel() { } } };
+  service.editor = {
+    beginTransaction() { }, endTransaction() { },
+    autoSave: { async flush() { } },
+    document: { snapshot: () => ({ nodes: [nodeA, nodeB], edges: [] }) },
+    renderer: { getNode: (id) => (id === 'a' ? nodeA : id === 'b' ? nodeB : undefined) },
+    app,
+    commands: { execute() { } },
+    commitInteraction() { },
+  };
+  service.executeToolCall = async (call) => ({
+    name: call.function.name,
+    arguments: call.function.arguments,
+    success: true,
+    result: JSON.stringify({ edgeId: 'e1' }),
+  });
+  let round = 0;
+  service.requestChat = async () => ++round === 1
+    ? { content: '', toolCalls: [{ id: 'c1', type: 'function', function: { name: 'connect_elements', arguments: '{"from":"a","to":"b"}' } }] }
+    : { content: '已连接', toolCalls: [] };
+  await service.processMessage('连接 a 和 b');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(refineCalls.length, 1, 'connector turn triggers one bounded local refinement');
+  assert.equal(refineCalls[0].app, app);
+  assert.equal(refineCalls[0].options.affectedNodes.length, 2);
+});
