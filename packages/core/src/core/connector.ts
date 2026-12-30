@@ -126,7 +126,12 @@ export type ConnectorOptions = ConnectorEndpoints & {
 
 type RuntimeOptions = Omit<ConnectorOptions, "from" | "to" | "fromPoint" | "toPoint">;
 
-const DEFAULT_PADDING = 28;
+/** Normal and fallback clearances used by orthogonal obstacle routing. */
+const ROUTE_MIN_CLEARANCE = 8;
+const ROUTE_CLEARANCE = 20;
+const FALLBACK_ROUTE_CLEARANCE = 32;
+/** Port escape distance stays within the minimum clearance so it never lands on a neighbor. */
+const DEFAULT_PADDING = ROUTE_MIN_CLEARANCE;
 const DEFAULT_MARGIN = 0;
 const DEFAULT_CORNER_RADIUS = 10;
 const HANDLE_SIZE = 12;
@@ -139,10 +144,6 @@ const MAX_CROSSING_OBSTACLES = 160;
  * keep visible breathing room instead of hugging card borders.
  */
 const HUG_PROBE_MARGIN = 8;
-/** Normal and fallback clearances used by orthogonal obstacle routing. */
-const ROUTE_MIN_CLEARANCE = 8;
-const ROUTE_CLEARANCE = 20;
-const FALLBACK_ROUTE_CLEARANCE = 32;
 
 type CachedRoutingNode = { node: IUI; bounds: RoutingBounds };
 type RoutingSpatialIndex = {
@@ -761,7 +762,9 @@ export class Connector extends Group {
   /** Try a progressive-clearance A* detour; null keeps the caller's direct route. */
   private computeAutoRoute(context: AutoRouteContext): IPointData[] | null {
     const { endpoints, simpleMiddle, routeArea, sharedRouting, getObstacles, getHugObstacles } = context;
-    const probe = [endpoints.from.paddingPoint, ...simpleMiddle, endpoints.to.paddingPoint];
+    // Probe the actual link-point route, not only the padded escape points:
+    // when simpleMiddle is empty the wire runs straight between link points.
+    const probe = [endpoints.from.linkPoint, ...simpleMiddle, endpoints.to.linkPoint];
     const avoidRoutes = this.getRoutingAvoidRoutes(sharedRouting, inflateBounds(routeArea, ROUTE_GRID_SIZE));
     const probeConflicts = avoidRoutes.length > 0 ? routeConflictsWith(probe, avoidRoutes) : 0;
     const crossesHug = routeCrossesObstacles(probe, getHugObstacles());
@@ -779,13 +782,14 @@ export class Connector extends Group {
       startDirection: fromNormal,
       endDirection: { x: -toNormal.x, y: -toNormal.y },
     };
+    const tryRoute = (options: Parameters<typeof routeAroundObstacles>[3]) =>
+      routeAroundObstacles(endpoints.from.paddingPoint, endpoints.to.paddingPoint, obstacles, options);
     for (const clearance of [ROUTE_MIN_CLEARANCE, ROUTE_CLEARANCE, FALLBACK_ROUTE_CLEARANCE]) {
-      const route = routeAroundObstacles(
-        endpoints.from.paddingPoint,
-        endpoints.to.paddingPoint,
-        obstacles,
-        { ...routingOptions, clearance },
-      );
+      // Port normals are preferences: when strict normals leave no legal path
+      // (e.g. staggered nodes), relax them before giving up and crossing an element.
+      const route = tryRoute({ ...routingOptions, clearance })
+        ?? tryRoute({ ...routingOptions, clearance, endDirection: undefined })
+        ?? tryRoute({ clearance });
       if (!route || route.length <= 1 || route.length > 14) continue;
       const detourLength = polylineLength([
         endpoints.from.linkPoint,

@@ -28,6 +28,7 @@
 
 ### Fixed
 
+- **密集布局下连线直穿相邻元素并被标成虚线**：`routeAroundObstacles()` 原先用带 clearance 的 `covers(start/end)` 剔除障碍，端口 escape padding 28px 叠加 `MIN_NODE_GAP=28` 时，邻节点被误判为「覆盖端点」而从 A* 障碍集消失；同时 `computeAutoRoute()` 只探测 paddingPoint，当 `simpleMiddle` 为空时真实连线会退化为 linkPoint 之间的直线并擦过中间节点。现仅剔除真正包含端点的障碍、按端点到障碍的距离限制 clearance 上限，默认端口 padding 降到与最小 clearance 一致的 8px，自动绕障探测改用真实 linkPoint 路径；严格端口法线无解时逐级放宽约束而不是回退到穿线，补两条密集三节点回归测试。
 - **Agent 调用 `get_canvas_info` 传 `max_nodes: 100` 报「无效的数值参数」**：`max_nodes` / `max_edges` 是软上限（80 / 100），但 schema 的 `maximum` 会让模型按整百取值时整次工具调用失败；现改为在 `execute` 中按上限截断（描述同步说明「超出自动截断」），schema 只保留整数类型校验，既保证返回体积有界，也不再因模型多要几条而白跑一轮。
 - **正交 A* 端口法线约束误杀全部绕障路径**：`fromStartDirection()` 此前用起点自身坐标而非候选邻居坐标做判断，导致 `startDirection` 存在时起点永远无法展开，节点间连线的正交绕障实际上被禁用；现改为在 `relax` 中校验首步邻居，恢复端口法线约束下的真实绕行，并补充回归测试。
 - **对话不自动滚动到最新、截图预览挡住对话内容**：新增 `stickToBottom` 滚动跟随（用户主动上滚才暂停，发送/续跑/精炼时恢复），并监听状态与截图变化；截图预览由占据对话区的大图改为输入框底部的 22×14 缩略「截图」按钮，点击仍进入灯箱放大与下载，不再压缩消息区高度。

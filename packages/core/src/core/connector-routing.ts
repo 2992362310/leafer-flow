@@ -86,6 +86,13 @@ function spanDistance(bounds: RoutingBounds, start: IPointData, end: IPointData)
   return Math.hypot(dx, dy);
 }
 
+/** Distance from a point to an obstacle rectangle (0 when inside). */
+function distanceToBounds(point: IPointData, bounds: RoutingBounds): number {
+  const dx = Math.max(bounds.x - point.x, point.x - (bounds.x + bounds.width), 0);
+  const dy = Math.max(bounds.y - point.y, point.y - (bounds.y + bounds.height), 0);
+  return Math.hypot(dx, dy);
+}
+
 function axisAlignedSegments(route: IPointData[]): Array<[IPointData, IPointData]> {
   const segments: Array<[IPointData, IPointData]> = [];
   for (let i = 1; i < route.length; i++) {
@@ -347,18 +354,24 @@ export function routeAroundObstacles(
   const relevant = [...obstacles]
     .sort((a, b) => spanDistance(a, start, end) - spanDistance(b, start, end))
     .slice(0, maxObstacles);
-  // An obstacle covering an endpoint makes every outgoing segment illegal.
-  // Drop it so a connector can escape nodes that overlap its endpoints.
+  // Only an obstacle that really contains an endpoint blocks escape. Catching
+  // padded endpoints would erase closely spaced neighbors and let wires pass
+  // straight through them whenever the gap is smaller than padding + clearance.
   const padded = relevant
     .filter((bounds) => {
-      const covers = (point: IPointData) =>
-        point.x > bounds.x - clearance
-        && point.x < bounds.x + bounds.width + clearance
-        && point.y > bounds.y - clearance
-        && point.y < bounds.y + bounds.height + clearance;
-      return !covers(start) && !covers(end);
+      const contains = (point: IPointData) =>
+        point.x > bounds.x + 1e-6
+        && point.x < bounds.x + bounds.width - 1e-6
+        && point.y > bounds.y + 1e-6
+        && point.y < bounds.y + bounds.height - 1e-6;
+      return !contains(start) && !contains(end);
     })
-    .map((bounds) => inflateBounds(bounds, clearance));
+    .map((bounds) => {
+      // Cap clearance at the endpoint distance so start/end stay outside the
+      // inflated rect while the raw obstacle remains a hard block for A*.
+      const gap = Math.min(distanceToBounds(start, bounds), distanceToBounds(end, bounds));
+      return inflateBounds(bounds, Math.min(clearance, Math.max(0, gap - 0.01)));
+    });
 
   const grid = buildRouteGrid(start, end, padded, avoidSegments, clearance, maxGridNodes);
   if (!grid) return null;

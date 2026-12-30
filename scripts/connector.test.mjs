@@ -868,3 +868,35 @@ test('refineConnectorRoutes reduces wire conflicts and stays bounded on large ca
   assert.ok(after <= 4, ' crossing wires keep only a short shared trunk near ports');
   assert.equal(refineConnectorRoutes(app, { maxConnectors: 1 }), 0, ' global reflow is capped');
 });
+
+test('connectors route around a closely spaced middle element instead of crossing it', () => {
+  const { routeCrossesObstacles } = loadModule('packages/core/src/core/connector-routing.ts');
+  const { app, connector: { Connector, syncConnectors }, makeNode } = createConnectorRuntime();
+  // MIN_NODE_GAP = 28: the port escape padding must not land on the neighbor.
+  const a = makeNode('a', 0, 0, 100, 60);
+  const b = makeNode('b', 128, 0, 100, 60);
+  const c = makeNode('c', 256, 0, 100, 60);
+  app.tree.add([a, b, c]);
+  const connector = new Connector(app, { from: a, to: c, getNodeId: node => node.innerId });
+  app.tree.add([connector]);
+  syncConnectors(app);
+  const endpoints = connector.getLastEndpoints();
+  assert.ok(endpoints && endpoints.from.paddingPoint.x < b.bounds.x, ' port escape stays outside the neighbor');
+  const points = connector.getRoutePoints();
+  assert.ok(!routeCrossesObstacles(points, [b.bounds]), ' route avoids the middle element');
+  assert.equal(connector.isCrossingObstacles(), false, ' no crossing dash marker');
+});
+
+test('staggered dense nodes relax port normals before crossing an element', () => {
+  const { routeCrossesObstacles } = loadModule('packages/core/src/core/connector-routing.ts');
+  const { app, connector: { Connector, syncConnectors }, makeNode } = createConnectorRuntime();
+  const a = makeNode('a', 0, 0, 100, 60);
+  const b = makeNode('b', 128, 20, 100, 60);
+  const c = makeNode('c', 256, 0, 100, 60);
+  app.tree.add([a, b, c]);
+  const connector = new Connector(app, { from: a, to: c, getNodeId: node => node.innerId });
+  app.tree.add([connector]);
+  syncConnectors(app);
+  assert.ok(!routeCrossesObstacles(connector.getRoutePoints(), [b.bounds]), ' route avoids the staggered middle element');
+  assert.equal(connector.isCrossingObstacles(), false, ' no crossing dash marker');
+});
