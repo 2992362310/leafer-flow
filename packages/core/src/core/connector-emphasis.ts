@@ -1,6 +1,7 @@
 import type { App, IUI } from "leafer";
 import type { DocumentEdge } from "../document/model";
 import { Connector } from "./connector";
+import { isInternalEditorElement } from "../utils/selection";
 
 export type ConnectorEmphasisMode = "dynamic" | "all";
 
@@ -129,6 +130,7 @@ export function applyConnectorEmphasis(
 
   const visit = (items: IUI[] | undefined) => {
     for (const element of items ?? []) {
+      if (isInternalEditorElement(element)) continue;
       const id = renderer.getId(element);
       const isConnector = element instanceof Connector || (id !== undefined && Boolean(index.getEdge(id)));
       if (id) {

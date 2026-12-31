@@ -17,7 +17,7 @@ function handleClick(action: string) {
 <template>
   <div
     v-if="controls.length"
-    class="join bg-base-100/95 backdrop-blur shadow-lg border border-base-300/80 rounded-lg"
+    class="join bg-base-100/95 backdrop-blur shadow-lg border border-base-300/65 rounded-lg"
   >
     <div
       v-for="control in controls"

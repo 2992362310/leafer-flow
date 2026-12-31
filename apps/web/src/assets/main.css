@@ -5,29 +5,29 @@
   name: "warmboard";
   default: true;
   color-scheme: light;
-  --color-base-100: #ffffff;
-  --color-base-200: #f4f1ea;
-  --color-base-300: #ded8cc;
-  --color-base-content: #1c1a17;
-  --color-primary: #26231f;
-  --color-primary-content: #fbf9f4;
-  --color-secondary: #5c564d;
-  --color-secondary-content: #ffffff;
-  --color-accent: #a84f2c;
-  --color-accent-content: #ffffff;
-  --color-neutral: #3b3731;
+  --color-base-100: #fffefb;
+  --color-base-200: #f7f4ee;
+  --color-base-300: #e8e3d9;
+  --color-base-content: #35322d;
+  --color-primary: #3a3630;
+  --color-primary-content: #fffdf9;
+  --color-secondary: #6e685e;
+  --color-secondary-content: #fffefb;
+  --color-accent: #b06a4a;
+  --color-accent-content: #fffefb;
+  --color-neutral: #4c473f;
   --color-neutral-content: #f7f4ee;
-  --color-info: #3b5c74;
-  --color-info-content: #ffffff;
-  --color-success: #3d6b54;
-  --color-success-content: #ffffff;
-  --color-warning: #a86b24;
-  --color-warning-content: #ffffff;
-  --color-error: #b0402f;
-  --color-error-content: #ffffff;
-  --radius-box: 0.625rem;
-  --radius-field: 0.5rem;
-  --radius-selector: 0.5rem;
+  --color-info: #5d7d91;
+  --color-info-content: #fffefb;
+  --color-success: #638670;
+  --color-success-content: #fffefb;
+  --color-warning: #b8894a;
+  --color-warning-content: #fffefb;
+  --color-error: #bd6253;
+  --color-error-content: #fffefb;
+  --radius-box: 0.75rem;
+  --radius-field: 0.625rem;
+  --radius-selector: 0.625rem;
   --border: 1px;
   --depth: 1;
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
@@ -39,22 +39,24 @@
   position: relative;
 }
 
-/* 纯纸画布：去掉点阵与装饰底，让线稿本身成为视觉主体 */
+/* 单一斑点纸底：柔和暖灰细点，与内置插件点阵互斥，避免叠加两套斑点 */
 .leafer-canvas-surface {
   background-color: #fbfaf7;
+  background-image: radial-gradient(circle, rgba(120, 110, 96, 0.14) 1px, transparent 1.2px);
+  background-size: 22px 22px;
 }
 
-/* 分层纸感阴影：轻边界 + 柔和落影，让浮层与画布有明确层次 */
+/* 柔和纸感阴影：轻边界 + 淡落影，不压过画布内容 */
 .shadow-sm {
-  box-shadow: 0 1px 2px rgba(28, 26, 23, 0.05);
+  box-shadow: 0 1px 2px rgba(53, 50, 45, 0.04);
 }
 .shadow,
 .shadow-md {
-  box-shadow: 0 2px 6px rgba(28, 26, 23, 0.06), 0 8px 20px -10px rgba(28, 26, 23, 0.10);
+  box-shadow: 0 2px 8px -4px rgba(53, 50, 45, 0.08), 0 6px 18px -12px rgba(53, 50, 45, 0.08);
 }
 .shadow-lg,
 .shadow-xl {
-  box-shadow: 0 2px 6px rgba(28, 26, 23, 0.07), 0 16px 36px -14px rgba(28, 26, 23, 0.20);
+  box-shadow: 0 2px 8px -4px rgba(53, 50, 45, 0.08), 0 14px 32px -16px rgba(53, 50, 45, 0.14);
 }
 
 body {
@@ -67,7 +69,7 @@ body {
   transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .btn:active {
-  box-shadow: inset 0 1px 2px rgba(28, 26, 23, 0.12);
+  box-shadow: inset 0 1px 2px rgba(53, 50, 45, 0.08);
 }
 .input,
 .select,
@@ -78,14 +80,14 @@ body {
 /* 细墨色滚动条，避免浏览器默认粗滚动条破坏纸感 */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(28, 26, 23, 0.22) transparent;
+  scrollbar-color: rgba(53, 50, 45, 0.18) transparent;
 }
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(28, 26, 23, 0.22);
+  background: rgba(53, 50, 45, 0.18);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-track {

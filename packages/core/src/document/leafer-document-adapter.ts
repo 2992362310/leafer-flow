@@ -370,6 +370,7 @@ export class LeaferDocumentAdapter {
 
         this.projecting = true;
         try {
+            if (removedEdges.length || removedNodes.length) this.app.editor?.cancel();
             removedEdges.forEach((edge) => this.removeRuntime(edge.id));
             removedNodes.forEach((node) => this.removeRuntime(node.id));
             invalidateConnectorRouting(this.app);

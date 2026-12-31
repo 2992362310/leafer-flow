@@ -930,8 +930,8 @@ test('dynamic emphasis highlights the connected lineage and keeps connectors qui
     getEdgeIdsForNode: id => byNode.get(id) ?? [],
     getEdge: id => edges.find(edge => edge.id === id),
   };
-  const makeElement = id => ({ id, opacity: 1, children: [] });
-  const app = { tree: { children: ['a', 'b', 'c', 'd', 'e1', 'e2', 'e3'].map(makeElement) } };
+  const makeElement = id => ({ id, tag: id === 'internal' ? 'SimulateElement' : 'Rect', opacity: 1, children: [] });
+  const app = { tree: { children: ['a', 'b', 'c', 'd', 'e1', 'e2', 'e3', 'internal'].map(makeElement) } };
   const renderer = { getId: element => element.id };
   const byId = id => app.tree.children.find(element => element.id === id);
 
@@ -939,6 +939,7 @@ test('dynamic emphasis highlights the connected lineage and keeps connectors qui
   assert.deepEqual([...emphasis.computeLineage(index, 'b', 1).edges].sort(), ['e1', 'e2']);
 
   emphasis.applyConnectorEmphasis(app, renderer, index, { focusId: 'b', maxDepth: 1 });
+  assert.equal(byId('internal').opacity, 1, ' internal Leafer editor helpers are never faded');
   assert.equal(byId('a').opacity, 1);
   assert.equal(byId('e1').opacity, emphasis.EMPHASIS_OPACITY.focusConnector);
   assert.equal(byId('d').opacity, emphasis.EMPHASIS_OPACITY.unfocusedNode);

@@ -550,6 +550,28 @@ test('delete filters non-document selections and clears the canvas selection', (
   assert.equal(JSON.stringify(selected), '[]', ' selection is cleared after deletion');
 });
 
+test('delete releases Leafer selection before destroying runtimes so viewport interaction survives', () => {
+  const { doDelete } = loadModule('packages/core/src/action/do-delete.ts');
+  const events = [];
+  const editor = {
+    app: { editor: { config: { selector: false }, list: [{ __id: 'node-1' }], cancel() { events.push('cancel'); } } },
+    document: { snapshot: () => ({ nodes: [{ id: 'node-1', children: [] }], edges: [] }) },
+    renderer: { getId: (node) => node['__id'] },
+    documentCommands: {
+      remove() {
+        events.push('remove');
+        editor.app.editor.list = [];
+        return 1;
+      },
+    },
+  };
+  const result = doDelete(editor);
+  assert.equal(result.success, true);
+  assert.equal(JSON.stringify(events[0]), '"cancel"', ' selection is released before runtime destruction');
+  assert.equal(events[1], 'remove');
+  assert.equal(editor.app.editor.config.selector, true, ' selector is re-enabled for subsequent pan/zoom');
+});
+
 test('delete with no document-backed selection fails and clears stale selection', () => {
   const { doDelete } = loadModule('packages/core/src/action/do-delete.ts');
   let removed = false;

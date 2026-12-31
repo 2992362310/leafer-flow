@@ -76,8 +76,13 @@ export function doDelete(editor: Editor): { success: boolean; message: string } 
       };
     }
 
+    // Release Leafer's editor selection before destroying runtimes; otherwise
+    // EditBox / endpoint handles can keep references to destroyed connectors
+    // and block subsequent canvas interaction (wheel zoom, viewport drag).
+    tryClearEditorSelection(editor);
     const count = editor.documentCommands.remove(ids);
     tryClearEditorSelection(editor);
+    if (editor.app.editor?.config) editor.app.editor.config.selector = true;
     if (count === 0) {
       return {
         success: false,

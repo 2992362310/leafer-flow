@@ -344,6 +344,11 @@ export default class Editor {
       }
       return;
     }
+    if (this.hoveredDocumentId
+      && !this.document.index?.getNode(this.hoveredDocumentId)
+      && !this.document.index?.getEdge(this.hoveredDocumentId)) {
+      this.hoveredDocumentId = undefined;
+    }
     const selectedIds = getSelectedDocumentIds(this);
     const markedIds: string[] = [];
     for (const node of this.document.index?.getNodeMap?.().values() ?? []) {

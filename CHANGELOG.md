@@ -21,6 +21,7 @@
 
 ### Changed
 
+- **柔和纸感界面与单一斑点背景**：`.leafer-canvas-surface` 恢复单一柔和暖灰点阵（22px 间距、1px 细点，与默认关闭的 `canvas-dot-matrix` 插件互斥，不再出现两套斑点）；`warmboard` 主题整体降低对比与饱和度——暖白面板 `#fffefb`、柔墨文字 `#35322d`、浅米边框 `#e8e3d9`、低饱和语义色（雾蓝/苔绿/琥珀/赭红）、0.625–0.75rem 圆角与更轻的落影；面板/顶栏/停靠栏/视图控件/右键菜单统一柔和边框，AI 助手强调色同步为 `#b06a4a`。
 - **连线避障简化为单次轻量绕障 + 动态脉络显示**：默认连线走简单正交路径，只在真实穿入元素时做一次有界 A*（32 障碍 / 4000 网格节点 / 8px 留白，法线无解时放宽终点法线）；移除默认 `avoidRoutes` 连线避让、`sharedPorts` 共享主干评分与 Agent 回合末多轮 `refineConnectorRoutes`，底层 API 仍保留供显式调用。视觉清晰度改由 `@leafer-flow/core/core/connector-emphasis` 承担：常态浅化连线（0.32）、突出选中或 `data.emphasis === "primary"` / `important === true` 的重要元素；鼠标悬停或单选元素时沿 `DocumentIndex` 双向 BFS（上限 4 层 / 64 节点）高亮关联脉络、淡化其余；连接线面板提供「动态脉络 / 全部显示」切换，且强调透明度在交互回读前恢复，不写入文档。
 - **界面纸感层次与语义色回归**：画布仍保持纯墨线稿，界面从「全灰平面」调整为暖纸工作台：`warmboard` 主题恢复 `--depth: 1` 与 0.5–0.625rem 圆角，把 `info/success/warning/error` 从统一灰/赭石恢复为低饱和的雾蓝、苔绿、琥珀、赭红，主按钮用深墨、强调与 AI 助手用赭石；面板/顶栏/停靠栏/视图控件/右键菜单改用可见的 `base-300` 细边与分层落影，标题栏加微渐变与赭石图标，补细墨色滚动条和按钮反馈。只影响界面，不改画布节点与连线默认色。
 - **视觉收敛为纯墨线稿**：将 `WHITEBOARD` 从 8 组低饱和粉彩收敛为白底深墨线稿（纯白填充 `#ffffff`、深墨 `#1f1d1a`、次级墨 `#57534c`、1.25px 线宽、单一赭石强调 `#a44a2a`），`families` 保留语义键但不再产生彩色填充或彩虹描边；工具定义 44 类节点、模板配色、基础图形、样式预设、连线/端点手柄、缩略图、Agent 连线色板与 `create_flowchart` 统一墨线；`SYSTEM_PROMPT` 明确默认不加装饰色。界面 `warmboard` 主题同步收敛为中性纸白/墨色、更小圆角与轻墨阴影，去掉画布点阵底。仅影响新建元素与默认样式，旧文档显式颜色不变。
@@ -31,6 +32,7 @@
 
 ### Fixed
 
+- **删除带连线元素后画布无法缩放/平移**：`doDelete` 原先在销毁运行时元素之后才清理 Leafer 选区，`keyedPatch` 删除连线/节点时也没有先调用 `app.editor.cancel()`，被选中的连线端点手柄会残留指向已销毁运行时的引用，阻断后续视口交互。现改为先释放选区再删除、恢复 `editor.config.selector`，并让 `connector-emphasis` 跳过 `SimulateElement` 等内部辅助元素、在 hover 元素被删后清除失效焦点，避免整张画布被淡化为不可用状态。
 - **删除带连线元素后画布卡死**：`Editor` 在 `render.end` 上每帧无条件调用 `syncConnectors()`，而 `Connector.update()` 每帧重写 `wire.points` 又触发下一次 `render.end`，形成「全量连线 A* 重算」的持续渲染环；删除带连线元素时路由缓存失效叠加后 CPU 被打满。现引入 `routingDirtyVersion` / `hasPendingConnectorSync()`，只在真实几何或拓扑变化后由 `render.end` 同步一次，稳定帧完全空转；批内多次 `Connector.destroy()` 只标记 `stale` 并在下次读取时延迟去重清理，避免 O(n²) 扫描。补两条回归测试。
 - **画布出现两套背景斑点**：CSS `.leafer-canvas-surface` 的点阵底此前已移除，但内置 `canvas-dot-matrix` 插件仍 `enabledByDefault: true` 并创建 `DotMatrix` overlay；同时旧 profile 的 `localStorage` 启用列表中仍保存该插件 ID。现将插件默认关闭，并在 `getEnabledPluginIds()` 中加一次性迁移清除旧启用项（用户之后仍可在插件市场手动开启），回归测试覆盖默认值、迁移与重新启用。
 - **删除带连线的元素后剩余连线仍绕开已删除元素**：`connector.ts` 的共享路由缓存 `routingContexts` 原先只在 `scheduleUpdate()` / `invalidate()` 时异步失效，删除节点与连线时 `Connector.destroy()` 与 `LeaferDocumentAdapter.keyedPatch()` / `renderFull()` 均未清理缓存，导致存活连线继续把已删节点当障碍、把已删连线当幽灵导线避让（表现为异常绕行与虚线穿元素告警）。现新增同步的 `invalidateConnectorRouting()`，在连线销毁、增量投影删除与全量重建时立即丢弃缓存（路由批内则剔除已销毁节点/连线），补两条回归测试。

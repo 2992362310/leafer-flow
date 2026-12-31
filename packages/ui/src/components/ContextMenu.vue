@@ -112,7 +112,7 @@ onUnmounted(() => {
   <Teleport to="body">
     <div
       v-if="visible"
-      class="fixed z-50 bg-base-100 rounded-box shadow-xl border border-base-300/80 py-1 min-w-45"
+      class="fixed z-50 bg-base-100 rounded-box shadow-xl border border-base-300/65 py-1 min-w-45"
       :style="{ left: `${position.x}px`, top: `${position.y}px` }"
     >
       <!-- 锁定元素解锁选项 -->

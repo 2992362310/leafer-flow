@@ -103,7 +103,7 @@ const selectedToolModel = defineModel<string>("selectedTool");
   <!-- 展开：紧凑横条，左侧拖动手柄，右侧折叠 -->
   <div
     v-else
-    class="fixed z-20 flex w-max max-w-[calc(100vw-1.5rem)] items-center gap-1 overflow-visible rounded-xl border border-base-300/80 bg-base-100/95 px-1.5 py-1 shadow-lg backdrop-blur"
+    class="fixed z-20 flex w-max max-w-[calc(100vw-1.5rem)] items-center gap-1 overflow-visible rounded-xl border border-base-300/65 bg-base-100/95 px-1.5 py-1 shadow-lg backdrop-blur"
     :style="{ left: `${position.x}px`, top: `${position.y}px` }"
     @pointerdown.stop
   >

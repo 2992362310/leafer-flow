@@ -438,7 +438,7 @@ function handleKeydown(e: KeyboardEvent) {
 .agent-shell {
   container-name: agent-panel;
   container-type: size;
-  --agent-accent: light-dark(#a84f2c, #d98c6b);
+  --agent-accent: light-dark(#b06a4a, #d9a487);
   --agent-muted: color-mix(in oklab, var(--color-base-content) 48%, transparent);
   display: flex;
   flex-direction: column;

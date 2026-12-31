@@ -108,7 +108,7 @@ const collapsedStyle = computed(() => ({
 }));
 
 const rootClass = computed(() => [
-  "flex flex-col overflow-hidden border border-base-300/90 bg-base-100/95 shadow-xl backdrop-blur-sm",
+  "flex flex-col overflow-hidden border border-base-300/70 bg-base-100/95 shadow-lg backdrop-blur-sm",
   isFloat.value ? "z-20 rounded-box" : "z-50 rounded-box",
 ]);
 
@@ -170,7 +170,7 @@ function closePanel() {
 <template>
   <section v-if="mode !== 'hidden'" ref="rootRef" :class="rootClass" :style="rootStyle" @click.stop>
     <header
-      class="flex shrink-0 select-none items-center justify-between border-b border-base-300/70 bg-gradient-to-b from-base-100 to-base-200/70 px-3 py-2"
+      class="flex shrink-0 select-none items-center justify-between border-b border-base-300/60 bg-gradient-to-b from-base-100 to-base-200/55 px-3 py-2"
       :class="[draggable && isFloat ? 'cursor-move' : '', isCollapsed ? 'border-b-0' : '']"
       @mousedown="startPanelDrag">
       <button v-if="draggable && isFloat && !isNarrow" type="button" class="btn btn-ghost btn-xs btn-square cursor-move shrink-0 opacity-55 hover:opacity-100"
