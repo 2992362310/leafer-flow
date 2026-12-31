@@ -36,6 +36,7 @@ export function useSelectionMarquee({
   const marquee = externalMarquee ?? ref<MarqueeState>({ active: false, x: 0, y: 0, width: 0, height: 0 });
   let marqueeStart: CanvasPoint = { x: 0, y: 0, clientX: 0, clientY: 0 };
   let marqueeDragging = false;
+  let spaceHeld = false;
 
   function bind(currentEditor: Editor) {
     const container = currentEditor.app.view as HTMLElement;
@@ -44,14 +45,29 @@ export function useSelectionMarquee({
     const onDown = (evt: PointerEvent) => handleMarqueeDown(evt, container);
     const onMove = (evt: PointerEvent) => handleMarqueeMove(evt, container);
     const onUp = (evt: PointerEvent) => handleMarqueeUp(evt, container);
+    const onKeyDown = (evt: KeyboardEvent) => {
+      if (evt.code === "Space") spaceHeld = true;
+    };
+    const onKeyUp = (evt: KeyboardEvent) => {
+      if (evt.code === "Space") spaceHeld = false;
+    };
+    const onBlur = () => {
+      spaceHeld = false;
+    };
 
     container.addEventListener("pointerdown", onDown);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
     addCleanup(() => {
       container.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
     });
   }
 
@@ -75,6 +91,9 @@ export function useSelectionMarquee({
   function handleMarqueeDown(evt: PointerEvent, container: HTMLElement) {
     const currentEditor = editor.value;
     if (!currentEditor || evt.button !== 0) return;
+    // Space+drag pans the viewport; the marquee must not steal that gesture.
+    const interaction = currentEditor.app.interaction as { isHoldSpaceKey?: boolean } | undefined;
+    if (spaceHeld || interaction?.isHoldSpaceKey) return;
     if (selectedTool.value && selectedTool.value !== TOOL_NAME.SELECT) return;
     if (evt.target !== container) return;
 
@@ -129,10 +148,20 @@ export function useSelectionMarquee({
     };
   }
 
+  /** Connectors span across nodes; their bounding boxes must not block box selection. */
+  function isConnectorItem(item: IUI, currentEditor: Editor) {
+    const id = currentEditor.renderer?.getId?.(item);
+    return Boolean(id && currentEditor.document?.index?.getEdge?.(id));
+  }
+
+  function marqueeItems(currentEditor: Editor) {
+    return collectSelectableItems((currentEditor.app.tree.children || []) as IUI[])
+      .filter((item) => !isConnectorItem(item, currentEditor));
+  }
+
   function isPointOnSelectableItem(point: CanvasPoint, currentEditor: Editor) {
     const pagePoint = toPagePoint(currentEditor, point);
-    const items = collectSelectableItems((currentEditor.app.tree.children || []) as IUI[]);
-    return items.some((item) => {
+    return marqueeItems(currentEditor).some((item) => {
       const box = item.getBounds("box", "page");
       return (
         pagePoint.x >= box.x &&
@@ -147,7 +176,7 @@ export function useSelectionMarquee({
     bounds: { x: number; y: number; width: number; height: number },
     currentEditor: Editor,
   ) {
-    const items = collectSelectableItems((currentEditor.app.tree.children || []) as IUI[]);
+    const items = marqueeItems(currentEditor);
     const selected = items.filter((item) => {
       const box = item.getBounds("box", "page");
       return (

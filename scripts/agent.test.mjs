@@ -1639,8 +1639,8 @@ test('create_flowchart builds layered nodes and connectors from semantic keys wi
   assert.deepEqual(result.edgeIds, ['edge-1', 'edge-2']);
   assert.deepEqual(edges.map((edge) => `${edge.from}->${edge.to}`), ['node-0->node-1', 'node-1->node-2']);
   assert.equal(edges[0].options.routeType, 'orthogonal');
-  assert.equal(edges[0].options.stroke, '#1f1d1a', ' connectors use the single ink stroke');
-  assert.equal(edges[1].options.stroke, '#1f1d1a', ' no per-source rainbow colors');
+  assert.equal(edges[0].options.stroke, '#94a3b8', ' connectors use the single quiet slate stroke');
+  assert.equal(edges[1].options.stroke, '#94a3b8', ' no per-source rainbow colors');
   assert.equal(specs.length, 3);
   assert.ok(specs[1].height > specs[0].height, 'long text expands the node height');
   const { findLayoutConflicts } = loadModule('packages/core/src/core/layout-rules.ts');
@@ -1798,9 +1798,9 @@ test('connectors default to ink while explicit stroke and dash pattern overrides
     ],
   };
   createFlowchart.execute(editor, args);
-  assert.equal(edges[0].options.stroke, '#1f1d1a');
-  assert.equal(edges[1].options.stroke, '#1f1d1a');
-  assert.equal(edges[2].options.stroke, '#1f1d1a', ' auto-generated connectors stay monochrome ink');
+  assert.equal(edges[0].options.stroke, '#94a3b8');
+  assert.equal(edges[1].options.stroke, '#94a3b8');
+  assert.equal(edges[2].options.stroke, '#94a3b8', ' auto-generated connectors stay quiet slate');
 
   const connectArgs = { from: 'node-0', to: 'node-3', stroke: '#f43f5e', dash_pattern: [8, 6] };
   validateToolArguments(connectElements, connectArgs);

@@ -5,32 +5,32 @@
   name: "warmboard";
   default: true;
   color-scheme: light;
-  --color-base-100: #fffefb;
-  --color-base-200: #f7f4ee;
-  --color-base-300: #e8e3d9;
-  --color-base-content: #35322d;
-  --color-primary: #3a3630;
-  --color-primary-content: #fffdf9;
-  --color-secondary: #6e685e;
-  --color-secondary-content: #fffefb;
-  --color-accent: #b06a4a;
-  --color-accent-content: #fffefb;
-  --color-neutral: #4c473f;
-  --color-neutral-content: #f7f4ee;
-  --color-info: #5d7d91;
-  --color-info-content: #fffefb;
-  --color-success: #638670;
-  --color-success-content: #fffefb;
-  --color-warning: #b8894a;
-  --color-warning-content: #fffefb;
-  --color-error: #bd6253;
-  --color-error-content: #fffefb;
+  --color-base-100: #ffffff;
+  --color-base-200: #f8fafc;
+  --color-base-300: #e2e8f0;
+  --color-base-content: #0f172a;
+  --color-primary: #111827;
+  --color-primary-content: #ffffff;
+  --color-secondary: #475569;
+  --color-secondary-content: #ffffff;
+  --color-accent: #4f46e5;
+  --color-accent-content: #ffffff;
+  --color-neutral: #334155;
+  --color-neutral-content: #f8fafc;
+  --color-info: #0284c7;
+  --color-info-content: #ffffff;
+  --color-success: #16a34a;
+  --color-success-content: #ffffff;
+  --color-warning: #d97706;
+  --color-warning-content: #ffffff;
+  --color-error: #e11d48;
+  --color-error-content: #ffffff;
   --radius-box: 0.75rem;
-  --radius-field: 0.625rem;
-  --radius-selector: 0.625rem;
+  --radius-field: 0.5rem;
+  --radius-selector: 0.5rem;
   --border: 1px;
   --depth: 1;
-  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
 }
 
 #app {
@@ -39,24 +39,24 @@
   position: relative;
 }
 
-/* 单一斑点纸底：柔和暖灰细点，与内置插件点阵互斥，避免叠加两套斑点 */
+/* 单一冷灰点阵底：与内置插件点阵互斥，避免叠加两套斑点 */
 .leafer-canvas-surface {
-  background-color: #fbfaf7;
-  background-image: radial-gradient(circle, rgba(120, 110, 96, 0.14) 1px, transparent 1.2px);
-  background-size: 22px 22px;
+  background-color: #f5f7fa;
+  background-image: radial-gradient(circle, rgba(100, 116, 139, 0.18) 1px, transparent 1.2px);
+  background-size: 20px 20px;
 }
 
-/* 柔和纸感阴影：轻边界 + 淡落影，不压过画布内容 */
+/* 现代分层落影：细边界 + 冷灰柔影，不压过画布内容 */
 .shadow-sm {
-  box-shadow: 0 1px 2px rgba(53, 50, 45, 0.04);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 .shadow,
 .shadow-md {
-  box-shadow: 0 2px 8px -4px rgba(53, 50, 45, 0.08), 0 6px 18px -12px rgba(53, 50, 45, 0.08);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 6px 16px -8px rgba(15, 23, 42, 0.10);
 }
 .shadow-lg,
 .shadow-xl {
-  box-shadow: 0 2px 8px -4px rgba(53, 50, 45, 0.08), 0 14px 32px -16px rgba(53, 50, 45, 0.14);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06), 0 16px 32px -16px rgba(15, 23, 42, 0.16);
 }
 
 body {
@@ -69,7 +69,7 @@ body {
   transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .btn:active {
-  box-shadow: inset 0 1px 2px rgba(53, 50, 45, 0.08);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.10);
 }
 .input,
 .select,
@@ -77,17 +77,17 @@ body {
   border-color: var(--color-base-300);
 }
 
-/* 细墨色滚动条，避免浏览器默认粗滚动条破坏纸感 */
+/* 细冷灰滚动条 */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(53, 50, 45, 0.18) transparent;
+  scrollbar-color: rgba(100, 116, 139, 0.24) transparent;
 }
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(53, 50, 45, 0.18);
+  background: rgba(100, 116, 139, 0.24);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-track {

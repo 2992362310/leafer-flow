@@ -87,7 +87,7 @@ export function createFlowNodeShape(kind: FlowNodeKind, style: FlowNodeShapeStyl
   const base = {
     editable: false,
     fill: style.fill ?? WHITEBOARD.paper,
-    stroke: style.stroke ?? WHITEBOARD.inkMuted,
+    stroke: style.stroke ?? WHITEBOARD.border,
     strokeWidth: style.strokeWidth ?? WHITEBOARD.strokeWidth,
     opacity: style.opacity ?? 1,
     shadow: WHITEBOARD.nodeShadow,
@@ -146,7 +146,7 @@ export function createFlowNodeShape(kind: FlowNodeKind, style: FlowNodeShapeStyl
     shape = new Path({ ...base, path: "M 0 0 Z" });
   } else {
     // process, bpmnTask, and other rectangle-based kinds
-    shape = new Rect({ ...base, width: 1, height: 1, cornerRadius: style.cornerRadius ?? 6 });
+    shape = new Rect({ ...base, width: 1, height: 1, cornerRadius: style.cornerRadius ?? WHITEBOARD.cornerRadius });
   }
 
   (shape as unknown as Record<string, unknown>)[FLOW_SHAPE_KIND_PROP] = kind;

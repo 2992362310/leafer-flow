@@ -1186,3 +1186,44 @@ test('dot-matrix overlay is off by default and migrated out of saved profiles', 
   registry.saveEnabledPluginIds([...registry.getEnabledPluginIds(), dotMatrixId]);
   assert.equal(registry.getEnabledPluginIds().includes(dotMatrixId), true);
 });
+
+test('selection drives lineage emphasis and takes precedence over hover via pointer.move', () => {
+  const state = createEditor();
+  state.editor.renderer.getId = element => element.id;
+  state.editor.document.index = {
+    getNode: id => ({ id }),
+    getEdge: () => undefined,
+  };
+  state.app.emit('ready');
+  const lastFocus = () => JSON.stringify(state.emphasisCalls.at(-1)?.focusIds ?? []);
+
+  state.app.emit('pointer.move', { target: { id: 'a', parent: null } });
+  assert.equal(lastFocus(), '["a"]', 'pointer.move resolves hovered document id');
+
+  state.setSelectedIds(['b', 'c']);
+  state.app.editor.emit('editor.select');
+  assert.equal(lastFocus(), '["b","c"]', 'selection highlights all selected lineages');
+
+  state.app.emit('pointer.move', { target: { id: 'a', parent: null } });
+  assert.equal(lastFocus(), '["b","c"]', 'hover does not override an active selection');
+
+  state.setSelectedIds([]);
+  state.app.editor.emit('editor.select');
+  assert.equal(lastFocus(), '["a"]', 'hover preview resumes when selection clears');
+
+  state.app.tree.emit('pointer.leave');
+  assert.equal(lastFocus(), '[]', 'leaving the canvas returns to quiet default');
+});
+
+test('wheel zoom and space/middle-key pan work without switching tools', () => {
+  const state = createEditor();
+  assert.equal(state.app.config.wheel.zoomMode, true, 'wheel zooms in select mode');
+  assert.ok(state.app.config.wheel.zoomSpeed > 0 && state.app.config.wheel.zoomSpeed <= 0.2);
+  assert.equal(state.app.config.move.holdSpaceKey, true);
+  assert.equal(state.app.config.move.holdMiddleKey, true);
+
+  const custom = createEditor({ config: { wheel: { zoomMode: 'mouse' }, move: { holdMiddleKey: false } } });
+  assert.equal(custom.app.config.wheel.zoomMode, 'mouse');
+  assert.equal(custom.app.config.move.holdSpaceKey, true, 'partial caller config keeps space pan');
+  assert.equal(custom.app.config.move.holdMiddleKey, false);
+});

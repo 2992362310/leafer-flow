@@ -78,9 +78,13 @@ TypeScript 暂留 6.x 最新版 6.0.3：最新 `vue-tsc 3.3.13` 仍依赖 TypeSc
 
 浮动 `PanelShell` 默认按内容自适应高度；内容区使用 `container-type: size` 的面板（如 AI 助手）需通过 `sizing.floatHeight` 提供确定高度（折叠态自动忽略），否则容器查询会让正文高度塌成 0。
 
-`agent-tools.ts` 另提供只读 `screenshot_check`：由 `screenshot-check.ts` 调用 `tree.export("png", { screenshot: true, scale: 0.5 })` 截取可见视口，用 `onCanvas` 先降采样到至多 96×96 再采样像素判断空白截图（离屏画布不可用时退化为逐行条带读取），并基于 `collectSelectableItems()` 的渲染包围盒检查重叠、近距（`< 20px` 报 `tight_spacing` error）与异常坐标；截图通过 `onScreenshot` 回调交给面板预览/下载，不把 base64 写入工具结果或对话历史。面板预览支持点击缩略图或「放大」打开灯箱（滚轮缩放 0.5–4 倍、拖拽平移、Esc 关闭、保留下载按钮）。
+`agent-tools.ts` 另提供只读 `screenshot_check`：由 `screenshot-check.ts` 调用 `tree.export("png", { screenshot: true, scale: 1, pixelRatio })` 按视口 1:1 尺寸、2 倍像素密度截取可见视口（超大视口按 1600 万像素上限自动降低 `pixelRatio`，兼顾清晰度与内存），用 `onCanvas` 先降采样到至多 96×96 再采样像素判断空白截图（离屏画布不可用时退化为逐行条带读取），并基于 `collectSelectableItems()` 的渲染包围盒检查重叠、近距（`< 20px` 报 `tight_spacing` error）与异常坐标；截图通过 `onScreenshot` 回调交给面板预览/下载，不把 base64 写入工具结果或对话历史。面板预览支持点击缩略图或「放大」打开灯箱（滚轮缩放 0.5–4 倍、拖拽平移、Esc 关闭、保留下载按钮）。
 
 除模型显式调用外，`AgentService` 仅在回合中创建/移动了节点时，将受影响文档 ID 交给 `fix_layout` 作局部布局护栏：先按文档坐标筛出目标及邻近节点（上限 240 个候选）再调用 `getBounds`，配合 `findLayoutConflicts` 的 x 轴扫描剪枝，无冲突时直接 no-op，不触发 `updateNodes`；涉及连线创建或端点移动的回合，再对受影响节点关联的连线调用 `refineConnectorRoutes()` 做局部路由整理，最后 `VIEW_FIT`。对话区用 `stickToBottom` 跟随最新内容（用户上滚才暂停，新消息/续跑/精炼恢复），截图预览改为输入框底部的缩略入口，点击打开灯箱，不占用对话视口。
+
+`Connector.hitArea` 只做描边命中（`hitFill: "none"`、`hitStroke: "all"`），避免开放折线被 `isPointInPath` 隐式闭合后让大跨度绕行连线围成的整片区域抢走节点点击；命中带宽按 `tree.scaleX` 反向补偿以保持约 12px 屏幕宽度并封顶 240 文档单位。`useSelectionMarquee` 用 `document.index.getEdge()` 排除连线，使其包围盒不阻塞框选起点也不混入框选结果。
+
+动态脉络以选区为主焦点（`Editor.applyConnectorEmphasisNow()` 把全部选中 ID 交给 `computeLineage()` 求并集，连线标签解析到所属边），未选中时由 `app.pointer.move` 解析悬停文档 ID 作预览；选中优先于悬停，避免点击后高亮被鼠标移动打断。画布在 `INIT_CONFIG` 中默认启用 `wheel.zoomMode: true`（`zoomSpeed: 0.12`、`delta: {x:20,y:20}`）与 `move.holdSpaceKey / holdMiddleKey: true`，滚轮直接缩放、空格/中键拖拽平移；`useSelectionMarquee` 在空格按住时跳过框选以免抢占平移手势。
 
 绘图质量由 `@leafer-flow/core/core/layout-rules` 统一提供阈值与纯函数：`MIN_NODE_GAP = 28`、`TIGHT_GAP_THRESHOLD = 20`、`OVERLAP_RATIO_THRESHOLD = 0.05`、`estimateNodeSize()` / `estimateTextLines()`、`findLayoutConflicts()`、`resolveLayoutConflicts()` 与 `computeLayeredLayout()`。Agent 侧新增 `fix_layout`（按真实渲染尺寸一键推开重叠/近距节点，单事务 `updateNodes` 并重置相关连线端口）与 `create_flowchart`（只传语义 `nodes: { key, text, shape }` 与 `edges: { from, to }`，内部按图形库默认尺寸估算文本换行、分层布局并消解重叠，返回 key→文档 ID 映射），让绘图质量由工具保证而非仅靠提示词约束。`SYSTEM_PROMPT` 与 `create_flowchart` / `layout_diagram` 技能已改为以这两个工具为主路径。
 
@@ -104,7 +108,7 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 
 ## 视觉令牌
 
-画布与界面分层：画布元素由 `@leafer-flow/core/core/whiteboard-palette`（`WHITEBOARD`）统一为纯墨线稿——纸白底 `#fbfaf7`、节点纯白填充 `#ffffff`、深墨文字/描边 `#1f1d1a`、次级墨色 `#57534c`、1.9px 节点线宽与轻落影、1.25px 连线线宽，仅保留单一赭石强调色 `#a44a2a` 用于显式重点；`families` 保留 8 个语义键但统一收敛为白底墨线（仅 `terracotta` 使用强调色），`warmNodeStyle()` 将旧 Tailwind 配色统一折叠到 `neutral`，连线默认统一墨色，优先用结构、线宽与虚线区分分支；默认走简单正交路径，仅在真实穿入元素时做一次有界 A* 绕障，视觉层次由 `connector-emphasis.ts` 的动态脉络高亮承担（只作用于文档运行时，常态浅化连线、hover/选中以赭石描边点亮上下游脉络并淡化其余），可在连接线面板切到「全部显示」。删除统一经 `deleteDocumentElements()`：先释放选区/悬停/强调透明度，再由 `DocumentCommands.remove()` 单次提交，投影层对删除一律走 `renderFull()` 并取消排队连线更新、清空路由缓存。界面由 `apps/web/src/assets/main.css` 的 `warmboard` DaisyUI 主题承载：暖纸工作台色阶、深墨主按钮、赭石强调与低饱和语义色（雾蓝/苔绿/琥珀/赭红）、`--depth: 1` 轻柔落影与 0.625–0.75rem 圆角，面板标题栏带微渐变与赭石图标。画布容器 `.leafer-canvas-surface` 为单一柔和暖灰细点纸底（22px 间距、1px 细点），内置 `canvas-dot-matrix` 插件默认关闭以免叠加两套斑点（`getEnabledPluginIds()` 一次性清除旧 profile 的自动启用项，可在插件市场手动开启）。新增节点类型、模板、样式预设或连线色板时优先取 `WHITEBOARD` 令牌；只影响默认样式与新建元素，已有文档里的显式颜色不变。
+画布与界面分层：画布元素由 `@leafer-flow/core/core/whiteboard-palette`（`WHITEBOARD`）统一为现代产品图风格——冷灰点阵底 `#f5f7fa`、节点冷白卡片 `#ffffff`、细石板灰描边 `#cbd5e1`（1.25px）、分层落影与 10px 圆角、深墨标题 `#111827` / 次级 `#64748b`、安静的浅灰蓝连线 `#94a3b8`（1.5px），仅保留单一靛蓝强调色 `#4f46e5` 与浅底 `#eef2ff` 用于起止节点、聚焦脉络与显式重点；`families` 保留 8 个语义键但统一收敛为冷白/浅灰卡片（`terracotta` 用靛蓝浅底），`warmNodeStyle()` 将旧 Tailwind 配色统一折叠到 `neutral`，连线默认统一浅灰蓝，优先用结构、线宽与虚线区分分支；默认走简单正交路径，仅在真实穿入元素时做一次有界 A* 绕障，视觉层次由 `connector-emphasis.ts` 的动态脉络高亮承担（只作用于文档运行时，常态浅化连线、hover/选中以靛蓝描边点亮上下游脉络并淡化其余），可在连接线面板切到「全部显示」。删除统一经 `deleteDocumentElements()`：先释放选区/悬停/强调透明度，再由 `DocumentCommands.remove()` 单次提交，投影层对删除一律走 `renderFull()` 并取消排队连线更新、清空路由缓存。界面由 `apps/web/src/assets/main.css` 的 `warmboard` DaisyUI 主题承载：冷白/石板灰工作台色阶、深墨主按钮、靛蓝强调与现代语义色、`--depth: 1` 分层落影与 0.5–0.75rem 圆角，面板标题栏带微渐变与靛蓝图标。画布容器 `.leafer-canvas-surface` 为单一冷灰细点阵底（20px 间距、1px 细点），内置 `canvas-dot-matrix` 插件默认关闭以免叠加两套斑点（`getEnabledPluginIds()` 一次性清除旧 profile 的自动启用项，可在插件市场手动开启）。新增节点类型、模板、样式预设或连线色板时优先取 `WHITEBOARD` 令牌；只影响默认样式与新建元素，已有文档里的显式颜色不变。
 
 ## 宿主策略与界面
 

@@ -528,11 +528,14 @@ function createEditor(options = {}) {
   const syncedSettings = [];
   let connectorSyncs = 0;
   let clearedEmphasis = 0;
+  let selectedIds = options.selectedIds ?? [];
+  const emphasisCalls = [];
   let pendingConnectorSync = options.pendingConnectorSync ?? false;
   let beforeTransaction;
   const { ZOOM_LIMITS } = loadModule('packages/core/src/constants.ts');
   const app = Object.assign(createEmitter(), {
     config: options.config,
+    interaction: { dragging: false },
     tree: Object.assign(createEmitter(), { children: [] }),
     editor: Object.assign(createEmitter(), { config: {} }),
     destroy() { disposed.push('app'); },
@@ -551,10 +554,10 @@ function createEditor(options = {}) {
       syncConnectorLabels() { },
     },
     './core/connector-emphasis': {
-      applyConnectorEmphasis() { },
+      applyConnectorEmphasis(_app, _renderer, _index, emphasisOptions) { emphasisCalls.push(emphasisOptions); },
       clearConnectorEmphasis() { clearedEmphasis++; },
     },
-    './action/do-delete': { getSelectedDocumentIds: () => [] },
+    './action/do-delete': { getSelectedDocumentIds: () => selectedIds },
     './core/connector': {
       Connector: function Connector() { },
       onConnectorGeometryUpdated(handler) { geometryHandlers.add(handler); return () => geometryHandlers.delete(handler); },
@@ -609,6 +612,8 @@ function createEditor(options = {}) {
     editor: new Editor(options.config ?? {}), app, disposed, geometryHandlers, documentState, syncedSettings,
     get connectorSyncs() { return connectorSyncs; },
     get clearedEmphasis() { return clearedEmphasis; },
+    get emphasisCalls() { return emphasisCalls; },
+    setSelectedIds(ids) { selectedIds = ids; },
     markConnectorRoutingDirty() { pendingConnectorSync = true; },
     get beforeTransaction() { return beforeTransaction; },
     emitDocumentChange(change = { origin: 'command', label: 'test', revision: 1 }) {

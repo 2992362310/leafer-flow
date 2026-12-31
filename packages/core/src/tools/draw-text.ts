@@ -1,6 +1,7 @@
 import { PointerEvent, Text, type IPointData, type IUI } from "leafer";
 import type { IDrawResult, TCallback } from "../types";
 import { DrawBase } from "./draw-base";
+import { WHITEBOARD } from "../core/whiteboard-palette";
 
 export class DrawText extends DrawBase {
   protected element: IUI | null = null;
@@ -11,7 +12,7 @@ export class DrawText extends DrawBase {
       y: startPoint.y,
       text: "双击编辑文本",
       editable: true,
-      fill: "#000000",
+      fill: WHITEBOARD.ink,
       fontSize: 16,
     });
   }

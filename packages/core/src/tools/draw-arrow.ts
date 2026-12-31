@@ -10,6 +10,7 @@ import {
 import type { ConnectorRouteType, ConnectorSide } from "../core/connector";
 import type { ConnectorPort } from "../core/connector-ports";
 import type { IDrawOptions, IDrawResult } from "../types";
+import { WHITEBOARD } from "../core/whiteboard-palette";
 import { DrawBase } from "./draw-base";
 import { getConnectorRouteType } from "../core/drawing-settings";
 
@@ -52,10 +53,10 @@ export class DrawArrow extends DrawBase {
   constructor(options?: IDrawOptions) {
     super();
     this.options = {
-      stroke: "#1f1d1a",
-      strokeWidth: 2,
+      stroke: WHITEBOARD.connectorStroke,
+      strokeWidth: WHITEBOARD.connectorStrokeWidth,
       cornerRadius: 10,
-      opacity: 0.7,
+      opacity: 1,
       ...options,
     };
   }

@@ -407,6 +407,70 @@ test('selection marquee converts viewport coordinates to page space under zoom a
     cleanups.forEach(cleanup => cleanup());
 });
 
+test('space+drag pan does not start the selection marquee', () => {
+    const listeners = [];
+    const windowListeners = [];
+    const fakeWindow = {
+        addEventListener(name, handler) { windowListeners.push({ name, handler }); },
+        removeEventListener() { },
+    };
+    const { useSelectionMarquee } = loadModule('packages/ui/src/composables/useSelectionMarquee.ts', {
+        vue: uiVue,
+        '@leafer-flow/core/constants': { TOOL_NAME: { SELECT: 'select' } },
+        '@leafer-flow/core/utils/selection': loadModule('packages/core/src/utils/selection.ts'),
+    }, { window: fakeWindow });
+    const container = {
+        getBoundingClientRect: () => ({ left: 0, top: 0 }),
+        addEventListener(name, handler) { if (name === 'pointerdown') listeners.push(handler); },
+        removeEventListener() { },
+    };
+    const editor = {
+        app: {
+            view: container,
+            interaction: { isHoldSpaceKey: false },
+            tree: { getPagePointByClient: ({ clientX, clientY }) => ({ x: clientX, y: clientY }), children: [] },
+            editor: { select() { } },
+        },
+    };
+    const cleanups = [];
+    const marquee = uiVue.ref({ active: false, x: 0, y: 0, width: 0, height: 0 });
+    useSelectionMarquee({
+        editor: uiVue.ref(editor),
+        selectedTool: uiVue.ref('select'),
+        marquee,
+        addCleanup: cleanup => cleanups.push(cleanup),
+    }).bind(editor);
+
+    const onDown = listeners[0];
+    const onMove = windowListeners.find(entry => entry.name === 'pointermove')?.handler;
+    const onKeyDown = windowListeners.find(entry => entry.name === 'keydown')?.handler;
+    const onKeyUp = windowListeners.find(entry => entry.name === 'keyup')?.handler;
+    assert.ok(onMove && onKeyDown && onKeyUp);
+
+    // Space+drag pans the viewport: marquee must stay inactive.
+    onKeyDown({ code: 'Space' });
+    onDown({ button: 0, target: container, clientX: 10, clientY: 10 });
+    assert.equal(marquee.value.active, false, 'space held suppresses marquee start');
+    onMove({ clientX: 200, clientY: 200 });
+    assert.equal(marquee.value.active, false, 'no marquee during space pan');
+    onKeyUp({ code: 'Space' });
+
+    // Releasing Space restores normal box selection.
+    onDown({ button: 0, target: container, clientX: 10, clientY: 10 });
+    assert.equal(marquee.value.active, true);
+
+    // A large connector's bounding box must not block box selection of nodes.
+    editor.renderer = { getId: item => item.id };
+    editor.document = { index: { getEdge: id => (id === 'wire' ? { id } : undefined) } };
+    editor.app.tree.children.push({
+        id: 'wire',
+        getBounds: () => ({ x: -1000, y: -1000, width: 5000, height: 5000 }),
+    });
+    onDown({ button: 0, target: container, clientX: 10, clientY: 10 });
+    assert.equal(marquee.value.active, true, 'huge connector bounds do not block the marquee');
+    cleanups.forEach(cleanup => cleanup());
+});
+
 test('canvas coordinate helpers convert client, world and page spaces consistently', () => {
     const { clientToPagePoint, worldToPagePoint, pageToWorldPoint } = loadModule('packages/core/src/utils/selection.ts');
     const app = {

@@ -430,6 +430,28 @@ test('connector state roundtrips and crossing dashes do not pollute document sta
   assert.equal(JSON.stringify(restored.waypoints), '[{"x":200,"y":60}]');
 });
 
+test('connector hit area is stroke-only so large detours do not steal node clicks', () => {
+  const { app, connector: { Connector }, makeNode } = createConnectorRuntime();
+  const from = makeNode('from', 0, 0);
+  const to = makeNode('to', 600, 600);
+  app.tree.scaleX = 0.2;
+  app.tree.add([from, to]);
+
+  const connector = new Connector(app, {
+    from,
+    to,
+    waypoints: [{ x: 0, y: 600 }, { x: 600, y: 600 }],
+    getNodeId: node => node.innerId,
+  });
+  app.tree.add(connector);
+
+  assert.equal(connector.hitArea.fill, undefined, ' hit area must not fill the enclosed route polygon');
+  assert.equal(connector.hitArea.hitFill, 'none');
+  assert.equal(connector.hitArea.hitStroke, 'all');
+  assert.ok(connector.hitArea.strokeWidth >= 60, ' widens the stroke band at low zoom so wires remain clickable');
+  assert.equal(JSON.stringify(connector.hitArea.path), JSON.stringify(connector.wire['__'].path));
+});
+
 test('applying document connector settings restores the workbench route type', async () => {
   const drawingSettings = loadModule('packages/core/src/core/drawing-settings.ts');
   const connectorRouting = loadModule('packages/core/src/core/connector-routing.ts');
@@ -708,6 +730,7 @@ test('manual connector drawing picks nodes at the pointer after canvas zoom', ()
     leafer: { PointerEvent: { DOWN: 'down', MOVE: 'move', UP: 'up' } },
     '../core/connector': connectorModule,
     '../core/drawing-settings': { getConnectorRouteType: () => 'orthogonal' },
+    '../core/whiteboard-palette': { WHITEBOARD: { connectorStroke: '#94a3b8', connectorStrokeWidth: 1.5 } },
     './draw-base': { DrawBase },
   });
 
@@ -954,6 +977,40 @@ test('dynamic emphasis highlights the connected lineage and keeps connectors qui
   assert.equal(byId('e3').opacity, 1);
 });
 
+test('emphasis unions lineages of multiple selected elements', () => {
+  const emphasis = loadModule('packages/core/src/core/connector-emphasis.ts', {
+    './connector': { Connector: function Connector() { } },
+  });
+  const edges = [
+    { id: 'e1', from: { nodeId: 'a' }, to: { nodeId: 'b' } },
+    { id: 'e2', from: { nodeId: 'b' }, to: { nodeId: 'c' } },
+    { id: 'e3', from: { nodeId: 'c' }, to: { nodeId: 'd' } },
+  ];
+  const byNode = new Map([
+    ['a', ['e1']], ['b', ['e1', 'e2']], ['c', ['e2', 'e3']], ['d', ['e3']],
+  ]);
+  const index = {
+    getEdgeIdsForNode: id => byNode.get(id) ?? [],
+    getEdge: id => edges.find(edge => edge.id === id),
+  };
+  const makeElement = id => ({ id, tag: 'Rect', opacity: 1, children: [] });
+  const app = { tree: { children: ['a', 'b', 'c', 'd', 'e1', 'e2', 'e3'].map(makeElement) } };
+  const renderer = { getId: element => element.id };
+  const byId = id => app.tree.children.find(element => element.id === id);
+
+  const lineage = emphasis.computeLineage(index, ['a', 'd'], 2);
+  assert.deepEqual([...lineage.nodes].sort(), ['a', 'b', 'c', 'd']);
+  assert.deepEqual([...lineage.edges].sort(), ['e1', 'e2', 'e3']);
+
+  emphasis.applyConnectorEmphasis(app, renderer, index, { focusIds: ['a', 'd'], maxDepth: 2 });
+  for (const id of ['a', 'b', 'c', 'd']) {
+    assert.equal(byId(id).opacity, emphasis.EMPHASIS_OPACITY.focusNode, `${id} stays highlighted`);
+  }
+  for (const id of ['e1', 'e2', 'e3']) {
+    assert.equal(byId(id).opacity, emphasis.EMPHASIS_OPACITY.focusConnector, `${id} stays highlighted`);
+  }
+});
+
 test('connector sync version stays idle across stable frames until topology changes', () => {
   const { app, connector } = createConnectorRuntime();
   assert.equal(connector.hasPendingConnectorSync(), true);
@@ -968,7 +1025,7 @@ test('connector sync version stays idle across stable frames until topology chan
 test('emphasis applies only to document runtimes and accent-strokes focused lineage wires', () => {
   const emphasis = loadModule('packages/core/src/core/connector-emphasis.ts', {
     './connector': { Connector: function Connector() { } },
-    './whiteboard-palette': { WHITEBOARD: { accent: '#a44a2a', connectorStrokeWidth: 1.25 } },
+    './whiteboard-palette': { WHITEBOARD: { accent: '#4f46e5', connectorStrokeWidth: 1.5 } },
     '../utils/selection': { isInternalEditorElement: node => node.tag === 'SimulateElement' },
   });
   const whiteboard = loadModule('packages/core/src/core/whiteboard-palette.ts');
@@ -1018,12 +1075,15 @@ test('emphasis applies only to document runtimes and accent-strokes focused line
 
   assert.deepEqual([...emphasis.computeLineage(index, 'e1').nodes].sort(), ['a', 'b'], ' hovering a connector highlights both endpoints');
   assert.deepEqual([...emphasis.computeLineage(index, 'e1').edges], ['e1']);
+  assert.deepEqual([...emphasis.computeLineage(index, 'label-e1').edges], ['e1'], ' selecting a connector label focuses its wire');
 });
 
-test('node ink is heavier than connector ink so elements stand out above wires', () => {
-  const whiteboard = loadModule('packages/core/src/core/whiteboard-palette.ts');
-  assert.ok(whiteboard.WHITEBOARD.strokeWidth > whiteboard.WHITEBOARD.connectorStrokeWidth,
-    ' node stroke must outweigh connector stroke');
-  assert.ok(whiteboard.WHITEBOARD.nodeShadow && whiteboard.WHITEBOARD.nodeShadow.blur > 0,
-    ' nodes carry a subtle paper lift');
+test('modern tokens give cards elevation and quiet slate connectors', () => {
+  const { WHITEBOARD } = loadModule('packages/core/src/core/whiteboard-palette.ts');
+  assert.ok(WHITEBOARD.nodeShadow && WHITEBOARD.nodeShadow.blur >= 8,
+    ' cards carry layered elevation instead of heavy outlines');
+  assert.equal(WHITEBOARD.paper, '#ffffff', ' cards use cool white surface');
+  assert.equal(WHITEBOARD.connectorStroke, '#94a3b8', ' connectors stay quiet slate');
+  assert.equal(WHITEBOARD.accent, '#4f46e5', ' indigo is the single modern accent');
+  assert.ok(WHITEBOARD.cornerRadius >= 10, ' cards use generous modern rounding');
 });

@@ -3,6 +3,7 @@ import type { IDrawOptions, IDrawResult, TCallback } from "../types";
 import { makeGroupSelectionAtomic } from "../core/group-selection";
 import { setFlowBoxSize } from "../core/flow-node-shape";
 import { DrawBase } from "./draw-base";
+import { WHITEBOARD } from "../core/whiteboard-palette";
 
 export class DrawRect extends DrawBase {
   private options: IDrawOptions;
@@ -10,10 +11,11 @@ export class DrawRect extends DrawBase {
   constructor(options?: IDrawOptions) {
     super();
     this.options = {
-      fill: "#FEB027",
-      stroke: "#13ad8cff",
-      cornerRadius: 10,
-      opacity: 0.7,
+      fill: WHITEBOARD.paper,
+      stroke: WHITEBOARD.border,
+      strokeWidth: WHITEBOARD.strokeWidth,
+      cornerRadius: WHITEBOARD.cornerRadius,
+      opacity: 1,
       ...options,
     };
   }
@@ -80,7 +82,7 @@ export class DrawRect extends DrawBase {
       draggable: false,
       editable: true,
       text,
-      fill: "#333",
+      fill: WHITEBOARD.inkMuted,
       fontSize: 12,
       fontWeight: "bold",
       textAlign: "center",

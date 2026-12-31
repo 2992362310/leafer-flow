@@ -212,7 +212,7 @@ onUnmounted(() => {
       <section class="rounded-box border border-base-300/60 bg-base-100/60 p-2.5">
         <h3 class="mb-1 text-[11px] font-semibold tracking-wide text-base-content/70">显示模式</h3>
         <p class="mb-2 text-[11px] leading-relaxed text-base-content/55">
-          常态浅化连线、突出节点；鼠标悬停或选中元素时以赭石色点亮整条关联脉络并淡化其余。需要检查全部走线时切到「全部显示」。
+          常态浅化连线、突出节点；选中元素（含多选）时优先以靛蓝色点亮整条关联脉络并淡化其余，未选中时悬停可预览。需要检查全部走线时切到「全部显示」。
         </p>
         <div class="grid grid-cols-2 gap-1.5">
           <button

@@ -1,8 +1,6 @@
 import type Editor from "../editor";
 import { WHITEBOARD } from "./whiteboard-palette";
 
-const { ink, inkMuted, accent, strokeWidth } = WHITEBOARD;
-
 export type StylePresetId = "default" | "blue" | "success" | "warning" | "danger" | "data" | "note";
 
 export interface StylePreset {
@@ -16,70 +14,70 @@ export interface StylePreset {
   dashPattern?: number[];
 }
 
-/** Presets vary by line weight and emphasis, not by pastel fills or rainbow strokes. */
+/** Restrained modern tints: semantic presets stay soft and readable on white cards. */
 export const stylePresets: StylePreset[] = [
   {
     id: "default",
     label: "默认",
     fill: WHITEBOARD.paper,
-    stroke: ink,
-    text: ink,
-    strokeWidth,
+    stroke: WHITEBOARD.border,
+    text: WHITEBOARD.ink,
+    strokeWidth: WHITEBOARD.strokeWidth,
   },
   {
     id: "blue",
     label: "主流程",
-    fill: WHITEBOARD.paper,
-    stroke: ink,
-    text: ink,
-    strokeWidth: strokeWidth + 0.5,
-    connectorStroke: ink,
+    fill: WHITEBOARD.accentSoft,
+    stroke: "#a5b4fc",
+    text: "#312e81",
+    strokeWidth: WHITEBOARD.strokeWidth,
+    connectorStroke: WHITEBOARD.accent,
   },
   {
     id: "success",
     label: "完成",
-    fill: WHITEBOARD.paper,
-    stroke: inkMuted,
-    text: ink,
-    strokeWidth,
-    connectorStroke: inkMuted,
+    fill: "#f0fdf4",
+    stroke: "#86efac",
+    text: "#166534",
+    strokeWidth: WHITEBOARD.strokeWidth,
+    connectorStroke: "#4ade80",
   },
   {
     id: "warning",
     label: "注意",
-    fill: WHITEBOARD.paper,
-    stroke: ink,
-    text: ink,
-    strokeWidth,
-    connectorStroke: inkMuted,
+    fill: "#fffbeb",
+    stroke: "#fcd34d",
+    text: "#92400e",
+    strokeWidth: WHITEBOARD.strokeWidth,
+    connectorStroke: "#fbbf24",
     dashPattern: [6, 4],
   },
   {
     id: "danger",
     label: "强调",
-    fill: WHITEBOARD.paper,
-    stroke: accent,
-    text: ink,
-    strokeWidth: strokeWidth + 0.5,
-    connectorStroke: accent,
+    fill: "#fef2f2",
+    stroke: "#fca5a5",
+    text: "#991b1b",
+    strokeWidth: WHITEBOARD.strokeWidth + 0.5,
+    connectorStroke: "#f87171",
   },
   {
     id: "data",
     label: "数据",
-    fill: WHITEBOARD.paper,
-    stroke: inkMuted,
-    text: ink,
-    strokeWidth: strokeWidth + 0.5,
-    connectorStroke: inkMuted,
+    fill: WHITEBOARD.surface,
+    stroke: "#94a3b8",
+    text: "#334155",
+    strokeWidth: WHITEBOARD.strokeWidth,
+    connectorStroke: "#94a3b8",
   },
   {
     id: "note",
     label: "注释",
-    fill: WHITEBOARD.paper,
-    stroke: inkMuted,
-    text: inkMuted,
+    fill: WHITEBOARD.surface,
+    stroke: WHITEBOARD.border,
+    text: WHITEBOARD.inkMuted,
     strokeWidth: 1,
-    connectorStroke: inkMuted,
+    connectorStroke: WHITEBOARD.borderStrong,
     dashPattern: [8, 6],
   },
 ];

@@ -199,7 +199,7 @@ function renderMinimap() {
   ctx.fillRect(0, 0, MINIMAP_WIDTH, MINIMAP_HEIGHT);
 
   // 绘制网格
-  ctx.strokeStyle = "#f0ede7";
+  ctx.strokeStyle = "#e2e8f0";
   ctx.lineWidth = 0.5;
   const gridSize = 20;
   for (let x = 0; x < MINIMAP_WIDTH; x += gridSize) {
@@ -233,7 +233,7 @@ function renderMinimap() {
 
   // 绘制视口边框
   const viewport = viewportState.value;
-  ctx.strokeStyle = "#1f1d1a";
+  ctx.strokeStyle = "#94a3b8";
   ctx.lineWidth = 2;
   ctx.fillStyle = "rgba(59, 130, 246, 0.15)";
   ctx.fillRect(viewport.x, viewport.y, viewport.width, viewport.height);
@@ -241,7 +241,7 @@ function renderMinimap() {
 
   // 绘制视口角标
   const cornerSize = 6;
-  ctx.fillStyle = "#1f1d1a";
+  ctx.fillStyle = "#94a3b8";
   // 左上角
   ctx.fillRect(viewport.x - 1, viewport.y - 1, cornerSize, 3);
   ctx.fillRect(viewport.x - 1, viewport.y - 1, 3, cornerSize);
@@ -280,8 +280,8 @@ function drawElement(ctx: CanvasRenderingContext2D, element: any) {
   if (!bounds || bounds.width === 0 || bounds.height === 0) return;
 
   // 获取样式
-  const fill = normalizeColor(element.fill) || "#f0ede7";
-  const stroke = normalizeColor(element.stroke) || "#57534c";
+  const fill = normalizeColor(element.fill) || "#e2e8f0";
+  const stroke = normalizeColor(element.stroke) || "#94a3b8";
   const strokeWidth = element.strokeWidth || 1;
   const opacity = element.opacity !== undefined ? element.opacity : 1;
 
@@ -350,11 +350,11 @@ function drawTextElement(ctx: CanvasRenderingContext2D, element: any, bounds: an
   // 文本绘制为带浅色背景的矩形
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
-  ctx.strokeStyle = "#d6d1c7";
+  ctx.strokeStyle = "#cbd5e1";
   ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
 
   // 绘制文字指示器（横线）
-  ctx.strokeStyle = "#57534c";
+  ctx.strokeStyle = "#94a3b8";
   ctx.lineWidth = 1;
   const lineY = bounds.y + bounds.height / 2;
   ctx.beginPath();
@@ -369,7 +369,7 @@ function drawConnector(ctx: CanvasRenderingContext2D, connector: any) {
     const routePoints = connector.getRoutePoints?.() || connector.getPoints?.();
     if (!routePoints || routePoints.length < 2) return;
 
-    ctx.strokeStyle = normalizeColor(connector.stroke) || "#1f1d1a";
+    ctx.strokeStyle = normalizeColor(connector.stroke) || "#94a3b8";
     ctx.lineWidth = Math.max(connector.strokeWidth || 2, 1);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -491,7 +491,7 @@ function normalizeColor(color: any): string | null {
   if (color.type === "linear" || color.type === "radial") {
     // 渐变用第一个颜色停止点的颜色
     if (color.stops && color.stops.length > 0) {
-      return color.stops[0].color || "#f0ede7";
+      return color.stops[0].color || "#e2e8f0";
     }
   }
   if (color.value) return color.value;

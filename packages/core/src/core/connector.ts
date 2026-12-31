@@ -11,6 +11,7 @@ import {
 import { Linker } from "@leafer-in/linker";
 import { pageToWorldPoint } from "../utils/selection";
 import { FLOW_BOX_SIZE_PROP, getFlowShapeKind } from "./flow-node-shape";
+import { WHITEBOARD } from "./whiteboard-palette";
 import {
   chooseAutoPort,
   chooseBestPortPair,
@@ -132,7 +133,7 @@ const ROUTE_AREA_MARGIN = 32;
 const DEFAULT_PADDING = ROUTE_MIN_CLEARANCE;
 const DEFAULT_MARGIN = 0;
 const DEFAULT_CORNER_RADIUS = 10;
-const DEFAULT_CONNECTOR_STROKE_WIDTH = 1.25;
+const DEFAULT_CONNECTOR_STROKE_WIDTH = WHITEBOARD.connectorStrokeWidth;
 const HANDLE_SIZE = 12;
 /** Dash pattern applied when a route cannot avoid crossing an element. */
 const CROSSING_DASH_PATTERN = [6, 4];
@@ -404,7 +405,7 @@ export class Connector extends Group {
       // so the group itself must stay editable while children stay false.
       editable: true,
       hittable: true,
-      stroke: options.stroke || "#1f1d1a",
+      stroke: options.stroke || WHITEBOARD.connectorStroke,
       strokeWidth: options.strokeWidth ?? DEFAULT_CONNECTOR_STROKE_WIDTH,
       dashPattern: options.dashPattern,
       startArrow: options.startArrow,
@@ -419,16 +420,20 @@ export class Connector extends Group {
     this.hitArea = new Path({
       name: "连接线命中区",
       path: "M 0 0",
-      fill: "transparent",
-      stroke: "rgba(31, 29, 26, 0.001)",
+      // Stroke-only hit: Leafer's isPointInPath implicitly closes open polylines,
+      // so a filled hitArea turns a large detour's enclosed polygon into a hit
+      // region that steals clicks from nodes inside it.
+      stroke: "rgba(15, 23, 42, 0.001)",
       strokeWidth: Math.max((this.options.strokeWidth ?? DEFAULT_CONNECTOR_STROKE_WIDTH) + 10, 12),
+      hitFill: "none",
+      hitStroke: "all",
       editable: false,
       hittable: true,
     });
     this.wire = new Linker({
       name: "连接线主体",
       fill: "transparent",
-      stroke: this.options.stroke || "#1f1d1a",
+      stroke: this.options.stroke || WHITEBOARD.connectorStroke,
       strokeWidth: this.options.strokeWidth ?? DEFAULT_CONNECTOR_STROKE_WIDTH,
       dashPattern: this.options.dashPattern,
       startArrow: this.options.startArrow,
@@ -768,6 +773,7 @@ export class Connector extends Group {
       if (this.lastRoutePoints.length < 2) this.lastRoutePoints = points.map(clonePoint);
       this.updateCrossingMarker(getObstacles());
       this.hitArea.path = this.wire.__.path;
+      this.syncHitAreaStrokeWidth();
       this.positionHandles(endpoints.from.linkPoint, endpoints.to.linkPoint);
       this.syncAttachedLabels();
       notifyConnectorGeometryUpdated(this);
@@ -1198,7 +1204,14 @@ export class Connector extends Group {
     this.wire.dashPattern = this.routeCrossing ? CROSSING_DASH_PATTERN : this.userDashPattern;
     this.wire.startArrow = style.startArrow as never;
     this.wire.endArrow = style.endArrow as never;
-    this.hitArea.strokeWidth = Math.max(getNumericProperty(this.wire, "strokeWidth", DEFAULT_CONNECTOR_STROKE_WIDTH) + 10, 12);
+    this.syncHitAreaStrokeWidth();
+  }
+
+  /** Keep a ~12px screen hit band around the wire at any zoom without widening its enclosed area. */
+  private syncHitAreaStrokeWidth() {
+    const base = Math.max(getNumericProperty(this.wire, "strokeWidth", DEFAULT_CONNECTOR_STROKE_WIDTH) + 10, 12);
+    const scale = this.rootApp.tree?.scaleX || 1;
+    this.hitArea.strokeWidth = Math.min(240, Math.max(base, base / scale));
   }
 
   private positionHandles(from: IPointData, to: IPointData) {
@@ -1320,7 +1333,7 @@ export class Connector extends Group {
         height: HANDLE_SIZE,
         cornerRadius: HANDLE_SIZE / 2,
         fill: "#ffffff",
-        stroke: "#a44a2a",
+        stroke: WHITEBOARD.accent,
         strokeWidth: 1.5,
         draggable: true,
         around: "center",
@@ -1524,9 +1537,9 @@ function createHandle() {
     width: HANDLE_SIZE,
     height: HANDLE_SIZE,
     cornerRadius: HANDLE_SIZE / 2,
-    fill: "#ffffff",
-    stroke: "#1f1d1a",
-    strokeWidth: 1,
+    fill: WHITEBOARD.paper,
+    stroke: WHITEBOARD.accent,
+    strokeWidth: 1.5,
     visible: false,
     editable: false,
     // Hidden until selected; must not steal hits from the connector wire.

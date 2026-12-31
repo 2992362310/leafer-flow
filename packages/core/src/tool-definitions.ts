@@ -1,6 +1,7 @@
 import type { IconName } from "./api/icon";
 import { TOOL_NAME, type ToolName } from "./constants";
 import type { FlowNodeKind } from "./tools/draw-flow-node";
+import { WHITEBOARD } from "./core/whiteboard-palette";
 
 export interface ShapeLibraryItem {
   tool: string;
@@ -118,7 +119,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_TRIANGLE,
     label: "三角形",
-    registration: { type: "flow-node", kind: "triangle", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "triangle", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -131,7 +132,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_PENTAGON,
     label: "五边形",
-    registration: { type: "flow-node", kind: "pentagon", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "pentagon", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -144,7 +145,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_HEXAGON,
     label: "六边形",
-    registration: { type: "flow-node", kind: "hexagon", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "hexagon", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -157,7 +158,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_PARALLELOGRAM,
     label: "平行四边形",
-    registration: { type: "flow-node", kind: "parallelogram", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "parallelogram", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -170,7 +171,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_STAR,
     label: "星形",
-    registration: { type: "flow-node", kind: "star", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "star", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -183,7 +184,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_NOTE,
     label: "便签",
-    registration: { type: "flow-node", kind: "note", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "note", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -196,7 +197,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.DRAW_CYLINDER,
     label: "圆柱",
-    registration: { type: "flow-node", kind: "cylinder", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "cylinder", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "basic",
       groupTitle: "基础图形",
@@ -279,7 +280,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_START_END,
     label: "开始/结束",
-    registration: { type: "flow-node", kind: "startEnd", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "startEnd", fill: WHITEBOARD.accentSoft, stroke: "#a5b4fc" },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -292,7 +293,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_PROCESS,
     label: "处理",
-    registration: { type: "flow-node", kind: "process", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "process", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -305,7 +306,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_DECISION,
     label: "判断",
-    registration: { type: "flow-node", kind: "decision", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "decision", fill: WHITEBOARD.paper, stroke: WHITEBOARD.borderStrong },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -318,7 +319,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_IO,
     label: "输入/输出",
-    registration: { type: "flow-node", kind: "io", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "io", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -331,7 +332,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_DOCUMENT,
     label: "文档",
-    registration: { type: "flow-node", kind: "document", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "document", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -344,7 +345,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_DATABASE,
     label: "数据存储",
-    registration: { type: "flow-node", kind: "database", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "database", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -357,7 +358,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_SUBPROCESS,
     label: "子流程",
-    registration: { type: "flow-node", kind: "subprocess", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "subprocess", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -370,12 +371,12 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_CONNECTOR,
     label: "连接点",
-    registration: { type: "flow-node", kind: "connector", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "connector", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
   },
   {
     tool: TOOL_NAME.FLOW_SWIMLANE,
     label: "泳道(图形)",
-    registration: { type: "flow-node", kind: "swimlane", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "swimlane", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -388,7 +389,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_DELAY,
     label: "延迟",
-    registration: { type: "flow-node", kind: "delay", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "delay", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -401,7 +402,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_PREPARATION,
     label: "准备",
-    registration: { type: "flow-node", kind: "preparation", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "preparation", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -414,7 +415,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_MANUAL_INPUT,
     label: "手动输入",
-    registration: { type: "flow-node", kind: "manualInput", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "manualInput", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -430,8 +431,8 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "manualOperation",
-      fill: "#ffffff",
-      stroke: "#1f1d1a",
+      fill: WHITEBOARD.paper,
+      stroke: WHITEBOARD.border,
     },
     library: {
       groupId: "flow",
@@ -445,7 +446,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_STORED_DATA,
     label: "存储数据",
-    registration: { type: "flow-node", kind: "storedData", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "storedData", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -458,7 +459,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_DISPLAY,
     label: "显示",
-    registration: { type: "flow-node", kind: "display", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "display", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -471,7 +472,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_OFF_PAGE,
     label: "离页连接",
-    registration: { type: "flow-node", kind: "offPage", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "offPage", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -484,7 +485,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_MERGE,
     label: "合并",
-    registration: { type: "flow-node", kind: "merge", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "merge", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -497,7 +498,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.FLOW_ANNOTATION,
     label: "注释",
-    registration: { type: "flow-node", kind: "annotation", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "annotation", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "flow",
       groupTitle: "流程图",
@@ -510,7 +511,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.BPMN_START_EVENT,
     label: "开始事件",
-    registration: { type: "flow-node", kind: "bpmnStartEvent", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "bpmnStartEvent", fill: WHITEBOARD.accentSoft, stroke: "#a5b4fc" },
     library: {
       groupId: "bpmn",
       groupTitle: "BPMN",
@@ -526,8 +527,8 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "bpmnIntermediateEvent",
-      fill: "#ffffff",
-      stroke: "#1f1d1a",
+      fill: WHITEBOARD.paper,
+      stroke: WHITEBOARD.border,
       strokeWidth: 3,
     },
     library: {
@@ -545,9 +546,9 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "bpmnEndEvent",
-      fill: "#ffffff",
-      stroke: "#1f1d1a",
-      strokeWidth: 4,
+      fill: WHITEBOARD.accentSoft,
+      stroke: WHITEBOARD.accent,
+      strokeWidth: 3,
     },
     library: {
       groupId: "bpmn",
@@ -564,8 +565,8 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "bpmnExclusiveGateway",
-      fill: "#ffffff",
-      stroke: "#1f1d1a",
+      fill: WHITEBOARD.paper,
+      stroke: WHITEBOARD.border,
     },
     library: {
       groupId: "bpmn",
@@ -582,8 +583,8 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "bpmnParallelGateway",
-      fill: "#ffffff",
-      stroke: "#1f1d1a",
+      fill: WHITEBOARD.paper,
+      stroke: WHITEBOARD.border,
     },
     library: {
       groupId: "bpmn",
@@ -600,8 +601,8 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "bpmnInclusiveGateway",
-      fill: "#ffffff",
-      stroke: "#1f1d1a",
+      fill: WHITEBOARD.paper,
+      stroke: WHITEBOARD.border,
     },
     library: {
       groupId: "bpmn",
@@ -618,8 +619,8 @@ export const toolDefinitions: ToolDefinition[] = [
     registration: {
       type: "flow-node",
       kind: "bpmnTask",
-      fill: "#ffffff",
-      stroke: "#1f1d1a",
+      fill: WHITEBOARD.paper,
+      stroke: WHITEBOARD.border,
       cornerRadius: 10,
     },
     library: {
@@ -634,7 +635,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.BPMN_DATA_OBJECT,
     label: "数据对象",
-    registration: { type: "flow-node", kind: "bpmnDataObject", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "bpmnDataObject", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "bpmn",
       groupTitle: "BPMN",
@@ -647,7 +648,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.BPMN_DATA_STORE,
     label: "数据存储",
-    registration: { type: "flow-node", kind: "bpmnDataStore", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "bpmnDataStore", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "bpmn",
       groupTitle: "BPMN",
@@ -660,7 +661,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_ACTOR,
     label: "Actor",
-    registration: { type: "flow-node", kind: "archActor", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "archActor", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -673,7 +674,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_USE_CASE,
     label: "用例",
-    registration: { type: "flow-node", kind: "archUseCase", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "archUseCase", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -686,7 +687,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_COMPONENT,
     label: "组件",
-    registration: { type: "flow-node", kind: "archComponent", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "archComponent", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -699,7 +700,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_PACKAGE,
     label: "包",
-    registration: { type: "flow-node", kind: "archPackage", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "archPackage", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -712,7 +713,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_NODE,
     label: "部署节点",
-    registration: { type: "flow-node", kind: "archNode", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "archNode", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -725,7 +726,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_QUEUE,
     label: "队列",
-    registration: { type: "flow-node", kind: "archQueue", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "archQueue", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -738,7 +739,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_CACHE,
     label: "缓存",
-    registration: { type: "flow-node", kind: "archCache", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "archCache", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -751,7 +752,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_CLOUD,
     label: "云",
-    registration: { type: "flow-node", kind: "archCloud", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "archCloud", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -764,7 +765,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_SERVICE,
     label: "服务",
-    registration: { type: "flow-node", kind: "archService", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "archService", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",
@@ -777,7 +778,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     tool: TOOL_NAME.ARCH_DEVICE,
     label: "设备",
-    registration: { type: "flow-node", kind: "archDevice", fill: "#ffffff", stroke: "#1f1d1a" },
+    registration: { type: "flow-node", kind: "archDevice", fill: WHITEBOARD.paper, stroke: WHITEBOARD.border },
     library: {
       groupId: "architecture",
       groupTitle: "架构图",

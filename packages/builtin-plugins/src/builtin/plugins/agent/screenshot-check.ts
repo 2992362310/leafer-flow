@@ -38,6 +38,18 @@ const MAX_ISSUES = 20;
 const MAX_ABS_COORDINATE = 1_000_000;
 const MAX_CANVAS_PIXELS = 100_000_000;
 const INK_SAMPLE_GRID = 96;
+const SCREENSHOT_PIXEL_RATIO = 2;
+const MAX_SCREENSHOT_PIXELS = 16_000_000;
+
+/** Keep preview crisp on HiDPI screens without allocating huge export canvases. */
+function resolveScreenshotPixelRatio(editor: Editor): number {
+  const viewport = editor.app?.canvas?.bounds as { width?: number; height?: number } | undefined;
+  const area = viewport?.width && viewport?.height
+    ? Math.max(1, viewport.width) * Math.max(1, viewport.height)
+    : 0;
+  if (area <= 0) return SCREENSHOT_PIXEL_RATIO;
+  return Math.max(1, Math.min(SCREENSHOT_PIXEL_RATIO, Math.sqrt(MAX_SCREENSHOT_PIXELS / area)));
+}
 
 function isAncestor(ancestor: IUI, node: IUI): boolean {
   let parent = node.parent;
@@ -247,7 +259,8 @@ export async function captureCanvasScreenshot(editor: Editor): Promise<Screensho
   let inkRatio: number | undefined;
   const result = await tree.export("png", {
     screenshot: true,
-    scale: 0.5,
+    scale: 1,
+    pixelRatio: resolveScreenshotPixelRatio(editor),
     fill: "#FFFFFF",
     onCanvas: (canvas: unknown) => { inkRatio = measureCanvasInk(canvas); },
   });

@@ -90,8 +90,8 @@ const FLOWCHART_TOOLS: Set<string> = new Set<string>(
     .map((definition) => definition.tool),
 );
 
-/** Single ink stroke: branches are distinguished by structure and dash pattern, not rainbow colors. */
-const CONNECTOR_STROKE_PALETTE = ["#1f1d1a"] as const;
+/** Single quiet slate connector stroke: branches are distinguished by structure and dash pattern. */
+const CONNECTOR_STROKE_PALETTE = ["#94a3b8"] as const;
 
 /** Prefer the rendered geometry (e.g. document wavy bottom) over declared node size. */
 function renderedNodeSize(editor: Editor, node: DocumentNode): { width: number; height: number } {
@@ -1035,7 +1035,7 @@ const AGENT_TOOLS: AgentTool[] = [
     name: "create_flowchart",
     category: "shape",
     mcp: {},
-    description: "按语义节点和连线一次生成流程图，无需计算坐标：内部按图形尺寸估算文本换行、自动分层布局并消解重叠，节点统一白底墨线、连线统一墨色，同来源连线共用端点，返回每个语义 key 对应的文档 ID。",
+    description: "按语义节点和连线一次生成流程图，无需计算坐标：内部按图形尺寸估算文本换行、自动分层布局并消解重叠，节点统一冷白卡片与细灰描边、连线统一浅灰蓝，同来源连线共用端点，返回每个语义 key 对应的文档 ID。",
     parameters: {
       type: "object",
       properties: {

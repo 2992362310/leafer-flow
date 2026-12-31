@@ -5,8 +5,8 @@ import { makeGroupSelectionAtomic } from "./group-selection";
 import { WHITEBOARD } from "./whiteboard-palette";
 
 const DEFAULT_NODE_STYLE: FlowGraphNodeStyle = {
-  fill: WHITEBOARD.families.dustyBlue.fill,
-  stroke: WHITEBOARD.families.dustyBlue.stroke,
+  fill: WHITEBOARD.paper,
+  stroke: WHITEBOARD.border,
   strokeWidth: WHITEBOARD.strokeWidth,
 };
 
@@ -25,8 +25,9 @@ export function createFlowGraphNode(node: FlowGraphNode): IUI {
     editable: true,
     text: node.text,
     fill: WHITEBOARD.ink,
-    fontSize: 14,
-    fontWeight: "500",
+    fontFamily: "Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif",
+    fontSize: 13.5,
+    fontWeight: "600",
     textAlign: "center",
     verticalAlign: "middle",
     x: 12,

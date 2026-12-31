@@ -8,14 +8,14 @@ export type ConnectorEmphasisMode = "dynamic" | "all";
 
 /** Opacity levels for the quiet-by-default, lineage-on-focus display model. */
 export const EMPHASIS_OPACITY = {
-  idleConnector: 0.28,
+  idleConnector: 0.65,
   idleNode: 1,
-  importantConnector: 0.55,
+  importantConnector: 0.85,
   dimNode: 0.8,
   focusNode: 1,
   focusConnector: 1,
-  unfocusedNode: 0.26,
-  unfocusedConnector: 0.08,
+  unfocusedNode: 0.24,
+  unfocusedConnector: 0.14,
 } as const;
 
 const FOCUS_CONNECTOR_STROKE_WIDTH = 2.25;
@@ -37,8 +37,10 @@ export interface EmphasisRenderer {
 
 export interface EmphasisOptions {
   mode?: ConnectorEmphasisMode;
-  /** Hovered or single-selected element; enables lineage focus. */
+  /** Hovered or selected element; enables lineage focus. */
   focusId?: string;
+  /** Selected/hovered elements; unions their lineages (takes precedence over focusId). */
+  focusIds?: readonly string[];
   /** Explicitly important document ids (usually the current selection). */
   importantIds?: readonly string[];
   maxDepth?: number;
@@ -59,25 +61,32 @@ function endpointNodeId(endpoint: DocumentEdge["from"]): string | undefined {
  */
 export function computeLineage(
   index: EmphasisIndex,
-  startId: string,
+  startId: string | readonly string[],
   maxDepth = 4,
   maxNodes = 64,
 ): { nodes: Set<string>; edges: Set<string> } {
   const nodes = new Set<string>();
   const edges = new Set<string>();
   const queue: Array<{ id: string; depth: number }> = [];
-  const startEdge = index.getEdge(startId);
-  if (startEdge) {
-    edges.add(startId);
-    for (const next of [endpointNodeId(startEdge.from), endpointNodeId(startEdge.to)]) {
-      if (next && !nodes.has(next) && nodes.size < maxNodes) {
-        nodes.add(next);
-        queue.push({ id: next, depth: 0 });
+  for (const id of typeof startId === "string" ? [startId] : startId) {
+    if (!id || nodes.size >= maxNodes) continue;
+    const directEdge = index.getEdge(id);
+    const labelEdgeId = !directEdge ? index.getNode?.(id)?.node?.label?.edgeId : undefined;
+    const startEdgeId = directEdge ? id : labelEdgeId;
+    const startEdge = directEdge ?? (startEdgeId ? index.getEdge(startEdgeId) : undefined);
+    if (startEdge && startEdgeId) {
+      if (edges.has(startEdgeId)) continue;
+      edges.add(startEdgeId);
+      for (const next of [endpointNodeId(startEdge.from), endpointNodeId(startEdge.to)]) {
+        if (next && !nodes.has(next) && nodes.size < maxNodes) {
+          nodes.add(next);
+          queue.push({ id: next, depth: 0 });
+        }
       }
+    } else if (!nodes.has(id)) {
+      nodes.add(id);
+      queue.push({ id, depth: 0 });
     }
-  } else {
-    nodes.add(startId);
-    queue.push({ id: startId, depth: 0 });
   }
   for (let head = 0; head < queue.length && nodes.size < maxNodes; head++) {
     const { id, depth } = queue[head];
@@ -157,8 +166,10 @@ export function applyConnectorEmphasis(
   const state: EmphasisState = { originals: new Map(), applied: new Map() };
   states.set(app, state);
 
-  const focusId = options.focusId;
-  const lineage = focusId ? computeLineage(index, focusId, options.maxDepth, options.maxNodes) : undefined;
+  const focusIds = options.focusIds ?? (options.focusId ? [options.focusId] : []);
+  const lineage = focusIds.length
+    ? computeLineage(index, focusIds, options.maxDepth, options.maxNodes)
+    : undefined;
   const primaryIds = new Set<string>([
     ...(options.importantIds ?? []),
     ...(index.getImportantNodeIds?.() ?? []),

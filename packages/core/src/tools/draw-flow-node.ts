@@ -3,6 +3,7 @@ import type { IDrawOptions, IDrawResult } from "../types";
 import { makeGroupSelectionAtomic } from "../core/group-selection";
 import { createFlowNodeShape, setFlowBoxSize, updateFlowNodeShape, type FlowNodeKind } from "../core/flow-node-shape";
 import { DrawBase } from "./draw-base";
+import { WHITEBOARD } from "../core/whiteboard-palette";
 
 export type { FlowNodeKind };
 
@@ -17,9 +18,9 @@ export class DrawFlowNode extends DrawBase {
   constructor(options: FlowNodeOptions) {
     super();
     this.options = {
-      fill: "#ffffff",
-      stroke: "#2563eb",
-      strokeWidth: 2,
+      fill: WHITEBOARD.paper,
+      stroke: WHITEBOARD.border,
+      strokeWidth: WHITEBOARD.strokeWidth,
       opacity: 1,
       ...options,
     };
@@ -40,9 +41,9 @@ export class DrawFlowNode extends DrawBase {
       draggable: false,
       editable: true,
       text: this.options.label,
-      fill: "#1f2937",
-      fontSize: 14,
-      fontWeight: "bold",
+      fill: WHITEBOARD.ink,
+      fontSize: 13.5,
+      fontWeight: "600",
       textAlign: "center",
       verticalAlign: "middle",
       x: 12,

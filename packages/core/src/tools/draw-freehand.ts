@@ -2,6 +2,7 @@ import { Path, type IPointData, type IUI } from "leafer";
 import type { IDrawOptions, IDrawResult } from "../types";
 import { DrawBase } from "./draw-base";
 import { getFreehandSmoothness } from "../core/drawing-settings";
+import { WHITEBOARD } from "../core/whiteboard-palette";
 
 interface FreehandOptions {
   stroke: string;
@@ -89,8 +90,8 @@ export class DrawFreehand extends DrawBase {
   constructor(options?: IDrawOptions & Partial<FreehandOptions>) {
     super();
     this.options = {
-      stroke: "#333333",
-      strokeWidth: 2,
+      stroke: WHITEBOARD.ink,
+      strokeWidth: WHITEBOARD.connectorStrokeWidth,
       opacity: 1,
       ...options,
     };

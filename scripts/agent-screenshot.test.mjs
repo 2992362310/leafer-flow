@@ -20,9 +20,10 @@ function makeElement(id, x, y, width, height, extra = {}) {
   };
 }
 
-function makeEditor(children, exportImpl, nodeIds) {
+function makeEditor(children, exportImpl, nodeIds, canvasBounds) {
   return {
     app: {
+      canvas: canvasBounds ? { bounds: canvasBounds } : undefined,
       tree: {
         children,
         ...(exportImpl ? { export: exportImpl } : {}),
@@ -129,7 +130,8 @@ test('screenshot check captures viewport PNG, samples pixels and keeps base64 ou
   const { report, capture } = await runScreenshotCheck(editor);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].screenshot, true);
-  assert.equal(calls[0].scale, 0.5);
+  assert.equal(calls[0].scale, 1);
+  assert.equal(calls[0].pixelRatio, 2, 'exports crisp 2x pixels instead of a half-scale bitmap');
   assert.ok(sampledPixels < 200 * 100, 'downsamples instead of reading the full canvas');
   assert.equal(capture.dataUrl, 'data:image/png;base64,AAAA');
   assert.ok(capture.inkRatio > 0 && capture.inkRatio < 0.01);
@@ -138,6 +140,23 @@ test('screenshot check captures viewport PNG, samples pixels and keeps base64 ou
   assert.equal(report.screenshot.width, 200);
   assert.equal(report.screenshot.height, 100);
   assert.equal(JSON.stringify(report).includes('base64'), false);
+});
+
+test('screenshot check caps export pixel ratio on oversized viewports', async () => {
+  const calls = [];
+  const editor = makeEditor(
+    [makeElement('a', 0, 0, 100, 60)],
+    async (_format, options) => {
+      calls.push(options);
+      return 'data:image/png;base64,OK';
+    },
+    undefined,
+    { width: 4000, height: 3000 },
+  );
+  await runScreenshotCheck(editor);
+  assert.equal(calls[0].scale, 1);
+  assert.ok(calls[0].pixelRatio >= 1 && calls[0].pixelRatio < 2);
+  assert.ok(4000 * 3000 * calls[0].pixelRatio ** 2 <= 16_000_000 + 1);
 });
 
 test('screenshot check flags a visually blank screenshot', async () => {

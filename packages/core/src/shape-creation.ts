@@ -81,7 +81,7 @@ registerShapeDocumentFactory("draw_rect", (spec, label) => {
     version: 1,
     data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "矩形", editable: true },
     children: [
-      { id: createDocumentId("n"), type: "Rect", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, fill: WHITEBOARD.paper, stroke: WHITEBOARD.inkMuted, strokeWidth: WHITEBOARD.strokeWidth, cornerRadius: 10, opacity: 1, editable: false }, children: [] },
+      { id: createDocumentId("n"), type: "Rect", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, fill: WHITEBOARD.paper, stroke: WHITEBOARD.border, strokeWidth: WHITEBOARD.strokeWidth, cornerRadius: WHITEBOARD.cornerRadius, opacity: 1, editable: false }, children: [] },
       textNode(spec, text),
     ],
   };
@@ -94,7 +94,7 @@ registerShapeDocumentFactory("draw_circle", (spec, label) => {
     version: 1,
     data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "圆形", editable: true },
     children: [
-      { id: createDocumentId("n"), type: "Ellipse", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, fill: WHITEBOARD.paper, stroke: WHITEBOARD.inkMuted, strokeWidth: WHITEBOARD.strokeWidth, opacity: 1, editable: false }, children: [] },
+      { id: createDocumentId("n"), type: "Ellipse", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, fill: WHITEBOARD.paper, stroke: WHITEBOARD.border, strokeWidth: WHITEBOARD.strokeWidth, opacity: 1, editable: false }, children: [] },
       textNode(spec, text),
     ],
   };
@@ -107,7 +107,7 @@ registerShapeDocumentFactory("draw_diamond", (spec, label) => {
     version: 1,
     data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "判断", editable: true },
     children: [
-      { id: createDocumentId("n"), type: "Path", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, path: `M ${spec.width / 2} 0 L ${spec.width} ${spec.height / 2} L ${spec.width / 2} ${spec.height} L 0 ${spec.height / 2} Z`, fill: WHITEBOARD.paper, stroke: WHITEBOARD.inkMuted, strokeWidth: WHITEBOARD.strokeWidth, opacity: 1, editable: false }, children: [] },
+      { id: createDocumentId("n"), type: "Path", version: 1, data: { x: 0, y: 0, width: spec.width, height: spec.height, path: `M ${spec.width / 2} 0 L ${spec.width} ${spec.height / 2} L ${spec.width / 2} ${spec.height} L 0 ${spec.height / 2} Z`, fill: WHITEBOARD.paper, stroke: WHITEBOARD.border, strokeWidth: WHITEBOARD.strokeWidth, opacity: 1, editable: false }, children: [] },
       textNode(spec, text),
     ],
   };
@@ -123,14 +123,14 @@ registerShapeDocumentFactory("draw_freehand", (spec) => ({
   id: createDocumentId("n"),
   type: "Path",
   version: 1,
-  data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "自由绘制", path: `M 0 0 L ${spec.width} ${spec.height}`, stroke: WHITEBOARD.inkMuted, strokeWidth: WHITEBOARD.strokeWidth, opacity: 1, strokeLineCap: "round", strokeLineJoin: "round", editable: true },
+  data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "自由绘制", path: `M 0 0 L ${spec.width} ${spec.height}`, stroke: WHITEBOARD.border, strokeWidth: WHITEBOARD.strokeWidth, opacity: 1, strokeLineCap: "round", strokeLineJoin: "round", editable: true },
   children: [],
 }));
 registerShapeDocumentFactory("draw_container", (spec) => ({
   id: createDocumentId("n"),
   type: "Flow",
   version: 1,
-  data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "容器", fill: WHITEBOARD.paper, stroke: WHITEBOARD.inkMuted, strokeWidth: WHITEBOARD.strokeWidth, cornerRadius: 12, opacity: 1, flow: "y", gap: 12, padding: 16, editable: true },
+  data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "容器", fill: WHITEBOARD.surface, stroke: WHITEBOARD.border, strokeWidth: WHITEBOARD.strokeWidth, cornerRadius: 12, opacity: 1, flow: "y", gap: 12, padding: 16, editable: true },
   children: [],
 }));
 registerShapeDocumentFactory("draw_curved_text", (spec) => ({
@@ -206,7 +206,7 @@ export function createDocumentConnector(spec: ShapeCreationSpec): DocumentEdge |
     data: {
       routeType: "orthogonal",
       endArrow: "arrow",
-      stroke: WHITEBOARD.inkMuted,
+      stroke: WHITEBOARD.connectorStroke,
       strokeWidth: WHITEBOARD.connectorStrokeWidth,
       opacity: 1,
     },

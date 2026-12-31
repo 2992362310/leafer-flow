@@ -128,7 +128,7 @@ export function registerBuiltinNodeTypes(registry: NodeTypeRegistry) {
         acceptsChildren: true,
         defaults: {
             flow: "y", gap: 12, padding: 16, width: 220, height: 160,
-            fill: WHITEBOARD.paper, stroke: WHITEBOARD.inkMuted, strokeWidth: WHITEBOARD.strokeWidth, cornerRadius: 12,
+            fill: WHITEBOARD.surface, stroke: WHITEBOARD.border, strokeWidth: WHITEBOARD.strokeWidth, cornerRadius: 12,
         },
         validate(data) {
             for (const key of ["width", "height"]) {
@@ -202,7 +202,7 @@ export function registerBuiltinNodeTypes(registry: NodeTypeRegistry) {
         version: 1,
         label: "流程图节点",
         acceptsChildren: true,
-        defaults: { kind: "process", text: "处理", x: 0, y: 0, width: 140, height: 56, style: { fill: WHITEBOARD.paper, stroke: WHITEBOARD.ink, strokeWidth: WHITEBOARD.strokeWidth } },
+        defaults: { kind: "process", text: "处理", x: 0, y: 0, width: 140, height: 56, style: { fill: WHITEBOARD.paper, stroke: WHITEBOARD.border, strokeWidth: WHITEBOARD.strokeWidth } },
         validate(data) {
             if (typeof data.kind !== "string" || typeof data.text !== "string") throw new Error("Flow node kind and text are required");
             for (const key of ["width", "height"]) if (typeof data[key] !== "number" || !Number.isFinite(data[key]) || data[key] <= 0) throw new Error("Flow node dimensions must be positive");

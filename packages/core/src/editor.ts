@@ -55,6 +55,17 @@ const INIT_CONFIG = {
     // so a drag-select never grabs both the container and its descendants.
     skipNested: true,
   },
+  move: {
+    // Pan with Space+drag or middle-drag without switching to the hand tool.
+    holdSpaceKey: true,
+    holdMiddleKey: true,
+  },
+  wheel: {
+    // Wheel zooms directly in any tool; keep the step gentle for mouse wheels.
+    zoomMode: true as boolean | "mouse",
+    zoomSpeed: 0.12,
+    delta: { x: 20, y: 20 },
+  },
   tree: {},
   zoom: { ...ZOOM_LIMITS },
 };
@@ -104,6 +115,8 @@ export default class Editor {
       ...config,
       // Caller editor overrides (e.g. hideOnMove) must not drop skipNested.
       editor: { ...INIT_CONFIG.editor, ...config.editor },
+      move: { ...INIT_CONFIG.move, ...config.move },
+      wheel: { ...INIT_CONFIG.wheel, ...config.wheel },
       zoom: { ...ZOOM_LIMITS, ...config.zoom },
     };
     const app = new App(appConfig);
@@ -256,10 +269,15 @@ export default class Editor {
     editor.on("editor.select", updateConnectorHandles);
     this.cleanups.push(() => editor.off("editor.select", updateConnectorHandles));
     this.updateConnectorHandles();
+    this.scheduleConnectorEmphasis();
 
-    // Dynamic lineage emphasis: hover highlights the connected chain, selection
-    // keeps it visible, and leaving the canvas returns to the quiet default.
-    const onPointerOver = (event: { target?: IUI }) => {
+    // Dynamic lineage emphasis: selection is the primary focus (including
+    // multi-select), hover previews the lineage when nothing is selected.
+    // pointer.move is used instead of pointer.over/out because Leafer only emits
+    // over/out when the topmost hit leaf changes, which misses nested visual
+    // children and leaves stale hover state on dense diagrams.
+    const onPointerMove = (event: { target?: IUI }) => {
+      if (this.app.interaction?.dragging) return;
       const id = this.resolveDocumentIdFromElement(event.target);
       if (id === this.hoveredDocumentId) return;
       this.hoveredDocumentId = id;
@@ -271,13 +289,11 @@ export default class Editor {
       this.scheduleConnectorEmphasis();
     };
     const onSelectEmphasis = () => this.scheduleConnectorEmphasis();
-    app.tree.on("pointer.over", onPointerOver);
-    app.tree.on("pointer.out", onPointerOut);
+    app.on("pointer.move", onPointerMove);
     app.tree.on("pointer.leave", onPointerOut);
     editor.on("editor.select", onSelectEmphasis);
     this.cleanups.push(
-      () => app.tree.off("pointer.over", onPointerOver),
-      () => app.tree.off("pointer.out", onPointerOut),
+      () => app.off("pointer.move", onPointerMove),
       () => app.tree.off("pointer.leave", onPointerOut),
       () => editor.off("editor.select", onSelectEmphasis),
     );
@@ -370,10 +386,14 @@ export default class Editor {
       if (node.data.emphasis === "primary" || node.data.important === true) markedIds.push(node.id);
     }
     const importantIds = [...new Set([...selectedIds, ...markedIds])];
-    const focusId = this.hoveredDocumentId ?? (selectedIds.length === 1 ? selectedIds[0] : undefined);
+    // Selection wins over hover so the lineage stays stable after clicking;
+    // hover only previews when nothing is selected.
+    const focusIds = selectedIds.length
+      ? selectedIds
+      : (this.hoveredDocumentId ? [this.hoveredDocumentId] : []);
     // Include revision so full rebuilds (deletes, loads, history) reapply emphasis
     // to freshly created runtimes even when the focused id set did not change.
-    const key = `dynamic|${this.document.revision}|${focusId ?? ""}|${importantIds.join(",")}`;
+    const key = `dynamic|${this.document.revision}|${focusIds.join(",")}|${importantIds.join(",")}`;
     if (this.appliedEmphasisKey === key) return;
     applyConnectorEmphasis(this.app, {
       getId: (element) => this.renderer.getId(element),
@@ -383,7 +403,7 @@ export default class Editor {
       getEdge: (id) => this.document.index.getEdge(id),
       getNode: (id) => this.document.index.getNode(id),
       getImportantNodeIds: () => markedIds,
-    }, { mode, focusId, importantIds });
+    }, { mode, focusIds, importantIds });
     this.appliedEmphasisKey = key;
   }
 

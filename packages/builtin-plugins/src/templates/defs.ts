@@ -35,25 +35,15 @@ export const templateMap: Record<TemplateKind, () => TemplateDefinition> = {
 export function getTemplateStyle(kind: FlowNodeKind): FlowGraphNodeStyle {
   const base = { strokeWidth: WHITEBOARD.strokeWidth };
   if (kind === "startEnd" || kind === "bpmnStartEvent" || kind === "bpmnEndEvent") {
-    return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
+    return { ...base, fill: WHITEBOARD.accentSoft, stroke: "#a5b4fc" };
   }
   if (kind === "decision" || kind === "bpmnExclusiveGateway") {
-    return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
+    return { ...base, fill: WHITEBOARD.paper, stroke: WHITEBOARD.borderStrong };
   }
-  if (kind === "database") return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
-  if (kind === "document") return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
-  if (kind === "swimlane") return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
-  if (kind === "archActor" || kind === "archUseCase") {
-    return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
+  if (kind === "swimlane" || kind === "archPackage") {
+    return { ...base, fill: WHITEBOARD.surface, stroke: WHITEBOARD.border };
   }
-  if (kind === "archComponent" || kind === "archService" || kind === "archDevice") {
-    return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
-  }
-  if (kind === "archCloud") return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
-  if (kind === "archCache" || kind === "archQueue") {
-    return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
-  }
-  return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
+  return { ...base, fill: WHITEBOARD.paper, stroke: WHITEBOARD.border };
 }
 
 /** Shared box sizes — keep orthogonal routing anchors predictable. */
