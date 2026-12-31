@@ -1085,3 +1085,34 @@ test('connector endpoint drag commits only the changed endpoints', async () => {
   assert.equal(JSON.stringify(captured.patch.waypoints), JSON.stringify([{ x: 1, y: 2 }]));
   await state.editor.dispose();
 });
+
+test('dot-matrix overlay is off by default and migrated out of saved profiles', () => {
+  const dotMatrixId = 'leafer-flow.canvas-dot-matrix';
+  const store = new Map();
+  const localStorage = {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, String(value)),
+  };
+  const registry = loadModule('apps/web/src/editor/plugins/market/builtin-registry.ts', {
+    '../../builtin-plugins': {
+      builtinPlugins: [
+        { manifest: { id: 'leafer-flow.builtin-core', required: true, enabledByDefault: true } },
+        { manifest: { id: dotMatrixId, required: false, enabledByDefault: false } },
+      ],
+    },
+    './entitlements': { listPurchasedPluginIds: () => [] },
+  }, { localStorage });
+  const dotMatrix = loadModule('packages/builtin-plugins/src/builtin/plugins/canvas-dot-matrix/index.ts', {
+    'leafer-x-dot-matrix': { DotMatrix: function DotMatrix() { } },
+  });
+
+  assert.equal(dotMatrix.canvasDotMatrixPlugin.manifest.enabledByDefault, false);
+  assert.equal(registry.getEnabledPluginIds().includes(dotMatrixId), false);
+
+  store.set('leafer-flow.enabled-plugins', JSON.stringify(['leafer-flow.builtin-core', dotMatrixId]));
+  assert.equal(registry.getEnabledPluginIds().includes(dotMatrixId), false);
+  assert.equal(JSON.parse(store.get('leafer-flow.enabled-plugins')).includes(dotMatrixId), false);
+
+  registry.saveEnabledPluginIds([...registry.getEnabledPluginIds(), dotMatrixId]);
+  assert.equal(registry.getEnabledPluginIds().includes(dotMatrixId), true);
+});

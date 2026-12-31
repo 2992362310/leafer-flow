@@ -3,6 +3,8 @@ import { builtinPlugins } from "../../builtin-plugins";
 import { listPurchasedPluginIds } from "./entitlements";
 
 const ENABLED_PLUGINS_KEY = "leafer-flow.enabled-plugins";
+const DOT_MATRIX_MIGRATION_KEY = "leafer-flow.dot-matrix-disabled-by-default";
+const DOT_MATRIX_PLUGIN_ID = "leafer-flow.canvas-dot-matrix";
 
 export interface PluginMarketItem {
   manifest: EditorPluginManifest;
@@ -21,12 +23,24 @@ export function getEnabledPluginIds() {
     const ids = JSON.parse(raw) as unknown;
     if (!Array.isArray(ids)) return [...requiredIds];
 
-    const enabledIds = ids.filter((id): id is string => typeof id === "string");
+    const enabledIds = migrateLegacyDotMatrix(
+      ids.filter((id): id is string => typeof id === "string"),
+    );
     return [...new Set([...requiredIds, ...enabledIds])];
   } catch (error) {
     console.warn("读取插件启用状态失败", error);
     return [...getRequiredPluginIds(), ...getDefaultEnabledPluginIds()];
   }
+}
+
+/** Profiles saved before the ink-line-art switch still list the dot-matrix overlay. */
+function migrateLegacyDotMatrix(ids: string[]): string[] {
+  if (localStorage.getItem(DOT_MATRIX_MIGRATION_KEY)) return ids;
+  localStorage.setItem(DOT_MATRIX_MIGRATION_KEY, "1");
+  if (!ids.includes(DOT_MATRIX_PLUGIN_ID)) return ids;
+  const next = ids.filter((id) => id !== DOT_MATRIX_PLUGIN_ID);
+  localStorage.setItem(ENABLED_PLUGINS_KEY, JSON.stringify(next));
+  return next;
 }
 
 function getRequiredPluginIds() {

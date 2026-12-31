@@ -9,10 +9,10 @@ export const canvasDotMatrixPlugin: EditorPluginModule = {
     id: "leafer-flow.canvas-dot-matrix",
     name: "点阵背景",
     version: "1.0.0",
-    description: "提供画布点阵背景辅助线。",
+    description: "可选的点阵背景辅助线（默认关闭，以保持纯墨线稿画布）。",
     category: "utility",
     capabilities: ["canvas-overlay"],
-    enabledByDefault: true,
+    enabledByDefault: false,
   },
   contributes: {
     canvasOverlays: ["点阵背景"],
