@@ -1,7 +1,7 @@
 import type Editor from "../editor";
 import { WHITEBOARD } from "./whiteboard-palette";
 
-const { ink, inkMuted, strokeWidth, families } = WHITEBOARD;
+const { ink, inkMuted, accent, strokeWidth } = WHITEBOARD;
 
 export type StylePresetId = "default" | "blue" | "success" | "warning" | "danger" | "data" | "note";
 
@@ -16,66 +16,68 @@ export interface StylePreset {
   dashPattern?: number[];
 }
 
+/** Presets vary by line weight and emphasis, not by pastel fills or rainbow strokes. */
 export const stylePresets: StylePreset[] = [
   {
     id: "default",
     label: "默认",
-    fill: families.neutral.fill,
-    stroke: families.neutral.stroke,
+    fill: WHITEBOARD.paper,
+    stroke: ink,
     text: ink,
     strokeWidth,
   },
   {
     id: "blue",
-    label: "蓝色流程",
-    fill: families.dustyBlue.fill,
-    stroke: families.dustyBlue.stroke,
+    label: "主流程",
+    fill: WHITEBOARD.paper,
+    stroke: ink,
     text: ink,
-    strokeWidth,
-    connectorStroke: families.dustyBlue.stroke,
+    strokeWidth: strokeWidth + 0.5,
+    connectorStroke: ink,
   },
   {
     id: "success",
-    label: "成功",
-    fill: families.sage.fill,
-    stroke: families.sage.stroke,
+    label: "完成",
+    fill: WHITEBOARD.paper,
+    stroke: inkMuted,
     text: ink,
     strokeWidth,
-    connectorStroke: families.sage.stroke,
+    connectorStroke: inkMuted,
   },
   {
     id: "warning",
-    label: "警告",
-    fill: families.honey.fill,
-    stroke: families.honey.stroke,
+    label: "注意",
+    fill: WHITEBOARD.paper,
+    stroke: ink,
     text: ink,
     strokeWidth,
-    connectorStroke: families.honey.stroke,
+    connectorStroke: inkMuted,
+    dashPattern: [6, 4],
   },
   {
     id: "danger",
-    label: "危险",
-    fill: families.terracotta.fill,
-    stroke: families.terracotta.stroke,
+    label: "强调",
+    fill: WHITEBOARD.paper,
+    stroke: accent,
     text: ink,
-    strokeWidth,
-    connectorStroke: families.terracotta.stroke,
+    strokeWidth: strokeWidth + 0.5,
+    connectorStroke: accent,
   },
   {
     id: "data",
     label: "数据",
-    fill: families.teal.fill,
-    stroke: families.teal.stroke,
+    fill: WHITEBOARD.paper,
+    stroke: inkMuted,
     text: ink,
-    strokeWidth,
-    connectorStroke: families.teal.stroke,
+    strokeWidth: strokeWidth + 0.5,
+    connectorStroke: inkMuted,
   },
   {
     id: "note",
     label: "注释",
-    fill: families.neutral.fill,
+    fill: WHITEBOARD.paper,
     stroke: inkMuted,
-    text: ink,
+    text: inkMuted,
     strokeWidth: 1,
     connectorStroke: inkMuted,
     dashPattern: [8, 6],

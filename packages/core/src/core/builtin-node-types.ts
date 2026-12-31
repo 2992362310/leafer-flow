@@ -94,7 +94,7 @@ export function registerBuiltinNodeTypes(registry: NodeTypeRegistry) {
                 [CURVED_TEXT_TEXT_ATTR]: String(data.text ?? "弧形文字"),
                 [CURVED_TEXT_CURVATURE_ATTR]: Number(data.curvature ?? 0.6),
                 [CURVED_TEXT_FONT_SIZE_ATTR]: Number(data.fontSize ?? 20),
-                [CURVED_TEXT_FILL_ATTR]: String(data.fill ?? "#1f2937"),
+                [CURVED_TEXT_FILL_ATTR]: String(data.fill ?? WHITEBOARD.ink),
                 [CURVED_TEXT_FONT_WEIGHT_ATTR]: String(data.fontWeight ?? "bold"),
                 [CURVED_TEXT_LETTER_SPACING_ATTR]: Number(data.letterSpacing ?? 0),
             };
@@ -128,7 +128,7 @@ export function registerBuiltinNodeTypes(registry: NodeTypeRegistry) {
         acceptsChildren: true,
         defaults: {
             flow: "y", gap: 12, padding: 16, width: 220, height: 160,
-            fill: "#f8fafcdd", stroke: "#94a3b8", strokeWidth: 1.5, cornerRadius: 12,
+            fill: WHITEBOARD.paper, stroke: WHITEBOARD.inkMuted, strokeWidth: WHITEBOARD.strokeWidth, cornerRadius: 12,
         },
         validate(data) {
             for (const key of ["width", "height"]) {
@@ -202,7 +202,7 @@ export function registerBuiltinNodeTypes(registry: NodeTypeRegistry) {
         version: 1,
         label: "流程图节点",
         acceptsChildren: true,
-        defaults: { kind: "process", text: "处理", x: 0, y: 0, width: 140, height: 56, style: { fill: "#eff6ff", stroke: "#2563eb", strokeWidth: 2 } },
+        defaults: { kind: "process", text: "处理", x: 0, y: 0, width: 140, height: 56, style: { fill: WHITEBOARD.paper, stroke: WHITEBOARD.ink, strokeWidth: WHITEBOARD.strokeWidth } },
         validate(data) {
             if (typeof data.kind !== "string" || typeof data.text !== "string") throw new Error("Flow node kind and text are required");
             for (const key of ["width", "height"]) if (typeof data[key] !== "number" || !Number.isFinite(data[key]) || data[key] <= 0) throw new Error("Flow node dimensions must be positive");

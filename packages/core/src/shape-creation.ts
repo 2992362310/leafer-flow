@@ -130,7 +130,7 @@ registerShapeDocumentFactory("draw_container", (spec) => ({
   id: createDocumentId("n"),
   type: "Flow",
   version: 1,
-  data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "容器", fill: "#f5f0e6dd", stroke: "#a99e8c", strokeWidth: WHITEBOARD.strokeWidth, cornerRadius: 12, opacity: 1, flow: "y", gap: 12, padding: 16, editable: true },
+  data: { x: spec.x, y: spec.y, width: spec.width, height: spec.height, name: "容器", fill: WHITEBOARD.paper, stroke: WHITEBOARD.inkMuted, strokeWidth: WHITEBOARD.strokeWidth, cornerRadius: 12, opacity: 1, flow: "y", gap: 12, padding: 16, editable: true },
   children: [],
 }));
 registerShapeDocumentFactory("draw_curved_text", (spec) => ({

@@ -109,7 +109,7 @@ const collapsedStyle = computed(() => ({
 
 const rootClass = computed(() => [
   "flex flex-col overflow-hidden border border-base-200/80 bg-base-100/95 shadow-xl backdrop-blur-sm",
-  isFloat.value ? "z-20 rounded-xl" : "z-50 rounded-2xl",
+  isFloat.value ? "z-20 rounded-md" : "z-50 rounded-md",
 ]);
 
 /** Never force a panel to the top just because expanding would overflow the bottom. */

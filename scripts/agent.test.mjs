@@ -1639,8 +1639,8 @@ test('create_flowchart builds layered nodes and connectors from semantic keys wi
   assert.deepEqual(result.edgeIds, ['edge-1', 'edge-2']);
   assert.deepEqual(edges.map((edge) => `${edge.from}->${edge.to}`), ['node-0->node-1', 'node-1->node-2']);
   assert.equal(edges[0].options.routeType, 'orthogonal');
-  assert.ok(edges[0].options.stroke && edges[1].options.stroke, ' connectors receive stroke colors');
-  assert.notEqual(edges[0].options.stroke, edges[1].options.stroke, ' different sources get distinct colors');
+  assert.equal(edges[0].options.stroke, '#1f1d1a', ' connectors use the single ink stroke');
+  assert.equal(edges[1].options.stroke, '#1f1d1a', ' no per-source rainbow colors');
   assert.equal(specs.length, 3);
   assert.ok(specs[1].height > specs[0].height, 'long text expands the node height');
   const { findLayoutConflicts } = loadModule('packages/core/src/core/layout-rules.ts');
@@ -1756,7 +1756,7 @@ test('fix_layout scopes rendered measurements to nearby nodes on large canvases'
   assert.equal(rules.findLayoutConflicts(boxes, 28).length, 0);
 });
 
-test('agents can style connectors by source and dash pattern to distinguish overlapping wires', async () => {
+test('connectors default to ink while explicit stroke and dash pattern overrides still work', async () => {
   const { getAgentTools, validateToolArguments } = loadAgentTools();
   const tools = getAgentTools();
   const createFlowchart = tools.find(tool => tool.name === 'create_flowchart');
@@ -1798,8 +1798,9 @@ test('agents can style connectors by source and dash pattern to distinguish over
     ],
   };
   createFlowchart.execute(editor, args);
-  assert.equal(edges[0].options.stroke, edges[1].options.stroke, ' fan-out from one source shares a color');
-  assert.notEqual(edges[0].options.stroke, edges[2].options.stroke, ' different branches differ in color');
+  assert.equal(edges[0].options.stroke, '#1f1d1a');
+  assert.equal(edges[1].options.stroke, '#1f1d1a');
+  assert.equal(edges[2].options.stroke, '#1f1d1a', ' auto-generated connectors stay monochrome ink');
 
   const connectArgs = { from: 'node-0', to: 'node-3', stroke: '#f43f5e', dash_pattern: [8, 6] };
   validateToolArguments(connectElements, connectArgs);

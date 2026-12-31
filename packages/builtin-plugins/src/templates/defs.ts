@@ -35,25 +35,25 @@ export const templateMap: Record<TemplateKind, () => TemplateDefinition> = {
 export function getTemplateStyle(kind: FlowNodeKind): FlowGraphNodeStyle {
   const base = { strokeWidth: WHITEBOARD.strokeWidth };
   if (kind === "startEnd" || kind === "bpmnStartEvent" || kind === "bpmnEndEvent") {
-    return { ...base, fill: "#eef2e8", stroke: "#6b8264" };
+    return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
   }
   if (kind === "decision" || kind === "bpmnExclusiveGateway") {
-    return { ...base, fill: "#f9f0dc", stroke: "#b5853e" };
+    return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
   }
-  if (kind === "database") return { ...base, fill: "#e8f0f1", stroke: "#5b7d82" };
-  if (kind === "document") return { ...base, fill: "#fbece3", stroke: "#b4643f" };
-  if (kind === "swimlane") return { ...base, fill: "#e9eff2", stroke: "#5f7b8c" };
+  if (kind === "database") return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
+  if (kind === "document") return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
+  if (kind === "swimlane") return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
   if (kind === "archActor" || kind === "archUseCase") {
-    return { ...base, fill: "#eef2e8", stroke: "#6b8264" };
+    return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
   }
   if (kind === "archComponent" || kind === "archService" || kind === "archDevice") {
-    return { ...base, fill: "#e9eff2", stroke: "#5f7b8c" };
+    return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
   }
-  if (kind === "archCloud") return { ...base, fill: "#f9f0dc", stroke: "#b5853e" };
+  if (kind === "archCloud") return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
   if (kind === "archCache" || kind === "archQueue") {
-    return { ...base, fill: "#e9eff2", stroke: "#5f7b8c" };
+    return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
   }
-  return { ...base, fill: "#e9eff2", stroke: "#5f7b8c" };
+  return { ...base, fill: "#ffffff", stroke: "#1f1d1a" };
 }
 
 /** Shared box sizes — keep orthogonal routing anchors predictable. */

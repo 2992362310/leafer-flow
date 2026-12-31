@@ -52,7 +52,7 @@ export class DrawArrow extends DrawBase {
   constructor(options?: IDrawOptions) {
     super();
     this.options = {
-      stroke: "#6f6558",
+      stroke: "#1f1d1a",
       strokeWidth: 2,
       cornerRadius: 10,
       opacity: 0.7,

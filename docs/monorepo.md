@@ -104,7 +104,7 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 
 ## 视觉令牌
 
-画布与界面共用 `@leafer-flow/core/core/whiteboard-palette`（`WHITEBOARD`）：暖纸底 `#faf8f3`、纸白节点 `#fffdf8`、暖墨文字 `#3a352e`、柔墨描边 `#6f6558`、1.5px 默认线宽与 8 组低饱和暖色系（`neutral` / `terracotta` / `sage` / `dustyBlue` / `honey` / `mauve` / `teal` / `rose`）。`apps/web/src/assets/main.css` 通过 `@plugin "daisyui/theme"` 定义 `warmboard` 主题，把同一套色值映射为 DaisyUI 的 `base` / `primary` / `secondary` / `accent` 令牌，并给画布容器 `.leafer-canvas-surface` 加暖纸点阵底。新增节点类型、模板、样式预设或连线色板时优先取 `WHITEBOARD` 色系，不再散落 Tailwind 高饱和色值；只影响默认样式与新建元素，已有文档里的显式颜色不变。
+画布与界面共用 `@leafer-flow/core/core/whiteboard-palette`（`WHITEBOARD`）：纯墨线稿体系——纸白底 `#fbfaf7`、节点纯白填充 `#ffffff`、深墨文字/描边 `#1f1d1a`、次级墨色 `#57534c`、1.25px 默认线宽，仅保留单一赭石强调色 `#a44a2a` 用于显式重点。`families` 保留 8 个语义键但统一收敛为白底墨线（仅 `terracotta` 使用强调色），`warmNodeStyle()` 将旧 Tailwind 配色统一折叠到 `neutral`。`apps/web/src/assets/main.css` 的 `warmboard` 主题把同一套色值映射为 DaisyUI 令牌，画布容器 `.leafer-canvas-surface` 为无点阵的纯纸底，面板仅保留极轻墨色阴影；连线默认统一墨色，优先用结构、线宽与虚线区分分支。新增节点类型、模板、样式预设或连线色板时优先取 `WHITEBOARD` 令牌；只影响默认样式与新建元素，已有文档里的显式颜色不变。
 
 ## 宿主策略与界面
 
