@@ -543,6 +543,11 @@ function createEditor(options = {}) {
       captureSelectedConnectorLabelOffsets() { },
       syncConnectorLabels() { },
     },
+    './core/connector-emphasis': {
+      applyConnectorEmphasis() { },
+      clearConnectorEmphasis() { },
+    },
+    './action/do-delete': { getSelectedDocumentIds: () => [] },
     './core/connector': {
       Connector: function Connector() { },
       onConnectorGeometryUpdated(handler) { geometryHandlers.add(handler); return () => geometryHandlers.delete(handler); },

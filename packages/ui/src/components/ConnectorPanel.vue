@@ -23,6 +23,7 @@ const initialPosition = { x: Math.max(window.innerWidth - 380, 24), y: 120 };
 
 const routeType = ref<ConnectorRouteType>(getConnectorRouteType());
 const portGridStep = ref(getConnectorPortGridStep());
+const emphasisMode = ref<"dynamic" | "all">(props.editor?.getConnectorEmphasisMode?.() ?? "dynamic");
 const animationEnabled = ref(false);
 const animationSpeed = ref(1);
 const animationScope = ref<"all" | "selected">("all");
@@ -53,6 +54,11 @@ const routeHint = computed(() =>
     ? `已选中 ${selectedConnectorCount.value} 条连线，切换会同时应用；颜色、箭头等实例样式在属性面板调整。`
     : "只影响之后新建的连线；选中连线后切换会同时应用。",
 );
+
+function setEmphasisMode(mode: "dynamic" | "all") {
+  emphasisMode.value = mode;
+  props.editor?.setConnectorEmphasisMode?.(mode);
+}
 
 function syncRouteType() {
   routeType.value = getConnectorRouteType();
@@ -199,6 +205,31 @@ onUnmounted(() => {
           >
             <Icon name="select" class="h-4 w-4" />
             选中同类型
+          </button>
+        </div>
+      </section>
+
+      <section class="rounded-box border border-base-300/60 bg-base-100/60 p-2.5">
+        <h3 class="mb-1 text-[11px] font-semibold tracking-wide text-base-content/70">显示模式</h3>
+        <p class="mb-2 text-[11px] leading-relaxed text-base-content/55">
+          常态浅化连线、突出重要元素；鼠标悬停或选中元素时高亮整条关联脉络。需要检查全部走线时切到「全部显示」。
+        </p>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button
+            class="btn btn-xs"
+            :class="emphasisMode === 'dynamic' ? 'btn-primary' : 'btn-ghost bg-base-200/45 hover:bg-base-200'"
+            :aria-pressed="emphasisMode === 'dynamic'"
+            @click="setEmphasisMode('dynamic')"
+          >
+            动态脉络
+          </button>
+          <button
+            class="btn btn-xs"
+            :class="emphasisMode === 'all' ? 'btn-primary' : 'btn-ghost bg-base-200/45 hover:bg-base-200'"
+            :aria-pressed="emphasisMode === 'all'"
+            @click="setEmphasisMode('all')"
+          >
+            全部显示
           </button>
         </div>
       </section>

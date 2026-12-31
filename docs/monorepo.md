@@ -104,7 +104,7 @@ Agent 插件中的 `mcp-bridge.ts` 从现有工具定义派生 Schema、只读�
 
 ## 视觉令牌
 
-画布与界面分层：画布元素由 `@leafer-flow/core/core/whiteboard-palette`（`WHITEBOARD`）统一为纯墨线稿——纸白底 `#fbfaf7`、节点纯白填充 `#ffffff`、深墨文字/描边 `#1f1d1a`、次级墨色 `#57534c`、1.25px 默认线宽，仅保留单一赭石强调色 `#a44a2a` 用于显式重点；`families` 保留 8 个语义键但统一收敛为白底墨线（仅 `terracotta` 使用强调色），`warmNodeStyle()` 将旧 Tailwind 配色统一折叠到 `neutral`，连线默认统一墨色，优先用结构、线宽与虚线区分分支。界面由 `apps/web/src/assets/main.css` 的 `warmboard` DaisyUI 主题承载：暖纸工作台色阶、深墨主按钮、赭石强调与低饱和语义色（雾蓝/苔绿/琥珀/赭红）、`--depth: 1` 分层落影与 0.5–0.625rem 圆角，面板标题栏带微渐变与赭石图标。画布容器 `.leafer-canvas-surface` 为无点阵的纯纸底，内置 `canvas-dot-matrix` 插件默认关闭（`getEnabledPluginIds()` 一次性清除旧 profile 的自动启用项，可在插件市场手动开启）。新增节点类型、模板、样式预设或连线色板时优先取 `WHITEBOARD` 令牌；只影响默认样式与新建元素，已有文档里的显式颜色不变。
+画布与界面分层：画布元素由 `@leafer-flow/core/core/whiteboard-palette`（`WHITEBOARD`）统一为纯墨线稿——纸白底 `#fbfaf7`、节点纯白填充 `#ffffff`、深墨文字/描边 `#1f1d1a`、次级墨色 `#57534c`、1.25px 默认线宽，仅保留单一赭石强调色 `#a44a2a` 用于显式重点；`families` 保留 8 个语义键但统一收敛为白底墨线（仅 `terracotta` 使用强调色），`warmNodeStyle()` 将旧 Tailwind 配色统一折叠到 `neutral`，连线默认统一墨色，优先用结构、线宽与虚线区分分支；默认走简单正交路径，仅在真实穿入元素时做一次有界 A* 绕障，视觉层次由 `connector-emphasis.ts` 的动态脉络高亮（常态浅化连线、hover/选中高亮上下游脉络）承担，可在连接线面板切到「全部显示」。界面由 `apps/web/src/assets/main.css` 的 `warmboard` DaisyUI 主题承载：暖纸工作台色阶、深墨主按钮、赭石强调与低饱和语义色（雾蓝/苔绿/琥珀/赭红）、`--depth: 1` 分层落影与 0.5–0.625rem 圆角，面板标题栏带微渐变与赭石图标。画布容器 `.leafer-canvas-surface` 为无点阵的纯纸底，内置 `canvas-dot-matrix` 插件默认关闭（`getEnabledPluginIds()` 一次性清除旧 profile 的自动启用项，可在插件市场手动开启）。新增节点类型、模板、样式预设或连线色板时优先取 `WHITEBOARD` 令牌；只影响默认样式与新建元素，已有文档里的显式颜色不变。
 
 ## 宿主策略与界面
 

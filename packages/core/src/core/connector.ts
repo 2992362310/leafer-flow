@@ -25,7 +25,6 @@ import {
   detourBudgetFactor,
   inflateBounds,
   routeAroundObstacles,
-  routeConflictsWith,
   routeCrossesObstacles,
   type RoutingBounds,
 } from "./connector-routing";
@@ -126,10 +125,9 @@ export type ConnectorOptions = ConnectorEndpoints & {
 
 type RuntimeOptions = Omit<ConnectorOptions, "from" | "to" | "fromPoint" | "toPoint">;
 
-/** Normal and fallback clearances used by orthogonal obstacle routing. */
+/** Minimum clearance used by the single bounded orthogonal detour. */
 const ROUTE_MIN_CLEARANCE = 8;
-const ROUTE_CLEARANCE = 20;
-const FALLBACK_ROUTE_CLEARANCE = 32;
+const ROUTE_AREA_MARGIN = 32;
 /** Port escape distance stays within the minimum clearance so it never lands on a neighbor. */
 const DEFAULT_PADDING = ROUTE_MIN_CLEARANCE;
 const DEFAULT_MARGIN = 0;
@@ -139,11 +137,6 @@ const HANDLE_SIZE = 12;
 const CROSSING_DASH_PATTERN = [6, 4];
 /** Skip crossing detection on extremely dense canvases to keep updates cheap. */
 const MAX_CROSSING_OBSTACLES = 160;
-/**
- * Direct routes passing this close to an obstacle edge get re-routed so lines
- * keep visible breathing room instead of hugging card borders.
- */
-const HUG_PROBE_MARGIN = 8;
 
 type CachedRoutingNode = { node: IUI; bounds: RoutingBounds };
 type RoutingSpatialIndex = {
@@ -151,33 +144,18 @@ type RoutingSpatialIndex = {
   cells: Map<string, CachedRoutingNode[]>;
   oversized: CachedRoutingNode[];
 };
-type RoutePorts = {
-  from: { node?: IUI; side: ConnectorSide; percent: number };
-  to: { node?: IUI; side: ConnectorSide; percent: number };
-};
 type SharedRoutingData = {
   nodes: CachedRoutingNode[];
   index: RoutingSpatialIndex;
-  routes: Array<{ connector: Connector; points: IPointData[]; bounds: RoutingBounds; ports?: RoutePorts }>;
+  routes: Array<{ connector: Connector; points: IPointData[]; bounds: RoutingBounds }>;
   /** Deferred pruning when topology changes inside an active routing batch. */
   stale?: boolean;
 };
 type AutoRouteContext = {
   endpoints: { from: ConnectorPoint; to: ConnectorPoint };
   simpleMiddle: IPointData[];
-  routeArea: RoutingBounds;
-  sharedRouting: SharedRoutingData;
   getObstacles: () => RoutingBounds[];
-  getHugObstacles: () => RoutingBounds[];
 };
-
-function readRoutePorts(connector: Connector): RoutePorts | undefined {
-  const endpoints = connector.getLastEndpoints();
-  return endpoints ? {
-    from: { node: endpoints.from.node, side: endpoints.from.side, percent: endpoints.from.percent },
-    to: { node: endpoints.to.node, side: endpoints.to.side, percent: endpoints.to.percent },
-  } : undefined;
-}
 
 const ROUTE_GRID_SIZE = 160;
 const MAX_INDEX_CELLS_PER_NODE = 64;
@@ -299,7 +277,7 @@ function collectSharedRoutingData(app: App): SharedRoutingData {
       if (node instanceof Connector) {
         const points = node.getRoutePoints();
         if (points.length >= 2) {
-          routes.push({ connector: node, points, bounds: boundsOfPoints(points), ports: readRoutePorts(node) });
+          routes.push({ connector: node, points, bounds: boundsOfPoints(points) });
         }
         continue;
       } else if (node.visible !== false && node.name !== "连接线标签") {
@@ -360,13 +338,11 @@ function updateSharedRoute(app: App, connector: Connector) {
   const points = connector.getRoutePoints();
   if (points.length < 2) return;
   const entry = data.routes.find((item) => item.connector === connector);
-  const ports = readRoutePorts(connector);
   if (entry) {
     entry.points = points;
     entry.bounds = boundsOfPoints(points);
-    entry.ports = ports;
   } else {
-    data.routes.push({ connector, points, bounds: boundsOfPoints(points), ports });
+    data.routes.push({ connector, points, bounds: boundsOfPoints(points) });
   }
 }
 /** Keep in sync with connector-labels.ts (avoid circular import). */
@@ -763,24 +739,13 @@ export class Connector extends Group {
           ...middlePoints,
           ...simpleMiddle,
         ]),
-        FALLBACK_ROUTE_CLEARANCE + HUG_PROBE_MARGIN,
+        ROUTE_AREA_MARGIN,
       );
       let cachedObstacles: RoutingBounds[] | null = null;
       const getObstacles = (): RoutingBounds[] => cachedObstacles ??= this.getRoutingObstacles(sharedRouting, routeArea);
-      // Inflated variant: direct routes hugging obstacle edges trigger a detour.
-      let cachedHugObstacles: RoutingBounds[] | null = null;
-      const getHugObstacles = (): RoutingBounds[] =>
-        cachedHugObstacles ??= getObstacles().map((bounds) => inflateBounds(bounds, HUG_PROBE_MARGIN));
       applyMiddlePoints(middlePoints);
       if (isPolylineRoute && !this.waypoints.length && !this.options.onDraw) {
-        const routed = this.computeAutoRoute({
-          endpoints,
-          simpleMiddle,
-          routeArea,
-          sharedRouting,
-          getObstacles,
-          getHugObstacles,
-        });
+        const routed = this.computeAutoRoute({ endpoints, simpleMiddle, getObstacles });
         applyMiddlePoints(routed ?? simpleMiddle);
       }
       if (this.lastRoutePoints.length < 2) this.lastRoutePoints = points.map(clonePoint);
@@ -796,54 +761,35 @@ export class Connector extends Group {
     }
   }
 
-  /** Try a progressive-clearance A* detour; null keeps the caller's direct route. */
+  /** One bounded detour only when the direct route actually crosses an element. */
   private computeAutoRoute(context: AutoRouteContext): IPointData[] | null {
-    const { endpoints, simpleMiddle, routeArea, sharedRouting, getObstacles, getHugObstacles } = context;
-    // Probe the actual link-point route, not only the padded escape points:
-    // when simpleMiddle is empty the wire runs straight between link points.
+    const { endpoints, simpleMiddle, getObstacles } = context;
     const probe = [endpoints.from.linkPoint, ...simpleMiddle, endpoints.to.linkPoint];
-    const avoidRoutes = this.getRoutingAvoidRoutes(sharedRouting, inflateBounds(routeArea, ROUTE_GRID_SIZE));
-    const probeConflicts = avoidRoutes.length > 0 ? routeConflictsWith(probe, avoidRoutes) : 0;
-    const crossesHug = routeCrossesObstacles(probe, getHugObstacles());
-    if (!crossesHug && probeConflicts === 0) return null;
-
     const obstacles = getObstacles();
+    if (!routeCrossesObstacles(probe, obstacles)) return null;
+
     const simpleLength = polylineLength(probe);
-    // Constrain the first and last segments to the port normals. Without
-    // this, dense clusters let A* back out of a port and curl into a tiny
-    // loop around the adjacent obstacle instead of taking a clean detour.
     const fromNormal = sideDirection(endpoints.from.side);
     const toNormal = sideDirection(endpoints.to.side);
-    const routingOptions = {
-      avoidRoutes,
+    const options = {
+      clearance: ROUTE_MIN_CLEARANCE,
+      maxObstacles: 32,
+      maxGridNodes: 4000,
       startDirection: fromNormal,
       endDirection: { x: -toNormal.x, y: -toNormal.y },
     };
-    const tryRoute = (options: Parameters<typeof routeAroundObstacles>[3]) =>
-      routeAroundObstacles(endpoints.from.paddingPoint, endpoints.to.paddingPoint, obstacles, options);
-    for (const clearance of [ROUTE_MIN_CLEARANCE, ROUTE_CLEARANCE, FALLBACK_ROUTE_CLEARANCE]) {
-      // Port normals are preferences: when strict normals leave no legal path
-      // (e.g. staggered nodes), relax them before giving up and crossing an element.
-      const route = tryRoute({ ...routingOptions, clearance })
-        ?? tryRoute({ ...routingOptions, clearance, endDirection: undefined })
-        ?? tryRoute({ clearance });
-      if (!route || route.length <= 1 || route.length > 14) continue;
-      const detourLength = polylineLength([
-        endpoints.from.linkPoint,
-        ...route,
-        endpoints.to.linkPoint,
-      ]);
-      if (simpleLength > 0 && detourLength > simpleLength * detourBudgetFactor(simpleLength)) continue;
-      const smoothed = this.routeType === "smooth" || this.routeType === "custom"
-        ? sampleRoundedPolyline(route, Math.max(this.getRouteCornerRadius(), 24)).slice(1, -1)
-        : route;
-      const recheck = [endpoints.from.paddingPoint, ...smoothed, endpoints.to.paddingPoint];
-      if (recheck.length < 2 || routeCrossesObstacles(recheck, obstacles)) continue;
-      const recheckConflicts = avoidRoutes.length > 0 ? routeConflictsWith(recheck, avoidRoutes) : 0;
-      if (!crossesHug && recheckConflicts >= probeConflicts) continue;
-      return smoothed;
-    }
-    return null;
+    const route = routeAroundObstacles(endpoints.from.paddingPoint, endpoints.to.paddingPoint, obstacles, options)
+      ?? routeAroundObstacles(endpoints.from.paddingPoint, endpoints.to.paddingPoint, obstacles, {
+        ...options, endDirection: undefined,
+      });
+    if (!route || route.length <= 1 || route.length > 12) return null;
+    const detourLength = polylineLength([endpoints.from.linkPoint, ...route, endpoints.to.linkPoint]);
+    if (simpleLength > 0 && detourLength > simpleLength * detourBudgetFactor(simpleLength)) return null;
+    const recheck = [endpoints.from.paddingPoint, ...route, endpoints.to.paddingPoint];
+    if (recheck.length < 2 || routeCrossesObstacles(recheck, obstacles)) return null;
+    return this.routeType === "smooth" || this.routeType === "custom"
+      ? sampleRoundedPolyline(route, Math.max(this.getRouteCornerRadius(), 24)).slice(1, -1)
+      : route;
   }
 
   attachLabel(label: IUI) {
@@ -939,34 +885,6 @@ export class Connector extends Group {
         && (!this.fromNode || !containsNode(this.fromNode, node))
         && (!this.toNode || !containsNode(this.toNode, node)))
       .map(({ bounds }) => bounds);
-  }
-
-  /** Closest nearby connector routes, capped to keep dense canvases bounded. */
-  private getNearbyRoutes(data: SharedRoutingData, area?: RoutingBounds) {
-    const routes = data.routes.filter(
-      ({ connector, bounds }) => connector !== this && (!area || boundsOverlap(bounds, area)),
-    );
-    if (area && routes.length > 48) {
-      routes.sort((a, b) => boundsCenterDistance(a.bounds, area) - boundsCenterDistance(b.bounds, area));
-    }
-    return routes.slice(0, 48);
-  }
-
-  /** Nearby connector routes, used as a soft avoidance cost during routing. */
-  private getRoutingAvoidRoutes(data: SharedRoutingData, area?: RoutingBounds): IPointData[][] {
-    return this.getNearbyRoutes(data, area).map(({ points }) => points);
-  }
-
-  /** Nearby ports on the same endpoints, used as a soft bonus to keep a shared trunk. */
-  private getSharedPorts(data: SharedRoutingData, area: RoutingBounds): { from: ConnectorPort[]; to: ConnectorPort[] } {
-    const from: ConnectorPort[] = [];
-    const to: ConnectorPort[] = [];
-    for (const { ports } of this.getNearbyRoutes(data, area)) {
-      if (!ports) continue;
-      if (ports.from.node === this.fromNode) from.push({ side: ports.from.side, percent: ports.from.percent });
-      if (ports.to.node === this.toNode) to.push({ side: ports.to.side, percent: ports.to.percent });
-    }
-    return { from, to };
   }
 
   /** Release external listeners and any queued frame when the runtime connector is removed. */
@@ -1073,7 +991,7 @@ export class Connector extends Group {
       if ((fromAuto || toAuto) && !fromOption?.linkPoint && !toOption?.linkPoint) {
         const routeArea = inflateBounds(
           boundsOfPoints([fromCenter, toCenter]),
-          ROUTE_GRID_SIZE + FALLBACK_ROUTE_CLEARANCE,
+          ROUTE_GRID_SIZE + ROUTE_AREA_MARGIN,
         );
         const bestPorts = this.choosePorts(
           routingData,
@@ -1155,7 +1073,7 @@ export class Connector extends Group {
           const pointPort = { side: pointSide, percent: 0.5 };
           const routeArea = inflateBounds(
             boundsOfPoints([nodeCenter, point]),
-            ROUTE_GRID_SIZE + FALLBACK_ROUTE_CLEARANCE,
+            ROUTE_GRID_SIZE + ROUTE_AREA_MARGIN,
           );
           const best = this.choosePorts(
             routingData,
@@ -1219,8 +1137,6 @@ export class Connector extends Group {
     return chooseBestPortPair(fromBounds, toBounds, {
       padding: this.options.padding,
       obstacles: this.getRoutingObstacles(routingData, routeArea),
-      avoidRoutes: this.getRoutingAvoidRoutes(routingData, routeArea),
-      sharedPorts: this.getSharedPorts(routingData, routeArea),
       fromSides: sides.from,
       toSides: sides.to,
       fromPercents: percents.from,

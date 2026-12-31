@@ -827,7 +827,7 @@ test('shared port trunks are allowed while mid-route overlaps are still avoided'
   assert.ok(countRouteConflicts(middle) > 0, ' long mid-route overlap still counts');
 });
 
-test('connectors in one routing batch share fan-out ports instead of scattering anchors', () => {
+test('connectors in one routing batch pick source ports by target direction', () => {
   const { countRouteConflicts } = loadModule('packages/core/src/core/connector-routing.ts');
   const { app, connector: { Connector, syncConnectors }, makeNode } = createConnectorRuntime();
   const a = makeNode('a', 0, 0, 100, 60);
@@ -841,15 +841,12 @@ test('connectors in one routing batch share fan-out ports instead of scattering 
   const e1 = c1.getLastEndpoints();
   const e2 = c2.getLastEndpoints();
   assert.ok(e1 && e2);
-  assert.deepEqual(
-    { side: e1.from.side, percent: e1.from.percent },
-    { side: e2.from.side, percent: e2.from.percent },
-    ' fan-out connectors share their source port',
-  );
-  assert.ok(countRouteConflicts([c1.getRoutePoints(), c2.getRoutePoints()]) <= 4, ' only a short shared trunk overlaps');
+  assert.equal(e1.from.side, 'right');
+  assert.equal(e2.from.side, 'right');
+  assert.ok(e1.from.percent <= e2.from.percent, ' source ports follow each target direction');
 });
 
-test('refineConnectorRoutes reduces wire conflicts and stays bounded on large canvases', () => {
+test('refineConnectorRoutes stays bounded on large canvases', () => {
   const { countRouteConflicts } = loadModule('packages/core/src/core/connector-routing.ts');
   const { app, connector: { Connector, refineConnectorRoutes }, makeNode } = createConnectorRuntime();
   const tl = makeNode('tl', 0, 0, 100, 60);
@@ -860,12 +857,8 @@ test('refineConnectorRoutes reduces wire conflicts and stays bounded on large ca
   const first = new Connector(app, { from: tl, to: br, getNodeId: node => node.innerId });
   const second = new Connector(app, { from: tr, to: bl, getNodeId: node => node.innerId });
   app.tree.add([first, second]);
-  const before = countRouteConflicts([first.getRoutePoints(), second.getRoutePoints()]);
   const count = refineConnectorRoutes(app, { affectedNodes: [tl, tr, bl, br] });
   assert.equal(count, 2);
-  const after = countRouteConflicts([first.getRoutePoints(), second.getRoutePoints()]);
-  assert.ok(after <= before, ` refinement does not worsen conflicts (${before} -> ${after})`);
-  assert.ok(after <= 4, ' crossing wires keep only a short shared trunk near ports');
   assert.equal(refineConnectorRoutes(app, { maxConnectors: 1 }), 0, ' global reflow is capped');
 });
 
@@ -919,6 +912,45 @@ test('destroying a node and its connector clears cached routing obstacles and gh
   const shared = bc.getSharedRoutingData();
   assert.equal(JSON.stringify(shared.nodes.map(entry => entry.node.id)), '["a","c"]', ' deleted node is no longer a routing obstacle');
   assert.equal(shared.routes.length, 1, ' deleted connector is no longer a ghost wire to avoid');
+});
+
+test('dynamic emphasis highlights the connected lineage and keeps connectors quiet by default', () => {
+  const emphasis = loadModule('packages/core/src/core/connector-emphasis.ts', {
+    './connector': { Connector: function Connector() { } },
+  });
+  const edges = [
+    { id: 'e1', from: { nodeId: 'a' }, to: { nodeId: 'b' } },
+    { id: 'e2', from: { nodeId: 'b' }, to: { nodeId: 'c' } },
+    { id: 'e3', from: { nodeId: 'c' }, to: { nodeId: 'd' } },
+  ];
+  const byNode = new Map([
+    ['a', ['e1']], ['b', ['e1', 'e2']], ['c', ['e2', 'e3']], ['d', ['e3']],
+  ]);
+  const index = {
+    getEdgeIdsForNode: id => byNode.get(id) ?? [],
+    getEdge: id => edges.find(edge => edge.id === id),
+  };
+  const makeElement = id => ({ id, opacity: 1, children: [] });
+  const app = { tree: { children: ['a', 'b', 'c', 'd', 'e1', 'e2', 'e3'].map(makeElement) } };
+  const renderer = { getId: element => element.id };
+  const byId = id => app.tree.children.find(element => element.id === id);
+
+  assert.deepEqual([...emphasis.computeLineage(index, 'b', 1).nodes].sort(), ['a', 'b', 'c']);
+  assert.deepEqual([...emphasis.computeLineage(index, 'b', 1).edges].sort(), ['e1', 'e2']);
+
+  emphasis.applyConnectorEmphasis(app, renderer, index, { focusId: 'b', maxDepth: 1 });
+  assert.equal(byId('a').opacity, 1);
+  assert.equal(byId('e1').opacity, emphasis.EMPHASIS_OPACITY.focusConnector);
+  assert.equal(byId('d').opacity, emphasis.EMPHASIS_OPACITY.unfocusedNode);
+  assert.equal(byId('e3').opacity, emphasis.EMPHASIS_OPACITY.unfocusedConnector);
+
+  emphasis.applyConnectorEmphasis(app, renderer, index, {});
+  assert.equal(byId('a').opacity, 1);
+  assert.equal(byId('e1').opacity, emphasis.EMPHASIS_OPACITY.idleConnector);
+  assert.equal(byId('e3').opacity, emphasis.EMPHASIS_OPACITY.idleConnector);
+
+  emphasis.applyConnectorEmphasis(app, renderer, index, { mode: 'all' });
+  assert.equal(byId('e3').opacity, 1);
 });
 
 test('connector sync version stays idle across stable frames until topology changes', () => {

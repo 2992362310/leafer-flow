@@ -29,6 +29,8 @@ import {
   CONNECTOR_LABEL_OFFSET_Y_PROP,
 } from "./core/connector-labels";
 import { Connector, hasConnectors, hasPendingConnectorSync, onConnectorGeometryUpdated, syncConnectors } from "./core/connector";
+import { applyConnectorEmphasis, clearConnectorEmphasis, type ConnectorEmphasisMode } from "./core/connector-emphasis";
+import { getSelectedDocumentIds } from "./action/do-delete";
 import { isInternalEditorElement } from "./utils/selection";
 import type { JsonObject } from "./document/model";
 import { fadeInUI } from "./core/ui-transitions";
@@ -75,6 +77,10 @@ export default class Editor {
   public readonly nodeTypes: NodeTypeRegistry;
   private currentCursorClass: string = "";
   private syncingConnectors = false;
+  private connectorEmphasisMode: ConnectorEmphasisMode = "dynamic";
+  private hoveredDocumentId?: string;
+  private appliedEmphasisKey?: string;
+  private emphasisFrame?: number;
   private disposed = false;
   private initialized = false;
   private disposePromise?: Promise<void>;
@@ -141,9 +147,11 @@ export default class Editor {
     syncConnectorWorkbenchModules(lastSettings);
     this.cleanups.push(this.document.subscribe(() => {
       const settings = this.document.snapshot().settings;
-      if (settings === lastSettings) return;
-      lastSettings = settings;
-      syncConnectorWorkbenchModules(settings);
+      if (settings !== lastSettings) {
+        lastSettings = settings;
+        syncConnectorWorkbenchModules(settings);
+      }
+      this.scheduleConnectorEmphasis();
     }));
     this.history = new HistoryManager(this.document, this.resources);
     this.autoSave = new AutoSave(this.document, this.resources);
@@ -177,7 +185,16 @@ export default class Editor {
     if (this.disposePromise) return this.disposePromise;
     this.disposed = true;
     const errors: unknown[] = [];
-    for (const cleanup of [...this.cleanups.splice(0).reverse(), () => this.clearCursor()]) {
+    for (const cleanup of [
+      ...this.cleanups.splice(0).reverse(),
+      () => {
+        if (this.emphasisFrame !== undefined && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(this.emphasisFrame);
+        }
+        clearConnectorEmphasis(this.app);
+      },
+      () => this.clearCursor(),
+    ]) {
       try {
         cleanup();
       } catch (error) {
@@ -239,6 +256,29 @@ export default class Editor {
     editor.on("editor.select", updateConnectorHandles);
     this.cleanups.push(() => editor.off("editor.select", updateConnectorHandles));
     this.updateConnectorHandles();
+
+    // Dynamic lineage emphasis: hover highlights the connected chain, selection
+    // keeps it visible, and leaving the canvas returns to the quiet default.
+    const onPointerOver = (event: { target?: IUI }) => {
+      const id = this.resolveDocumentIdFromElement(event.target);
+      if (id === this.hoveredDocumentId) return;
+      this.hoveredDocumentId = id;
+      this.scheduleConnectorEmphasis();
+    };
+    const onPointerOut = () => {
+      if (this.hoveredDocumentId === undefined) return;
+      this.hoveredDocumentId = undefined;
+      this.scheduleConnectorEmphasis();
+    };
+    const onSelectEmphasis = () => this.scheduleConnectorEmphasis();
+    app.tree.on("pointer.over", onPointerOver);
+    app.tree.on("pointer.out", onPointerOut);
+    editor.on("editor.select", onSelectEmphasis);
+    this.cleanups.push(
+      () => app.tree.off("pointer.over", onPointerOver),
+      () => app.tree.off("pointer.out", onPointerOut),
+      () => editor.off("editor.select", onSelectEmphasis),
+    );
     editor.on("innerEditor.close", textEditClose);
     this.cleanups.push(() => editor.off("innerEditor.close", textEditClose));
     // Labels follow inside Connector.update via attachLabel; this is a safety net.
@@ -259,6 +299,68 @@ export default class Editor {
     }
   }
 
+  /** Switch between dynamic lineage emphasis and full-opacity wire inspection. */
+  setConnectorEmphasisMode(mode: ConnectorEmphasisMode) {
+    if (this.connectorEmphasisMode === mode) return;
+    this.connectorEmphasisMode = mode;
+    this.appliedEmphasisKey = undefined;
+    this.applyConnectorEmphasisNow();
+  }
+
+  getConnectorEmphasisMode(): ConnectorEmphasisMode {
+    return this.connectorEmphasisMode;
+  }
+
+  private resolveDocumentIdFromElement(element?: IUI): string | undefined {
+    const index = this.document.index;
+    let current = element;
+    while (current) {
+      const id = this.renderer.getId(current);
+      if (id && (index.getNode(id) || index.getEdge(id))) return id;
+      current = current.parent as IUI | undefined;
+    }
+    return undefined;
+  }
+
+  private scheduleConnectorEmphasis() {
+    if (this.disposed || this.emphasisFrame !== undefined) return;
+    if (typeof requestAnimationFrame !== "function") {
+      this.applyConnectorEmphasisNow();
+      return;
+    }
+    this.emphasisFrame = requestAnimationFrame(() => {
+      this.emphasisFrame = undefined;
+      this.applyConnectorEmphasisNow();
+    });
+  }
+
+  private applyConnectorEmphasisNow() {
+    if (this.disposed) return;
+    const mode = this.connectorEmphasisMode;
+    if (mode === "all") {
+      if (this.appliedEmphasisKey !== "all") {
+        clearConnectorEmphasis(this.app);
+        this.appliedEmphasisKey = "all";
+      }
+      return;
+    }
+    const selectedIds = getSelectedDocumentIds(this);
+    const markedIds: string[] = [];
+    for (const node of this.document.index?.getNodeMap?.().values() ?? []) {
+      if (node.data.emphasis === "primary" || node.data.important === true) markedIds.push(node.id);
+    }
+    const importantIds = [...new Set([...selectedIds, ...markedIds])];
+    const focusId = this.hoveredDocumentId ?? (selectedIds.length === 1 ? selectedIds[0] : undefined);
+    const key = `dynamic|${focusId ?? ""}|${importantIds.join(",")}`;
+    if (this.appliedEmphasisKey === key) return;
+    applyConnectorEmphasis(this.app, this.renderer, {
+      getEdgeIdsForNode: (id) => this.document.index.getEdgeIdsForNode(id),
+      getEdge: (id) => this.document.index.getEdge(id),
+      getImportantNodeIds: () => markedIds,
+    }, { mode, focusId, importantIds });
+    this.appliedEmphasisKey = key;
+  }
+
   private updateConnectorHandles() {
     const selected = this.app.editor?.list as IUI[] | undefined;
     const active = selected?.length === 1 && selected[0] instanceof Connector ? selected[0] : undefined;
@@ -276,6 +378,7 @@ export default class Editor {
     // Flush the finished drag/transform as an explicit delta instead of
     // re-reading the entire runtime tree into the document.
     syncConnectors(this.app);
+    clearConnectorEmphasis(this.app);
     captureSelectedConnectorLabelOffsets(this.app);
     syncConnectorLabels(this.app);
     const { nodes, labels } = this.collectInteractionPatches();
@@ -408,6 +511,9 @@ export default class Editor {
   } = {}) {
     if (this.disposed || this.renderer.isProjecting) return;
     syncConnectors(this.app);
+    // Emphasis opacity is view-only; restore authored values before any readback.
+    clearConnectorEmphasis(this.app);
+    this.appliedEmphasisKey = undefined;
 
     if (options.syncConnectorLabels) {
       captureSelectedConnectorLabelOffsets(this.app);

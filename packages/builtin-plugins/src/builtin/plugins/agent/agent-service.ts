@@ -1,6 +1,5 @@
 import type Editor from "@leafer-flow/core/editor";
 import { ACTION_NAME } from "@leafer-flow/core/constants";
-import { refineConnectorRoutes } from "@leafer-flow/core/core/connector";
 import { getConfigError, type AgentConfig, isConfigValid } from "./agent-config";
 import { buildIntentCanvasSnapshot, getAgentTools, validateToolArguments } from "./agent-tools";
 import { requestChat, type ChatMessage, type ToolCall } from "./agent-client";
@@ -949,7 +948,6 @@ export class AgentService {
     const allToolCalls: ToolCallResult[] = [];
     let mutatedCanvas = false;
     let layoutGuard = false;
-    let refineRoutes = false;
     const affectedNodeIds = new Set<string>();
     let committedTransaction = false;
     let firstRound = true;
@@ -1041,7 +1039,6 @@ export class AgentService {
           mutatedCanvas ||= outcome.mutatedCanvas;
           if (outcome.result.success) {
             const name = toolCall.function.name;
-            if (CONNECTOR_ROUTING_TOOLS.has(name)) refineRoutes = true;
             if (AUTO_LAYOUT_TOOLS.has(name) || CONNECTOR_ROUTING_TOOLS.has(name)) {
               if (AUTO_LAYOUT_TOOLS.has(name)) layoutGuard = true;
               for (const id of collectAffectedNodeIds(toolCall.function.arguments, outcome.result)) {
@@ -1088,15 +1085,14 @@ export class AgentService {
       // whole document synchronously, which stalls the UI on long tool batches.
       if (committedTransaction) void this.editor.autoSave?.flush();
       // After a drawing turn, drop leftover selection and fit the view to the content.
-      if (mutatedCanvas) this.schedulePostTurnViewAdjustment(layoutGuard, [...affectedNodeIds], refineRoutes);
+      if (mutatedCanvas) this.schedulePostTurnViewAdjustment(layoutGuard, [...affectedNodeIds]);
     }
   }
 
-  /** Best-effort: auto-resolve layout conflicts, refine local routes, then fit the viewport. */
+  /** Best-effort: auto-resolve layout conflicts, then fit the viewport. */
   private schedulePostTurnViewAdjustment(
     guardLayout = false,
     affectedIds: string[] = [],
-    refineConnectors = false,
   ) {
     const schedule = typeof requestAnimationFrame === "function"
       ? (fn: () => void) => void requestAnimationFrame(fn)
@@ -1120,23 +1116,8 @@ export class AgentService {
           const nodeCount = Array.isArray(snapshot?.nodes) ? snapshot.nodes.length : 0;
           if (nodeCount > 0) void editor.commands?.execute?.(ACTION_NAME.VIEW_FIT);
         });
-        const refineLocalRoutes = () => {
-          if (!refineConnectors || affectedIds.length === 0 || !editor.app) return;
-          try {
-            const renderer = editor.renderer as { getNode?: (id: string) => unknown } | undefined;
-            const nodes = affectedIds
-              .map((id) => renderer?.getNode?.(id))
-              .filter((node): node is NonNullable<typeof node> => Boolean(node));
-            if (nodes.length > 0) {
-              refineConnectorRoutes(editor.app as never, { affectedNodes: nodes as never });
-            }
-          } catch {
-            // Route refinement is best-effort and must never break the chat flow.
-          }
-        };
         const fixLayout = guardLayout && affectedIds.length ? this.tools.get("fix_layout") : undefined;
         if (!fixLayout) {
-          refineLocalRoutes();
           fitView();
           return;
         }
@@ -1147,7 +1128,6 @@ export class AgentService {
           .finally(() => {
             editor.commitInteraction?.({ syncConnectorLabels: true });
             this.acknowledgedAnchor = readDocumentAnchor(this.editor);
-            refineLocalRoutes();
             fitView();
           });
       } catch {

@@ -1813,7 +1813,7 @@ test('connectors default to ink while explicit stroke and dash pattern overrides
   assert.equal(await setStyle.execute(editor, styleArgs), 'dashed');
 });
 
-test('agent refines local connector routes after a connector turn', async () => {
+test('agent turn does not run multi-pass connector refinement', async () => {
   const refineCalls = [];
   const connectorModule = {
     refineConnectorRoutes: (app, options) => {
@@ -1852,9 +1852,7 @@ test('agent refines local connector routes after a connector turn', async () => 
     : { content: '已连接', toolCalls: [] };
   await service.processMessage('连接 a 和 b');
   await new Promise(resolve => setTimeout(resolve, 30));
-  assert.equal(refineCalls.length, 1, 'connector turn triggers one bounded local refinement');
-  assert.equal(refineCalls[0].app, app);
-  assert.equal(refineCalls[0].options.affectedNodes.length, 2);
+  assert.equal(refineCalls.length, 0, 'simplified default routing skips multi-pass connector refinement');
 });
 
 test('history id extraction recognizes compact ids and ignores ordinary words', () => {
