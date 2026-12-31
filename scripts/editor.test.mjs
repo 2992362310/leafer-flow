@@ -536,6 +536,7 @@ test('delete filters non-document selections and clears the canvas selection', (
       }),
     },
     renderer: { getId: (node) => node["__id"] },
+    clearHoverState() { },
     documentCommands: {
       remove(ids) {
         removed = ids;
@@ -557,6 +558,7 @@ test('delete releases Leafer selection before destroying runtimes so viewport in
     app: { editor: { config: { selector: false }, list: [{ __id: 'node-1' }], cancel() { events.push('cancel'); } } },
     document: { snapshot: () => ({ nodes: [{ id: 'node-1', children: [] }], edges: [] }) },
     renderer: { getId: (node) => node['__id'] },
+    clearHoverState() { events.push('clearHover'); },
     documentCommands: {
       remove() {
         events.push('remove');
@@ -568,8 +570,37 @@ test('delete releases Leafer selection before destroying runtimes so viewport in
   const result = doDelete(editor);
   assert.equal(result.success, true);
   assert.equal(JSON.stringify(events[0]), '"cancel"', ' selection is released before runtime destruction');
-  assert.equal(events[1], 'remove');
+  assert.ok(events.indexOf('clearHover') > 0 && events.indexOf('clearHover') < events.indexOf('remove'),
+    ' hover/emphasis state is released before runtime destruction');
+  assert.equal(events.filter((event) => event === 'remove').length, 1);
   assert.equal(editor.app.editor.config.selector, true, ' selector is re-enabled for subsequent pan/zoom');
+});
+
+test('command delete shares the canonical deletion path and releases hover state', () => {
+  const deletion = loadModule('packages/core/src/action/do-delete.ts');
+  const { registerDocumentCommands } = loadModule('packages/core/src/action/document-commands.ts', {
+    './do-delete': deletion,
+  });
+  const commands = new Map();
+  const events = [];
+  const editor = {
+    commands: { register(command) { commands.set(command.id, command); } },
+    app: { editor: { list: [{ __id: 'node-1' }], cancel() { events.push('cancel'); } } },
+    document: { snapshot: () => ({ nodes: [{ id: 'node-1', children: [] }], edges: [] }) },
+    renderer: { getId: (node) => node['__id'] },
+    clearHoverState() { events.push('clearHover'); },
+    documentCommands: {
+      remove(ids) {
+        events.push('remove');
+        return ids.length;
+      },
+    },
+  };
+  registerDocumentCommands(editor);
+  const result = commands.get('document.elements.delete').run(editor, { ids: ['node-1', 'missing'] });
+  assert.equal(result.success, true);
+  assert.equal(JSON.stringify(events), JSON.stringify(['cancel', 'clearHover', 'remove', 'cancel', 'clearHover']),
+    ' command deletion follows the exact same release-before-destroy sequence as keyboard delete');
 });
 
 test('delete with no document-backed selection fails and clears stale selection', () => {
@@ -585,6 +616,7 @@ test('delete with no document-backed selection fails and clears stale selection'
     },
     document: { snapshot: () => ({ nodes: [], edges: [] }) },
     renderer: { getId: (node) => node["__id"] },
+    clearHoverState() { },
     documentCommands: {
       remove() {
         removed = true;
@@ -673,6 +705,7 @@ test('delete succeeds even when clearing a stale Leafer selection throws', () =>
     },
     document: { snapshot: () => ({ nodes: [{ id: 'node-1', children: [] }], edges: [] }) },
     renderer: { getId: (node) => node['__id'] },
+    clearHoverState() { },
     documentCommands: {
       remove(ids) { removed = ids; return ids.length; },
     },
@@ -695,6 +728,7 @@ test('delete surfaces the original command error in its failure message', () => 
     app: { editor: { list: [{ __id: 'node-1' }], cancel() { } } },
     document: { snapshot: () => ({ nodes: [{ id: 'node-1', children: [] }], edges: [] }) },
     renderer: { getId: (node) => node['__id'] },
+    clearHoverState() { },
     documentCommands: { remove() { throw new Error('projection failed'); } },
   };
   const originalError = console.error;
@@ -853,6 +887,7 @@ test('document delete command rejects unknown ids and clears stale selection', (
         edges: [{ id: 'edge-1' }],
       }),
     },
+    clearHoverState() { },
     documentCommands: {
       remove(ids) {
         removed = ids;

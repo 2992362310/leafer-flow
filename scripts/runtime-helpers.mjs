@@ -371,7 +371,13 @@ function createNodeProjection() {
   const routing = { invalidations: 0 };
   const { LeaferDocumentAdapter } = loadModule('packages/core/src/document/leafer-document-adapter.ts', {
     '../utils/selection': selection,
-    '../core/connector': { Connector, createConnector: () => new Connector(), invalidateConnectorRouting() { routing.invalidations++; } },
+    '../core/connector': {
+      Connector,
+      createConnector: () => new Connector(),
+      cancelPendingConnectorUpdates() { routing.cancelledUpdates = (routing.cancelledUpdates ?? 0) + 1; },
+      invalidateConnectorRouting() { routing.invalidations++; },
+    },
+    '../core/connector-emphasis': { clearConnectorEmphasis() { routing.emphasisClears = (routing.emphasisClears ?? 0) + 1; } },
     '../constants': { CUSTOM_DATA_PROP: '__flowCustomData' },
     '../core/group-selection': { normalizeAtomicGroups() { } },
     './image-filters': imageFilters,
@@ -521,6 +527,7 @@ function createEditor(options = {}) {
   const documentState = { settings: {} };
   const syncedSettings = [];
   let connectorSyncs = 0;
+  let clearedEmphasis = 0;
   let pendingConnectorSync = options.pendingConnectorSync ?? false;
   let beforeTransaction;
   const { ZOOM_LIMITS } = loadModule('packages/core/src/constants.ts');
@@ -545,7 +552,7 @@ function createEditor(options = {}) {
     },
     './core/connector-emphasis': {
       applyConnectorEmphasis() { },
-      clearConnectorEmphasis() { },
+      clearConnectorEmphasis() { clearedEmphasis++; },
     },
     './action/do-delete': { getSelectedDocumentIds: () => [] },
     './core/connector': {
@@ -553,6 +560,7 @@ function createEditor(options = {}) {
       onConnectorGeometryUpdated(handler) { geometryHandlers.add(handler); return () => geometryHandlers.delete(handler); },
       hasConnectors: () => options.hasConnectors ?? false,
       hasPendingConnectorSync: () => pendingConnectorSync,
+      cancelPendingConnectorUpdates() { },
       invalidateConnectorRouting() { pendingConnectorSync = true; },
       syncConnectors() { connectorSyncs++; pendingConnectorSync = false; },
     },
@@ -600,6 +608,7 @@ function createEditor(options = {}) {
   return {
     editor: new Editor(options.config ?? {}), app, disposed, geometryHandlers, documentState, syncedSettings,
     get connectorSyncs() { return connectorSyncs; },
+    get clearedEmphasis() { return clearedEmphasis; },
     markConnectorRoutingDirty() { pendingConnectorSync = true; },
     get beforeTransaction() { return beforeTransaction; },
     emitDocumentChange(change = { origin: 'command', label: 'test', revision: 1 }) {

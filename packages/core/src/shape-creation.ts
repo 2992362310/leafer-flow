@@ -207,7 +207,7 @@ export function createDocumentConnector(spec: ShapeCreationSpec): DocumentEdge |
       routeType: "orthogonal",
       endArrow: "arrow",
       stroke: WHITEBOARD.inkMuted,
-      strokeWidth: WHITEBOARD.strokeWidth,
+      strokeWidth: WHITEBOARD.connectorStrokeWidth,
       opacity: 1,
     },
   };

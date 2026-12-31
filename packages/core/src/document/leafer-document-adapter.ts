@@ -1,5 +1,6 @@
 import type { App, IUI } from "leafer";
-import { Connector, createConnector, invalidateConnectorRouting } from "../core/connector";
+import { cancelPendingConnectorUpdates, Connector, createConnector, invalidateConnectorRouting } from "../core/connector";
+import { clearConnectorEmphasis } from "../core/connector-emphasis";
 import { CUSTOM_DATA_PROP } from "../constants";
 import { normalizeAtomicGroups } from "../core/group-selection";
 import { INTERNAL_SIMULATE_TAG, isInternalEditorElement } from "../utils/selection";
@@ -120,6 +121,11 @@ export class LeaferDocumentAdapter {
             }
         };
         return visit(this.app.tree.children as IUI[]);
+    }
+
+    /** Document-node children only (visual sub-elements must not inherit emphasis opacity). */
+    getDocumentChildren(node: IUI): IUI[] {
+        return this.documentChildren(node);
     }
 
     getId(node: IUI): string {
@@ -287,7 +293,11 @@ export class LeaferDocumentAdapter {
                     console.error("Incremental document patch failed; rebuilding", error);
                 }
             }
-            this.renderFull(document);
+            const isDeletion = !!previous && (
+                previous.nodes.length > document.nodes.length
+                || previous.edges.length > document.edges.length
+            );
+            this.renderFull(document, isDeletion);
         } catch (error) {
             // A failed projection may have partially cleared or mutated the Leafer tree.
             // Invalidate the rendered baseline so DocumentStore's rollback to the previous
@@ -321,7 +331,6 @@ export class LeaferDocumentAdapter {
         const nextNodes = nextMaps.nodes;
         const parents = nextMaps.parents;
         const depths = nextMaps.depths;
-        const prevDepths = prevMaps.depths;
         const prevEdges = prevMaps.edges;
         const nextEdges = nextMaps.edges;
 
@@ -344,13 +353,13 @@ export class LeaferDocumentAdapter {
             .filter((node) => !prevNodes.has(node.id))
             .sort((a, b) => (depths.get(a.id) ?? 0) - (depths.get(b.id) ?? 0));
         const addedIds = new Set(addedNodes.map((node) => node.id));
-        const removedNodes = [...prevNodes.values()]
-            .filter((node) => !nextNodes.has(node.id))
-            .sort((a, b) => (prevDepths.get(b.id) ?? 0) - (prevDepths.get(a.id) ?? 0));
-        // Attaching/detaching connector labels has lifecycle side effects; rebuild for those cases.
-        if ([...addedNodes, ...removedNodes].some((node) => node.label)) return false;
         const addedEdges = [...nextEdges.values()].filter((edge) => !prevEdges.has(edge.id));
         const removedEdges = [...prevEdges.values()].filter((edge) => !nextEdges.has(edge.id));
+        // Deletions take one deterministic path (renderFull); incremental patching
+        // only handles inserts, updates and reordering so no removed runtime,
+        // connector label binding or editor selection handle can survive a delete.
+        const hasRemovedNodes = [...prevNodes.keys()].some((id) => !nextNodes.has(id));
+        if (removedEdges.length || hasRemovedNodes || addedNodes.some((node) => node.label)) return false;
         const changedEdges = [...nextEdges.values()].filter((edge) => {
             const before = prevEdges.get(edge.id);
             return before !== undefined && !this.edgeEqual(before, edge);
@@ -370,11 +379,6 @@ export class LeaferDocumentAdapter {
 
         this.projecting = true;
         try {
-            if (removedEdges.length || removedNodes.length) this.app.editor?.cancel();
-            removedEdges.forEach((edge) => this.removeRuntime(edge.id));
-            removedNodes.forEach((node) => this.removeRuntime(node.id));
-            invalidateConnectorRouting(this.app);
-
             for (const node of addedNodes) {
                 const parentId = parents.get(node.id);
                 const parent = parentId ? runtimes.get(parentId) : this.app.tree;
@@ -486,17 +490,6 @@ export class LeaferDocumentAdapter {
         if (!runtime) return undefined;
         this.bindNode(node, runtime, nodes);
         return runtime;
-    }
-
-    private removeRuntime(id: string) {
-        const runtime = this.runtimeById.get(id);
-        if (!runtime) return;
-        if (!runtime.destroyed) {
-            (runtime as IUI & { remove?(): void }).remove?.();
-            runtime.destroy();
-        }
-        this.runtimeById.delete(id);
-        this.connectorById.delete(id);
     }
 
     private runtimeResolver(nodes: Map<string, IUI>) {
@@ -620,14 +613,20 @@ export class LeaferDocumentAdapter {
         }
     }
 
-    private renderFull(document: EditorDocument) {
+    private renderFull(document: EditorDocument, clearSelection = false) {
         this.projecting = true;
         // Clearing the tree invalidates the previous rendered baseline before any rebuild work.
         this.lastRendered = undefined;
         this.lastKeyedMaps = undefined;
-        const selection = (this.app.editor?.list as IUI[] ?? []).map((node) => this.ids.get(node));
+        const selection = clearSelection
+            ? []
+            : (this.app.editor?.list as IUI[] ?? []).map((node) => this.ids.get(node));
         try {
             this.app.editor?.cancel();
+            const editor = this.app.editor as typeof this.app.editor & { hoverTarget?: IUI | null } | undefined;
+            if (editor) editor.hoverTarget = undefined;
+            cancelPendingConnectorUpdates(this.app);
+            clearConnectorEmphasis(this.app);
             this.app.tree.clear();
             invalidateConnectorRouting(this.app);
             this.runtimeById.clear();
@@ -667,6 +666,7 @@ export class LeaferDocumentAdapter {
     }
 
     private documentChildren(node: IUI): IUI[] {
+        if (node instanceof Connector) return [];
         return this.children(node).filter((child) => {
             if (this.visualChildren.has(child)) return false;
             const attrs = child as unknown as Record<string, unknown>;

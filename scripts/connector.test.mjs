@@ -964,3 +964,66 @@ test('connector sync version stays idle across stable frames until topology chan
   connector.syncConnectors(app);
   assert.equal(connector.hasPendingConnectorSync(), false);
 });
+
+test('emphasis applies only to document runtimes and accent-strokes focused lineage wires', () => {
+  const emphasis = loadModule('packages/core/src/core/connector-emphasis.ts', {
+    './connector': { Connector: function Connector() { } },
+    './whiteboard-palette': { WHITEBOARD: { accent: '#a44a2a', connectorStrokeWidth: 1.25 } },
+    '../utils/selection': { isInternalEditorElement: node => node.tag === 'SimulateElement' },
+  });
+  const whiteboard = loadModule('packages/core/src/core/whiteboard-palette.ts');
+  const edges = [
+    { id: 'e1', from: { nodeId: 'a' }, to: { nodeId: 'b' } },
+    { id: 'e2', from: { nodeId: 'c' }, to: { nodeId: 'd' } },
+  ];
+  const index = {
+    getEdgeIdsForNode: id => (id === 'a' || id === 'b' ? ['e1'] : id === 'c' || id === 'd' ? ['e2'] : []),
+    getEdge: id => edges.find(edge => edge.id === id),
+    getNode: id => (id === 'label-e1' ? { node: { label: { edgeId: 'e1' } } } : undefined),
+  };
+  const makeNode = (id, extras = {}) => ({ id, tag: 'Group', opacity: 1, children: [{ id: `${id}-visual`, opacity: 1, strokeWidth: 1.9 }], ...extras });
+  const makeConnector = id => ({
+    id, tag: 'Connector', opacity: 1, children: [],
+    wire: { stroke: '#1f1d1a', strokeWidth: 1.25 },
+  });
+  const a = makeNode('a');
+  const b = makeNode('b');
+  const c = makeNode('c');
+  const e1 = makeConnector('e1');
+  const e2 = makeConnector('e2');
+  const label = makeNode('label-e1');
+  const app = { tree: { children: [a, b, c, e1, e2, label] } };
+  const renderer = {
+    getId: element => element.id,
+    getDocumentChildren: element => element.documentChildren ?? [],
+  };
+  const byId = id => app.tree.children.find(element => element.id === id);
+
+  emphasis.applyConnectorEmphasis(app, renderer, index, { focusId: 'a' });
+  assert.equal(a.opacity, 1, ' focused node stays solid');
+  assert.equal(a.children[0].opacity, 1, ' visual sub-elements never inherit a second opacity factor');
+  assert.equal(c.opacity, emphasis.EMPHASIS_OPACITY.unfocusedNode, ' unrelated node fades');
+  assert.equal(c.children[0].opacity, 1, ' visual sub-elements of faded nodes stay at authored opacity');
+  assert.equal(e1.opacity, emphasis.EMPHASIS_OPACITY.focusConnector);
+  assert.equal(e1.wire.stroke, whiteboard.WHITEBOARD.accent, ' focused wire switches to accent ink');
+  assert.equal(e1.wire.strokeWidth, emphasis.FOCUS_CONNECTOR_STROKE_WIDTH ?? 2.25);
+  assert.equal(e2.opacity, emphasis.EMPHASIS_OPACITY.unfocusedConnector);
+  assert.equal(e2.wire.stroke, '#1f1d1a', ' unfocused wire keeps its authored stroke');
+  assert.equal(label.opacity, emphasis.EMPHASIS_OPACITY.focusNode, ' connector label follows its edge lineage');
+
+  emphasis.clearConnectorEmphasis(app);
+  assert.equal(c.opacity, 1, ' clear restores authored opacity');
+  assert.equal(e1.wire.stroke, '#1f1d1a', ' clear restores authored wire stroke');
+  assert.equal(e1.wire.strokeWidth, 1.25, ' clear restores authored wire width');
+
+  assert.deepEqual([...emphasis.computeLineage(index, 'e1').nodes].sort(), ['a', 'b'], ' hovering a connector highlights both endpoints');
+  assert.deepEqual([...emphasis.computeLineage(index, 'e1').edges], ['e1']);
+});
+
+test('node ink is heavier than connector ink so elements stand out above wires', () => {
+  const whiteboard = loadModule('packages/core/src/core/whiteboard-palette.ts');
+  assert.ok(whiteboard.WHITEBOARD.strokeWidth > whiteboard.WHITEBOARD.connectorStrokeWidth,
+    ' node stroke must outweigh connector stroke');
+  assert.ok(whiteboard.WHITEBOARD.nodeShadow && whiteboard.WHITEBOARD.nodeShadow.blur > 0,
+    ' nodes carry a subtle paper lift');
+});

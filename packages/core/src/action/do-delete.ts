@@ -48,7 +48,10 @@ function describeError(error: unknown): string {
 export function getSelectedDocumentIds(editor: Editor): string[] {
   const list = (editor.app.editor.list ?? []) as IUI[];
   if (!list.length) return [];
-  const knownIds = getDocumentIds(editor.document.snapshot());
+  const index = editor.document.index;
+  const knownIds = index
+    ? new Set([...index.getNodeMap().keys(), ...index.getEdgeMap().keys()])
+    : getDocumentIds(editor.document.snapshot());
   return Array.from(new Set(
     list
       .map((element) => editor.renderer.getId(element))
@@ -65,41 +68,47 @@ export function tryClearEditorSelection(editor: Editor) {
   }
 }
 
-export function doDelete(editor: Editor): { success: boolean; message: string } {
+/**
+ * Single canonical deletion entry for both keyboard/menu actions and commands.
+ *
+ * Every deletion follows the same order:
+ * 1. Resolve stable document IDs before touching the runtime tree.
+ * 2. Release Leafer selection, hover state and emphasis opacity while runtimes
+ *    are still alive (EditBox / endpoint handles / hover stroker must never
+ *    outlive their target).
+ * 3. Commit the cascade removal to DocumentStore (the only mutation point).
+ * 4. Clear any residual selection state and restore the selector.
+ */
+export function deleteDocumentElements(
+  editor: Editor,
+  ids?: readonly string[],
+): { success: boolean; message: string; count: number } {
   try {
-    const ids = getSelectedDocumentIds(editor);
-    if (!ids.length) {
+    const resolved = ids ? Array.from(new Set(ids.filter(Boolean))) : getSelectedDocumentIds(editor);
+    if (!resolved.length) {
       tryClearEditorSelection(editor);
-      return {
-        success: false,
-        message: "未选择元素",
-      };
+      return { success: false, message: "未选择元素", count: 0 };
     }
 
-    // Release Leafer's editor selection before destroying runtimes; otherwise
-    // EditBox / endpoint handles can keep references to destroyed connectors
-    // and block subsequent canvas interaction (wheel zoom, viewport drag).
     tryClearEditorSelection(editor);
-    const count = editor.documentCommands.remove(ids);
+    editor.clearHoverState();
+    const count = editor.documentCommands.remove(resolved);
     tryClearEditorSelection(editor);
+    editor.clearHoverState();
     if (editor.app.editor?.config) editor.app.editor.config.selector = true;
     if (count === 0) {
-      return {
-        success: false,
-        message: "未选择元素",
-      };
+      return { success: false, message: "未找到可删除元素", count: 0 };
     }
 
-    return {
-      success: true,
-      message: `已删除 ${count} 个元素`,
-    };
+    return { success: true, message: `已删除 ${count} 个元素`, count };
   } catch (error) {
     console.error("执行删除操作时发生错误", error);
     tryClearEditorSelection(editor);
-    return {
-      success: false,
-      message: `删除操作失败: ${describeError(error)}`,
-    };
+    return { success: false, message: `删除操作失败: ${describeError(error)}`, count: 0 };
   }
+}
+
+export function doDelete(editor: Editor): { success: boolean; message: string } {
+  const { success, message } = deleteDocumentElements(editor);
+  return { success, message };
 }

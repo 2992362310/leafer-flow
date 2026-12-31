@@ -2,31 +2,36 @@ import type { App, IUI } from "leafer";
 import type { DocumentEdge } from "../document/model";
 import { Connector } from "./connector";
 import { isInternalEditorElement } from "../utils/selection";
+import { WHITEBOARD } from "./whiteboard-palette";
 
 export type ConnectorEmphasisMode = "dynamic" | "all";
 
 /** Opacity levels for the quiet-by-default, lineage-on-focus display model. */
 export const EMPHASIS_OPACITY = {
-  idleConnector: 0.32,
+  idleConnector: 0.28,
   idleNode: 1,
   importantConnector: 0.55,
-  dimNode: 0.72,
+  dimNode: 0.8,
   focusNode: 1,
-  focusConnector: 0.95,
-  unfocusedNode: 0.24,
+  focusConnector: 1,
+  unfocusedNode: 0.26,
   unfocusedConnector: 0.08,
 } as const;
+
+const FOCUS_CONNECTOR_STROKE_WIDTH = 2.25;
 
 export interface EmphasisIndex {
   getEdgeIdsForNode(id: string): readonly string[];
   getEdge(id: string): DocumentEdge | undefined;
+  getNode?(id: string): { node?: { label?: { edgeId: string } } } | undefined;
   /** Document ids explicitly marked as primary (selected or flagged in data). */
   getImportantNodeIds?(): readonly string[];
 }
 
 export interface EmphasisRenderer {
   getId(element: IUI): string;
-  getNode?(id: string): IUI | undefined;
+  /** Document-node children only; visual sub-elements must never receive emphasis opacity. */
+  getDocumentChildren?(element: IUI): IUI[];
   getConnector?(id: string): Connector | undefined;
 }
 
@@ -40,10 +45,8 @@ export interface EmphasisOptions {
   maxNodes?: number;
 }
 
-type EmphasisState = {
-  originals: Map<IUI, number>;
-  applied: Map<IUI, number>;
-};
+type Snapshot = { opacity?: unknown; stroke?: unknown; strokeWidth?: unknown };
+type EmphasisState = { originals: Map<IUI, Snapshot>; applied: Map<IUI, Snapshot> };
 const states = new WeakMap<App, EmphasisState>();
 
 function endpointNodeId(endpoint: DocumentEdge["from"]): string | undefined {
@@ -52,7 +55,7 @@ function endpointNodeId(endpoint: DocumentEdge["from"]): string | undefined {
 
 /**
  * Bidirectional BFS along document edges: returns every element on the
- * upstream/downstream lineage of `startId` within bounded depth and size.
+ * upstream/downstream lineage of `startId` (node OR edge) within bounded depth and size.
  */
 export function computeLineage(
   index: EmphasisIndex,
@@ -60,9 +63,22 @@ export function computeLineage(
   maxDepth = 4,
   maxNodes = 64,
 ): { nodes: Set<string>; edges: Set<string> } {
-  const nodes = new Set<string>([startId]);
+  const nodes = new Set<string>();
   const edges = new Set<string>();
-  const queue: Array<{ id: string; depth: number }> = [{ id: startId, depth: 0 }];
+  const queue: Array<{ id: string; depth: number }> = [];
+  const startEdge = index.getEdge(startId);
+  if (startEdge) {
+    edges.add(startId);
+    for (const next of [endpointNodeId(startEdge.from), endpointNodeId(startEdge.to)]) {
+      if (next && !nodes.has(next) && nodes.size < maxNodes) {
+        nodes.add(next);
+        queue.push({ id: next, depth: 0 });
+      }
+    }
+  } else {
+    nodes.add(startId);
+    queue.push({ id: startId, depth: 0 });
+  }
   for (let head = 0; head < queue.length && nodes.size < maxNodes; head++) {
     const { id, depth } = queue[head];
     if (depth >= maxDepth) continue;
@@ -81,33 +97,53 @@ export function computeLineage(
   return { nodes, edges };
 }
 
-function setOpacity(state: EmphasisState, element: IUI, target: number) {
-  if (!state.originals.has(element)) {
-    state.originals.set(element, typeof element.opacity === "number" ? element.opacity : 1);
+function remember(state: EmphasisState, element: IUI, key: keyof Snapshot): unknown {
+  let snap = state.originals.get(element);
+  if (!snap) {
+    snap = {};
+    state.originals.set(element, snap);
   }
-  const base = state.originals.get(element)!;
-  // Emphasis only fades; it never brightens an element past its authored opacity.
-  const next = Math.min(base, target);
-  if (state.applied.get(element) === next) return;
-  element.opacity = next;
-  state.applied.set(element, next);
+  if (snap[key] === undefined) {
+    snap[key] = (element as unknown as Record<string, unknown>)[key];
+  }
+  return snap[key];
 }
 
-/** Restore every runtime opacity touched by emphasis. Call before interaction readback. */
+function setStyle(state: EmphasisState, element: IUI, key: keyof Snapshot, value: unknown) {
+  if (value === undefined || element.destroyed) return;
+  const base = remember(state, element, key);
+  // Emphasis only fades opacity; stroke overrides apply only to focused lineage wires.
+  const next = key === "opacity"
+    ? Math.min(typeof base === "number" ? base : 1, value as number)
+    : value;
+  const applied = state.applied.get(element) ?? {};
+  if (Object.is(applied[key], next)) return;
+  (element as unknown as Record<string, unknown>)[key] = next;
+  applied[key] = next;
+  state.applied.set(element, applied);
+}
+
+/** Restore every runtime opacity/stroke touched by emphasis. Call before interaction readback. */
 export function clearConnectorEmphasis(app: App) {
   const state = states.get(app);
   if (!state) return;
   for (const [element, original] of state.originals) {
-    if (!element.destroyed && element.opacity !== original) element.opacity = original;
+    if (element.destroyed) continue;
+    const target = element as unknown as Record<string, unknown>;
+    for (const key of ["opacity", "stroke", "strokeWidth"] as const) {
+      if (original[key] !== undefined && !Object.is(target[key], original[key])) {
+        target[key] = original[key];
+      }
+    }
   }
   state.originals.clear();
   state.applied.clear();
 }
 
 /**
- * Apply the dynamic display model to the runtime tree:
+ * Apply the dynamic display model to document runtimes only:
  * - `all`: authored opacity everywhere (wire inspection / editing mode)
- * - focus: highlight the hovered/selected element's lineage, fade everything else
+ * - focus: highlight the hovered/selected element's lineage in accent ink, fade everything else
  * - normal: quiet connectors, emphasize marked/selected nodes
  */
 export function applyConnectorEmphasis(
@@ -133,23 +169,34 @@ export function applyConnectorEmphasis(
       if (isInternalEditorElement(element)) continue;
       const id = renderer.getId(element);
       const isConnector = element instanceof Connector || (id !== undefined && Boolean(index.getEdge(id)));
+      const labelEdgeId = !isConnector && id ? index.getNode?.(id)?.node?.label?.edgeId : undefined;
+      const wire = isConnector ? (element as unknown as { wire?: IUI }).wire : undefined;
       if (id) {
         if (lineage) {
-          setOpacity(state, element, isConnector
-            ? (lineage.edges.has(id) ? EMPHASIS_OPACITY.focusConnector : EMPHASIS_OPACITY.unfocusedConnector)
-            : (lineage.nodes.has(id) ? EMPHASIS_OPACITY.focusNode : EMPHASIS_OPACITY.unfocusedNode));
+          if (isConnector) {
+            const focused = lineage.edges.has(id);
+            setStyle(state, element, "opacity", focused ? EMPHASIS_OPACITY.focusConnector : EMPHASIS_OPACITY.unfocusedConnector);
+            if (focused && wire) {
+              setStyle(state, wire, "stroke", WHITEBOARD.accent);
+              const baseWidth = typeof wire.strokeWidth === "number" ? wire.strokeWidth : WHITEBOARD.connectorStrokeWidth;
+              setStyle(state, wire, "strokeWidth", Math.max(baseWidth, FOCUS_CONNECTOR_STROKE_WIDTH));
+            }
+          } else {
+            const focused = lineage.nodes.has(id) || (labelEdgeId !== undefined && lineage.edges.has(labelEdgeId));
+            setStyle(state, element, "opacity", focused ? EMPHASIS_OPACITY.focusNode : EMPHASIS_OPACITY.unfocusedNode);
+          }
         } else if (isConnector) {
-          setOpacity(state, element, primaryIds.size > 0
+          setStyle(state, element, "opacity", primaryIds.size > 0
             ? EMPHASIS_OPACITY.importantConnector
             : EMPHASIS_OPACITY.idleConnector);
         } else {
-          setOpacity(state, element, primaryIds.size > 0 && !primaryIds.has(id)
+          setStyle(state, element, "opacity", primaryIds.size > 0 && !primaryIds.has(id)
             ? EMPHASIS_OPACITY.dimNode
             : EMPHASIS_OPACITY.idleNode);
         }
       }
-      const children = (element as IUI & { children?: IUI[] }).children;
-      if (children) visit(children);
+      const children = renderer.getDocumentChildren?.(element);
+      if (children?.length) visit(children);
     }
   };
   visit(app.tree.children as IUI[] | undefined);

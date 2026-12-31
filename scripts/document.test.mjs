@@ -490,8 +490,9 @@ test('keyed render adds, removes and reorders nodes without rebuilding survivors
   assert.deepEqual(app.tree.children.map(child => adapter.getId(child)), ['c', 'a', 'b']);
 
   adapter.render(makeDoc([node('a'), node('b', 30)]));
-  assert.equal(adapter.getNode('a'), a, 'existing node survives delete');
+  assert.notEqual(adapter.getNode('a'), a, 'deletion rebuilds deterministically instead of incremental patching');
   assert.equal(adapter.getNode('c'), undefined, 'deleted node is detached');
+  assert.deepEqual(app.tree.children.map(child => adapter.getId(child)), ['a', 'b']);
 });
 
 test('keyed render adds, updates and removes connectors in place', () => {

@@ -9,7 +9,12 @@ export const WHITEBOARD = {
   ink: "#1f1d1a",
   inkMuted: "#57534c",
   accent: "#a44a2a",
-  strokeWidth: 1.25,
+  /** Heavier node ink so elements read clearly above connector lines. */
+  strokeWidth: 1.9,
+  /** Lighter, quieter connector ink. */
+  connectorStrokeWidth: 1.25,
+  /** Subtle paper lift applied to composite flow node shapes. */
+  nodeShadow: { color: "rgba(31, 29, 26, 0.10)", blur: 6, offsetX: 0, offsetY: 2 },
   families: {
     neutral: { fill: "#ffffff", stroke: "#1f1d1a" },
     terracotta: { fill: "#ffffff", stroke: "#a44a2a" },

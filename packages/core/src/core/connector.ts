@@ -132,6 +132,7 @@ const ROUTE_AREA_MARGIN = 32;
 const DEFAULT_PADDING = ROUTE_MIN_CLEARANCE;
 const DEFAULT_MARGIN = 0;
 const DEFAULT_CORNER_RADIUS = 10;
+const DEFAULT_CONNECTOR_STROKE_WIDTH = 1.25;
 const HANDLE_SIZE = 12;
 /** Dash pattern applied when a route cannot avoid crossing an element. */
 const CROSSING_DASH_PATTERN = [6, 4];
@@ -262,6 +263,22 @@ export function invalidateConnectorRouting(app: App) {
   }
 }
 
+/** Drop queued connector updates for an app whose runtime tree is being rebuilt. */
+export function cancelPendingConnectorUpdates(app: App) {
+  const pending = pendingConnectorUpdates.get(app);
+  if (!pending) return;
+  for (const run of [...pending]) {
+    const cancel = (run as unknown as { cancel?: () => void }).cancel;
+    cancel?.();
+  }
+  pending.clear();
+  pendingConnectorUpdates.delete(app);
+  if (!pendingConnectorUpdates.size && scheduledConnectorFrame !== undefined) {
+    if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(scheduledConnectorFrame);
+    scheduledConnectorFrame = undefined;
+  }
+}
+
 function pruneStaleRoutingData(data: SharedRoutingData) {
   data.nodes = data.nodes.filter(({ node }) => !(node as IUI & { destroyed?: boolean }).destroyed);
   data.routes = data.routes.filter(({ connector }) => !connector.isDisposed());
@@ -388,7 +405,7 @@ export class Connector extends Group {
       editable: true,
       hittable: true,
       stroke: options.stroke || "#1f1d1a",
-      strokeWidth: options.strokeWidth ?? 2,
+      strokeWidth: options.strokeWidth ?? DEFAULT_CONNECTOR_STROKE_WIDTH,
       dashPattern: options.dashPattern,
       startArrow: options.startArrow,
       endArrow: options.endArrow,
@@ -403,8 +420,8 @@ export class Connector extends Group {
       name: "连接线命中区",
       path: "M 0 0",
       fill: "transparent",
-      stroke: "rgba(39, 139, 254, 0.001)",
-      strokeWidth: Math.max((this.options.strokeWidth ?? 2) + 10, 12),
+      stroke: "rgba(31, 29, 26, 0.001)",
+      strokeWidth: Math.max((this.options.strokeWidth ?? DEFAULT_CONNECTOR_STROKE_WIDTH) + 10, 12),
       editable: false,
       hittable: true,
     });
@@ -412,7 +429,7 @@ export class Connector extends Group {
       name: "连接线主体",
       fill: "transparent",
       stroke: this.options.stroke || "#1f1d1a",
-      strokeWidth: this.options.strokeWidth ?? 2,
+      strokeWidth: this.options.strokeWidth ?? DEFAULT_CONNECTOR_STROKE_WIDTH,
       dashPattern: this.options.dashPattern,
       startArrow: this.options.startArrow,
       endArrow: this.options.endArrow,
@@ -580,7 +597,7 @@ export class Connector extends Group {
       opt1: cloneTargetOption(this.options.opt1),
       opt2: cloneTargetOption(this.options.opt2),
       stroke: this.wire.stroke as string | undefined,
-      strokeWidth: getNumericProperty(this.wire, "strokeWidth", this.options.strokeWidth ?? 2),
+      strokeWidth: getNumericProperty(this.wire, "strokeWidth", this.options.strokeWidth ?? DEFAULT_CONNECTOR_STROKE_WIDTH),
       dashPattern: this.userDashPattern ? [...this.userDashPattern] : undefined,
       startArrow: this.wire.startArrow,
       endArrow: this.wire.endArrow,
@@ -920,6 +937,7 @@ export class Connector extends Group {
       this.updateScheduled = false;
       this.cancelScheduled = undefined;
     };
+    (run as unknown as { cancel?: () => void }).cancel = this.cancelScheduled;
     pending.add(run);
     if (scheduledConnectorFrame === undefined) {
       scheduledConnectorFrame = requestAnimationFrame(() => {
@@ -1180,7 +1198,7 @@ export class Connector extends Group {
     this.wire.dashPattern = this.routeCrossing ? CROSSING_DASH_PATTERN : this.userDashPattern;
     this.wire.startArrow = style.startArrow as never;
     this.wire.endArrow = style.endArrow as never;
-    this.hitArea.strokeWidth = Math.max(getNumericProperty(this.wire, "strokeWidth", 2) + 10, 12);
+    this.hitArea.strokeWidth = Math.max(getNumericProperty(this.wire, "strokeWidth", DEFAULT_CONNECTOR_STROKE_WIDTH) + 10, 12);
   }
 
   private positionHandles(from: IPointData, to: IPointData) {

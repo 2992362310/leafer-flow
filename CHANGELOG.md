@@ -32,6 +32,9 @@
 
 ### Fixed
 
+- **删除链路统一为单一确定性路径**：此前手动删除（`doDelete`）与命令删除（`document.elements.delete`）走两套选区清理时序，`keyedPatch` 在删除分支里还要处理 `app.editor.cancel()`、连线标签解绑、局部顺序调整等副作用，任一环节残留都会造成删除报错、选区/悬停句柄指向已销毁运行时或后续缩放平移失效。现统一由 `deleteDocumentElements()` 承担全部删除入口：先从文档索引解析稳定 ID，再在运行时仍存活时释放 Leafer 选区、悬停目标与强调透明度，最后只经 `DocumentCommands.remove()` 一次提交；投影层对任何删除一律走 `renderFull()`，先取消排队中的连线更新、清空强调状态、清选区与路由缓存，再重建运行时树且不恢复已删节点的选区。补回归测试覆盖两入口同序、悬停/排队更新/强调释放与删除后空选区。
+- **鼠标悬停关联脉络高亮真正生效**：此前 `applyConnectorEmphasis()` 递归遍历了视觉子元素与连线内部 `wire`，`getId()` 为这些无文档 ID 的元素生成随机 ID，使它们全部落入「非脉络」淡化档；Leafer 的父子透明度相乘后，被高亮节点的文字/图形与高亮连线反而一起被压暗，看起来像没有高亮。现只遍历 `getDocumentChildren()` 返回的文档节点（跳过视觉子元素与连线内部子件），连线标签跟随所属边归类，悬停连线也能从两端扩展脉络，并给聚焦脉络连线换上单一赭石描边与加粗线宽；`Editor` 的强调缓存键加入文档 revision，保证删除/重建后新运行时重新应用强调。
+- **节点比连线更突出**：`WHITEBOARD.strokeWidth` 提到 1.9px 并给复合流程节点加轻落影，连线默认线宽降为 1.25px、常态透明度 0.28，节点白底墨线在纸面上形成明确层次，聚焦脉络再以赭石色点亮。
 - **删除带连线元素后画布无法缩放/平移**：`doDelete` 原先在销毁运行时元素之后才清理 Leafer 选区，`keyedPatch` 删除连线/节点时也没有先调用 `app.editor.cancel()`，被选中的连线端点手柄会残留指向已销毁运行时的引用，阻断后续视口交互。现改为先释放选区再删除、恢复 `editor.config.selector`，并让 `connector-emphasis` 跳过 `SimulateElement` 等内部辅助元素、在 hover 元素被删后清除失效焦点，避免整张画布被淡化为不可用状态。
 - **删除带连线元素后画布卡死**：`Editor` 在 `render.end` 上每帧无条件调用 `syncConnectors()`，而 `Connector.update()` 每帧重写 `wire.points` 又触发下一次 `render.end`，形成「全量连线 A* 重算」的持续渲染环；删除带连线元素时路由缓存失效叠加后 CPU 被打满。现引入 `routingDirtyVersion` / `hasPendingConnectorSync()`，只在真实几何或拓扑变化后由 `render.end` 同步一次，稳定帧完全空转；批内多次 `Connector.destroy()` 只标记 `stale` 并在下次读取时延迟去重清理，避免 O(n²) 扫描。补两条回归测试。
 - **画布出现两套背景斑点**：CSS `.leafer-canvas-surface` 的点阵底此前已移除，但内置 `canvas-dot-matrix` 插件仍 `enabledByDefault: true` 并创建 `DotMatrix` overlay；同时旧 profile 的 `localStorage` 启用列表中仍保存该插件 ID。现将插件默认关闭，并在 `getEnabledPluginIds()` 中加一次性迁移清除旧启用项（用户之后仍可在插件市场手动开启），回归测试覆盖默认值、迁移与重新启用。

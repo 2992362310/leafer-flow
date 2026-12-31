@@ -4,6 +4,7 @@ import type { ElementStatePatch, LayerOrderAction, ElementPlacement, AlignAction
 import type { PresentationPatch } from "../document/commands";
 import {
   clearEditorSelection,
+  deleteDocumentElements,
   getDocumentEdgeIds,
   getDocumentIds,
   getDocumentNodeIds,
@@ -300,12 +301,7 @@ export function registerDocumentCommands(editor: Editor) {
         clearEditorSelection(editor);
         return { success: false, message: "未找到可删除元素" };
       }
-      const count = editor.documentCommands.remove(ids);
-      clearEditorSelection(editor);
-      return {
-        success: count > 0,
-        message: count > 0 ? `Deleted ${count} elements` : "未找到可删除元素",
-      };
+      return deleteDocumentElements(editor, ids);
     },
   });
   editor.commands.register<{ ids: string[] }>({

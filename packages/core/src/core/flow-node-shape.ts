@@ -90,6 +90,7 @@ export function createFlowNodeShape(kind: FlowNodeKind, style: FlowNodeShapeStyl
     stroke: style.stroke ?? WHITEBOARD.inkMuted,
     strokeWidth: style.strokeWidth ?? WHITEBOARD.strokeWidth,
     opacity: style.opacity ?? 1,
+    shadow: WHITEBOARD.nodeShadow,
   };
 
   let shape: IUI;

@@ -273,10 +273,12 @@ export default class Editor {
     const onSelectEmphasis = () => this.scheduleConnectorEmphasis();
     app.tree.on("pointer.over", onPointerOver);
     app.tree.on("pointer.out", onPointerOut);
+    app.tree.on("pointer.leave", onPointerOut);
     editor.on("editor.select", onSelectEmphasis);
     this.cleanups.push(
       () => app.tree.off("pointer.over", onPointerOver),
       () => app.tree.off("pointer.out", onPointerOut),
+      () => app.tree.off("pointer.leave", onPointerOut),
       () => editor.off("editor.select", onSelectEmphasis),
     );
     editor.on("innerEditor.close", textEditClose);
@@ -309,6 +311,19 @@ export default class Editor {
 
   getConnectorEmphasisMode(): ConnectorEmphasisMode {
     return this.connectorEmphasisMode;
+  }
+
+  /** Release pointer/selection emphasis state before runtimes are destroyed. */
+  clearHoverState() {
+    this.hoveredDocumentId = undefined;
+    this.appliedEmphasisKey = undefined;
+    if (this.emphasisFrame !== undefined && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.emphasisFrame);
+    }
+    this.emphasisFrame = undefined;
+    clearConnectorEmphasis(this.app);
+    const editor = this.app.editor as typeof this.app.editor & { hoverTarget?: IUI | null } | undefined;
+    if (editor) editor.hoverTarget = undefined;
   }
 
   private resolveDocumentIdFromElement(element?: IUI): string | undefined {
@@ -356,11 +371,17 @@ export default class Editor {
     }
     const importantIds = [...new Set([...selectedIds, ...markedIds])];
     const focusId = this.hoveredDocumentId ?? (selectedIds.length === 1 ? selectedIds[0] : undefined);
-    const key = `dynamic|${focusId ?? ""}|${importantIds.join(",")}`;
+    // Include revision so full rebuilds (deletes, loads, history) reapply emphasis
+    // to freshly created runtimes even when the focused id set did not change.
+    const key = `dynamic|${this.document.revision}|${focusId ?? ""}|${importantIds.join(",")}`;
     if (this.appliedEmphasisKey === key) return;
-    applyConnectorEmphasis(this.app, this.renderer, {
+    applyConnectorEmphasis(this.app, {
+      getId: (element) => this.renderer.getId(element),
+      getDocumentChildren: (element) => this.renderer.getDocumentChildren(element),
+    }, {
       getEdgeIdsForNode: (id) => this.document.index.getEdgeIdsForNode(id),
       getEdge: (id) => this.document.index.getEdge(id),
+      getNode: (id) => this.document.index.getNode(id),
       getImportantNodeIds: () => markedIds,
     }, { mode, focusId, importantIds });
     this.appliedEmphasisKey = key;

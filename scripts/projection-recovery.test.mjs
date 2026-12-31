@@ -108,10 +108,16 @@ test('deleting connected elements invalidates cached connector routing', () => {
   commands.insertNode({ id: 'b', type: 'Rect', version: 1, data: { x: 200, y: 0, width: 100, height: 60 }, children: [] });
   commands.connectNodes('a', 'b', {});
   const before = routing.invalidations;
+  const beforeCancels = routing.cancelledUpdates ?? 0;
+  const beforeEmphasisClears = routing.emphasisClears ?? 0;
   app.editor.list = [...app.tree.children];
+  app.editor.hoverTarget = app.tree.children[0];
   commands.remove(['a']);
-  assert.equal(app.editor.list.length, 0, ' incremental delete releases Leafer selection before destroying runtimes');
-  assert.ok(routing.invalidations > before, ' incremental delete drops cached routing data');
+  assert.equal(app.editor.list.length, 0, ' delete releases Leafer selection before destroying runtimes');
+  assert.equal(app.editor.hoverTarget, undefined, ' delete clears stale hover target');
+  assert.ok((routing.cancelledUpdates ?? 0) > beforeCancels, ' delete cancels queued connector updates');
+  assert.ok((routing.emphasisClears ?? 0) > beforeEmphasisClears, ' delete restores runtime opacity before rebuild');
+  assert.ok(routing.invalidations > before, ' delete drops cached routing data');
   assert.equal(app.tree.children.length, 1);
   assert.equal(document.snapshot().edges.length, 0);
   const afterDelete = routing.invalidations;
