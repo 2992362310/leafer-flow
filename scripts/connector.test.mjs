@@ -900,3 +900,23 @@ test('staggered dense nodes relax port normals before crossing an element', () =
   assert.ok(!routeCrossesObstacles(connector.getRoutePoints(), [b.bounds]), ' route avoids the staggered middle element');
   assert.equal(connector.isCrossingObstacles(), false, ' no crossing dash marker');
 });
+
+test('destroying a node and its connector clears cached routing obstacles and ghost wires', () => {
+  const { app, connector: { Connector, syncConnectors }, makeNode } = createConnectorRuntime();
+  const a = makeNode('a', 0, 0, 100, 60);
+  const b = makeNode('b', 200, 0, 100, 60);
+  const c = makeNode('c', 400, 0, 100, 60);
+  app.tree.add([a, b, c]);
+  const ab = new Connector(app, { from: a, to: b, getNodeId: node => node.innerId });
+  const bc = new Connector(app, { from: b, to: c, getNodeId: node => node.innerId });
+  app.tree.add([ab, bc]);
+  syncConnectors(app);
+  assert.equal(JSON.stringify(bc.getSharedRoutingData().nodes.map(entry => entry.node.id)), '["a","b","c"]');
+  assert.equal(bc.getSharedRoutingData().routes.length, 2);
+
+  b.destroy();
+  ab.destroy();
+  const shared = bc.getSharedRoutingData();
+  assert.equal(JSON.stringify(shared.nodes.map(entry => entry.node.id)), '["a","c"]', ' deleted node is no longer a routing obstacle');
+  assert.equal(shared.routes.length, 1, ' deleted connector is no longer a ghost wire to avoid');
+});

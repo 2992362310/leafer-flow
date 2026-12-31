@@ -368,9 +368,10 @@ function createNodeProjection() {
   };
   const imageFilters = loadModule('packages/core/src/document/image-filters.ts');
   const selection = loadModule('packages/core/src/utils/selection.ts');
+  const routing = { invalidations: 0 };
   const { LeaferDocumentAdapter } = loadModule('packages/core/src/document/leafer-document-adapter.ts', {
     '../utils/selection': selection,
-    '../core/connector': { Connector, createConnector: () => new Connector() },
+    '../core/connector': { Connector, createConnector: () => new Connector(), invalidateConnectorRouting() { routing.invalidations++; } },
     '../constants': { CUSTOM_DATA_PROP: '__flowCustomData' },
     '../core/group-selection': { normalizeAtomicGroups() { } },
     './image-filters': imageFilters,
@@ -382,7 +383,7 @@ function createNodeProjection() {
     },
   }, { structuredClone, crypto });
   const runtime = createDocumentRuntime();
-  return { ...runtime, app, adapter: new LeaferDocumentAdapter(app, runtime.nodeTypes, runtime.resources) };
+  return { ...runtime, app, adapter: new LeaferDocumentAdapter(app, runtime.nodeTypes, runtime.resources), routing };
 }
 
 function loadAgentTools(actionNames = {}) {

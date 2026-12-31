@@ -259,6 +259,18 @@ function invalidateRoutingContext(app: App) {
   });
 }
 
+/** Drop cached routing data synchronously when the tree topology changes (e.g. delete or rebuild). */
+export function invalidateConnectorRouting(app: App) {
+  const batch = routingBatch?.app === app ? routingBatch.data : undefined;
+  if (batch) {
+    batch.nodes = batch.nodes.filter(({ node }) => !(node as IUI & { destroyed?: boolean }).destroyed);
+    batch.routes = batch.routes.filter(({ connector }) => !connector.isDisposed());
+  } else {
+    routingContexts.delete(app);
+    pendingInvalidation = pendingInvalidation.filter((item) => item !== app);
+  }
+}
+
 function collectSharedRoutingData(app: App): SharedRoutingData {
   const nodes: CachedRoutingNode[] = [];
   const routes: SharedRoutingData["routes"] = [];
@@ -849,6 +861,11 @@ export class Connector extends Group {
     return { fromNode: this.fromNode, toNode: this.toNode };
   }
 
+  /** Whether destroy() has already released this connector. */
+  isDisposed(): boolean {
+    return this.disposed;
+  }
+
   /** False when manual waypoints or a custom draw override own the route. */
   canAutoRefine(): boolean {
     return !this.disposed && this.waypoints.length === 0 && !this.options.onDraw;
@@ -936,6 +953,7 @@ export class Connector extends Group {
     this.disposed = true;
     this.cancelScheduled?.();
     this.cleanupNodeListeners();
+    invalidateConnectorRouting(this.rootApp);
     super.destroy();
   }
 

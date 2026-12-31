@@ -101,6 +101,22 @@ test('a full rebuild invalidates keyed maps before the next incremental patch', 
   assert.doesNotThrow(() => document.replace(adapter.readInteraction(document.snapshot()), 'interaction', 'Canvas interaction'));
 });
 
+test('deleting connected elements invalidates cached connector routing', () => {
+  const { app, adapter, document, commands, routing } = createNodeProjection();
+  document.connect({ apply: (doc) => adapter.render(doc) });
+  commands.insertNode({ id: 'a', type: 'Rect', version: 1, data: { x: 0, y: 0, width: 100, height: 60 }, children: [] });
+  commands.insertNode({ id: 'b', type: 'Rect', version: 1, data: { x: 200, y: 0, width: 100, height: 60 }, children: [] });
+  commands.connectNodes('a', 'b', {});
+  const before = routing.invalidations;
+  commands.remove(['a']);
+  assert.ok(routing.invalidations > before, ' incremental delete drops cached routing data');
+  assert.equal(app.tree.children.length, 1);
+  assert.equal(document.snapshot().edges.length, 0);
+  const afterDelete = routing.invalidations;
+  adapter.renderFull(document.snapshot());
+  assert.ok(routing.invalidations > afterDelete, ' full rebuild also drops cached routing data');
+});
+
 test('document index tracks its committed root across patches and rebuilds', () => {
   const { document, commands } = createNodeProjection();
   assert.equal(document.index.documentRoot, document.snapshot());

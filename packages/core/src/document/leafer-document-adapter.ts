@@ -1,5 +1,5 @@
 import type { App, IUI } from "leafer";
-import { Connector, createConnector } from "../core/connector";
+import { Connector, createConnector, invalidateConnectorRouting } from "../core/connector";
 import { CUSTOM_DATA_PROP } from "../constants";
 import { normalizeAtomicGroups } from "../core/group-selection";
 import { INTERNAL_SIMULATE_TAG, isInternalEditorElement } from "../utils/selection";
@@ -372,6 +372,7 @@ export class LeaferDocumentAdapter {
         try {
             removedEdges.forEach((edge) => this.removeRuntime(edge.id));
             removedNodes.forEach((node) => this.removeRuntime(node.id));
+            invalidateConnectorRouting(this.app);
 
             for (const node of addedNodes) {
                 const parentId = parents.get(node.id);
@@ -627,6 +628,7 @@ export class LeaferDocumentAdapter {
         try {
             this.app.editor?.cancel();
             this.app.tree.clear();
+            invalidateConnectorRouting(this.app);
             this.runtimeById.clear();
             this.connectorById.clear();
             this.childOffsets.clear();
