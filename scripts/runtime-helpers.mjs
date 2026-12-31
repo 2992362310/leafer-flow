@@ -520,6 +520,8 @@ function createEditor(options = {}) {
   const documentEmitter = createEmitter();
   const documentState = { settings: {} };
   const syncedSettings = [];
+  let connectorSyncs = 0;
+  let pendingConnectorSync = options.pendingConnectorSync ?? false;
   let beforeTransaction;
   const { ZOOM_LIMITS } = loadModule('packages/core/src/constants.ts');
   const app = Object.assign(createEmitter(), {
@@ -544,8 +546,10 @@ function createEditor(options = {}) {
     './core/connector': {
       Connector: function Connector() { },
       onConnectorGeometryUpdated(handler) { geometryHandlers.add(handler); return () => geometryHandlers.delete(handler); },
-      hasConnectors: () => false,
-      syncConnectors() { },
+      hasConnectors: () => options.hasConnectors ?? false,
+      hasPendingConnectorSync: () => pendingConnectorSync,
+      invalidateConnectorRouting() { pendingConnectorSync = true; },
+      syncConnectors() { connectorSyncs++; pendingConnectorSync = false; },
     },
     './document/document-store': {
       DocumentStore: class {
@@ -590,6 +594,8 @@ function createEditor(options = {}) {
   const { default: Editor } = loadModule('packages/core/src/editor.ts', dependencies, { window: {} });
   return {
     editor: new Editor(options.config ?? {}), app, disposed, geometryHandlers, documentState, syncedSettings,
+    get connectorSyncs() { return connectorSyncs; },
+    markConnectorRoutingDirty() { pendingConnectorSync = true; },
     get beforeTransaction() { return beforeTransaction; },
     emitDocumentChange(change = { origin: 'command', label: 'test', revision: 1 }) {
       documentEmitter.emit('change', change);

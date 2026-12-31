@@ -1086,6 +1086,19 @@ test('connector endpoint drag commits only the changed endpoints', async () => {
   await state.editor.dispose();
 });
 
+test('render.end only resyncs connectors when routing is dirty', () => {
+  const state = createEditor({ hasConnectors: true, pendingConnectorSync: true });
+  state.app.emit('ready');
+  state.app.emit('render.end');
+  assert.equal(state.connectorSyncs, 1);
+  state.app.emit('render.end');
+  state.app.tree.emit('render.end');
+  assert.equal(state.connectorSyncs, 1, 'stable frames must not re-run full connector routing');
+  state.markConnectorRoutingDirty();
+  state.app.emit('render.end');
+  assert.equal(state.connectorSyncs, 2, 'topology changes trigger one fresh sync');
+});
+
 test('dot-matrix overlay is off by default and migrated out of saved profiles', () => {
   const dotMatrixId = 'leafer-flow.canvas-dot-matrix';
   const store = new Map();

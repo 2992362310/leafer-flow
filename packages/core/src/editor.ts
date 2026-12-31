@@ -28,7 +28,7 @@ import {
   CONNECTOR_LABEL_OFFSET_X_PROP,
   CONNECTOR_LABEL_OFFSET_Y_PROP,
 } from "./core/connector-labels";
-import { Connector, hasConnectors, onConnectorGeometryUpdated, syncConnectors } from "./core/connector";
+import { Connector, hasConnectors, hasPendingConnectorSync, onConnectorGeometryUpdated, syncConnectors } from "./core/connector";
 import { isInternalEditorElement } from "./utils/selection";
 import type { JsonObject } from "./document/model";
 import { fadeInUI } from "./core/ui-transitions";
@@ -249,7 +249,7 @@ export default class Editor {
   }
 
   private syncConnectorsAfterRender() {
-    if (this.disposed || this.syncingConnectors || !hasConnectors(this.app)) return;
+    if (this.disposed || this.syncingConnectors || !hasConnectors(this.app) || !hasPendingConnectorSync()) return;
     this.syncingConnectors = true;
     try {
       syncConnectors(this.app);

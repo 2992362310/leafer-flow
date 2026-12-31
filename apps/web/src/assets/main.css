@@ -6,30 +6,30 @@
   default: true;
   color-scheme: light;
   --color-base-100: #ffffff;
-  --color-base-200: #f5f4f1;
-  --color-base-300: #e6e4de;
-  --color-base-content: #1f1d1a;
-  --color-primary: #1f1d1a;
-  --color-primary-content: #ffffff;
-  --color-secondary: #57534c;
+  --color-base-200: #f4f1ea;
+  --color-base-300: #ded8cc;
+  --color-base-content: #1c1a17;
+  --color-primary: #26231f;
+  --color-primary-content: #fbf9f4;
+  --color-secondary: #5c564d;
   --color-secondary-content: #ffffff;
-  --color-accent: #a44a2a;
+  --color-accent: #a84f2c;
   --color-accent-content: #ffffff;
-  --color-neutral: #57534c;
-  --color-neutral-content: #ffffff;
-  --color-info: #57534c;
+  --color-neutral: #3b3731;
+  --color-neutral-content: #f7f4ee;
+  --color-info: #3b5c74;
   --color-info-content: #ffffff;
-  --color-success: #57534c;
+  --color-success: #3d6b54;
   --color-success-content: #ffffff;
-  --color-warning: #a44a2a;
+  --color-warning: #a86b24;
   --color-warning-content: #ffffff;
-  --color-error: #a44a2a;
+  --color-error: #b0402f;
   --color-error-content: #ffffff;
-  --radius-box: 0.375rem;
-  --radius-field: 0.25rem;
-  --radius-selector: 0.25rem;
+  --radius-box: 0.625rem;
+  --radius-field: 0.5rem;
+  --radius-selector: 0.5rem;
   --border: 1px;
-  --depth: 0;
+  --depth: 1;
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -44,13 +44,52 @@
   background-color: #fbfaf7;
 }
 
-/* 面板仅保留极轻的墨色描边阴影，不叠暖色柔影 */
+/* 分层纸感阴影：轻边界 + 柔和落影，让浮层与画布有明确层次 */
+.shadow-sm {
+  box-shadow: 0 1px 2px rgba(28, 26, 23, 0.05);
+}
 .shadow,
-.shadow-sm,
-.shadow-md,
+.shadow-md {
+  box-shadow: 0 2px 6px rgba(28, 26, 23, 0.06), 0 8px 20px -10px rgba(28, 26, 23, 0.10);
+}
 .shadow-lg,
 .shadow-xl {
-  box-shadow: 0 1px 3px rgba(31, 29, 26, 0.06);
+  box-shadow: 0 2px 6px rgba(28, 26, 23, 0.07), 0 16px 36px -14px rgba(28, 26, 23, 0.20);
+}
+
+body {
+  color: var(--color-base-content);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.btn {
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.btn:active {
+  box-shadow: inset 0 1px 2px rgba(28, 26, 23, 0.12);
+}
+.input,
+.select,
+.textarea {
+  border-color: var(--color-base-300);
+}
+
+/* 细墨色滚动条，避免浏览器默认粗滚动条破坏纸感 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(28, 26, 23, 0.22) transparent;
+}
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(28, 26, 23, 0.22);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 /* 强制光标样式覆盖 */

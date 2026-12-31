@@ -159,6 +159,8 @@ type SharedRoutingData = {
   nodes: CachedRoutingNode[];
   index: RoutingSpatialIndex;
   routes: Array<{ connector: Connector; points: IPointData[]; bounds: RoutingBounds; ports?: RoutePorts }>;
+  /** Deferred pruning when topology changes inside an active routing batch. */
+  stale?: boolean;
 };
 type AutoRouteContext = {
   endpoints: { from: ConnectorPoint; to: ConnectorPoint };
@@ -248,8 +250,17 @@ let pendingInvalidation: App[] = [];
 /** Coalesce all connector rAF updates in a frame into one shared routing batch. */
 const pendingConnectorUpdates = new Map<App, Set<() => void>>();
 let scheduledConnectorFrame: number | undefined;
+/** Bumped only on real geometry/topology changes so render.end never loops on stable frames. */
+let routingDirtyVersion = 0;
+let lastConnectorSyncVersion = -1;
+
+/** Whether an explicit global connector sync is needed after a geometry/topology change. */
+export function hasPendingConnectorSync() {
+  return routingDirtyVersion !== lastConnectorSyncVersion;
+}
 
 function invalidateRoutingContext(app: App) {
+  routingDirtyVersion++;
   if (routingBatch?.app === app) return;
   if (pendingInvalidation.includes(app)) return;
   pendingInvalidation.push(app);
@@ -261,14 +272,23 @@ function invalidateRoutingContext(app: App) {
 
 /** Drop cached routing data synchronously when the tree topology changes (e.g. delete or rebuild). */
 export function invalidateConnectorRouting(app: App) {
+  routingDirtyVersion++;
   const batch = routingBatch?.app === app ? routingBatch.data : undefined;
   if (batch) {
-    batch.nodes = batch.nodes.filter(({ node }) => !(node as IUI & { destroyed?: boolean }).destroyed);
-    batch.routes = batch.routes.filter(({ connector }) => !connector.isDisposed());
+    // Many connectors can be destroyed in one delete; prune once on next read
+    // instead of scanning the whole batch per destroy (O(n²)).
+    batch.stale = true;
   } else {
     routingContexts.delete(app);
     pendingInvalidation = pendingInvalidation.filter((item) => item !== app);
   }
+}
+
+function pruneStaleRoutingData(data: SharedRoutingData) {
+  data.nodes = data.nodes.filter(({ node }) => !(node as IUI & { destroyed?: boolean }).destroyed);
+  data.routes = data.routes.filter(({ connector }) => !connector.isDisposed());
+  data.index = buildRoutingIndex(data.nodes);
+  data.stale = false;
 }
 
 function collectSharedRoutingData(app: App): SharedRoutingData {
@@ -308,11 +328,16 @@ function beginRoutingBatch(app: App): () => void {
 }
 
 function getSharedRoutingData(app: App): SharedRoutingData {
-  if (routingBatch?.app === app) return routingBatch.data;
+  if (routingBatch?.app === app) {
+    if (routingBatch.data.stale) pruneStaleRoutingData(routingBatch.data);
+    return routingBatch.data;
+  }
   let data = routingContexts.get(app);
   if (!data) {
     data = collectSharedRoutingData(app);
     routingContexts.set(app, data);
+  } else if (data.stale) {
+    pruneStaleRoutingData(data);
   }
   return data;
 }
@@ -1409,6 +1434,7 @@ export function syncConnectors(app: App) {
     visitConnectors(app.tree.children as IUI[] | undefined, (connector) => connector.update());
   } finally {
     endBatch();
+    lastConnectorSyncVersion = routingDirtyVersion;
   }
 }
 

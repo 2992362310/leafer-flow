@@ -108,8 +108,8 @@ const collapsedStyle = computed(() => ({
 }));
 
 const rootClass = computed(() => [
-  "flex flex-col overflow-hidden border border-base-200/80 bg-base-100/95 shadow-xl backdrop-blur-sm",
-  isFloat.value ? "z-20 rounded-md" : "z-50 rounded-md",
+  "flex flex-col overflow-hidden border border-base-300/90 bg-base-100/95 shadow-xl backdrop-blur-sm",
+  isFloat.value ? "z-20 rounded-box" : "z-50 rounded-box",
 ]);
 
 /** Never force a panel to the top just because expanding would overflow the bottom. */
@@ -170,7 +170,7 @@ function closePanel() {
 <template>
   <section v-if="mode !== 'hidden'" ref="rootRef" :class="rootClass" :style="rootStyle" @click.stop>
     <header
-      class="flex shrink-0 select-none items-center justify-between border-b border-base-200/80 bg-base-200/40 px-3 py-2"
+      class="flex shrink-0 select-none items-center justify-between border-b border-base-300/70 bg-gradient-to-b from-base-100 to-base-200/70 px-3 py-2"
       :class="[draggable && isFloat ? 'cursor-move' : '', isCollapsed ? 'border-b-0' : '']"
       @mousedown="startPanelDrag">
       <button v-if="draggable && isFloat && !isNarrow" type="button" class="btn btn-ghost btn-xs btn-square cursor-move shrink-0 opacity-55 hover:opacity-100"
@@ -184,10 +184,10 @@ function closePanel() {
 
       <div class="flex min-w-0 flex-1 items-center gap-2" :class="isCollapsed ? 'cursor-pointer' : ''"
         @click="expandFromPill">
-        <Icon :name="resolvedIcon" class="h-4 w-4 shrink-0 text-base-content/70" />
+        <Icon :name="resolvedIcon" class="h-4 w-4 shrink-0 text-accent" />
         <div class="min-w-0">
           <slot name="title">
-            <div class="truncate text-xs font-semibold">{{ resolvedTitle }}</div>
+            <div class="truncate text-xs font-semibold tracking-wide">{{ resolvedTitle }}</div>
           </slot>
           <slot v-if="!isCollapsed" name="subtitle">
             <div v-if="subtitle" class="truncate text-[10px] text-base-content/55">

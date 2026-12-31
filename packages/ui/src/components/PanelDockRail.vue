@@ -74,7 +74,7 @@ function railTitle(id: PanelId, label: string) {
 
 <template>
   <aside
-    class="fixed right-2 top-16 z-40 max-h-[calc(100vh-8rem)] overflow-y-auto rounded-xl border border-base-200 bg-base-100/85 p-1 shadow-lg backdrop-blur-sm">
+    class="fixed right-2 top-16 z-40 max-h-[calc(100vh-8rem)] overflow-y-auto rounded-xl border border-base-300/80 bg-base-100/90 p-1 shadow-lg backdrop-blur-sm">
     <div class="mb-1 px-1 text-center text-[10px] text-base-content/45">固定</div>
     <div class="grid grid-cols-2 gap-1">
       <button v-for="panel in dockedPanels" :key="panel.id" :class="buttonClass(panel.id)"

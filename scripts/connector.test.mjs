@@ -920,3 +920,14 @@ test('destroying a node and its connector clears cached routing obstacles and gh
   assert.equal(JSON.stringify(shared.nodes.map(entry => entry.node.id)), '["a","c"]', ' deleted node is no longer a routing obstacle');
   assert.equal(shared.routes.length, 1, ' deleted connector is no longer a ghost wire to avoid');
 });
+
+test('connector sync version stays idle across stable frames until topology changes', () => {
+  const { app, connector } = createConnectorRuntime();
+  assert.equal(connector.hasPendingConnectorSync(), true);
+  connector.syncConnectors(app);
+  assert.equal(connector.hasPendingConnectorSync(), false, ' a completed sync settles the dirty version');
+  connector.invalidateConnectorRouting(app);
+  assert.equal(connector.hasPendingConnectorSync(), true, ' topology change marks routing dirty again');
+  connector.syncConnectors(app);
+  assert.equal(connector.hasPendingConnectorSync(), false);
+});

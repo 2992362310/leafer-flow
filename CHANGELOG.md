@@ -21,6 +21,7 @@
 
 ### Changed
 
+- **界面纸感层次与语义色回归**：画布仍保持纯墨线稿，界面从「全灰平面」调整为暖纸工作台：`warmboard` 主题恢复 `--depth: 1` 与 0.5–0.625rem 圆角，把 `info/success/warning/error` 从统一灰/赭石恢复为低饱和的雾蓝、苔绿、琥珀、赭红，主按钮用深墨、强调与 AI 助手用赭石；面板/顶栏/停靠栏/视图控件/右键菜单改用可见的 `base-300` 细边与分层落影，标题栏加微渐变与赭石图标，补细墨色滚动条和按钮反馈。只影响界面，不改画布节点与连线默认色。
 - **视觉收敛为纯墨线稿**：将 `WHITEBOARD` 从 8 组低饱和粉彩收敛为白底深墨线稿（纯白填充 `#ffffff`、深墨 `#1f1d1a`、次级墨 `#57534c`、1.25px 线宽、单一赭石强调 `#a44a2a`），`families` 保留语义键但不再产生彩色填充或彩虹描边；工具定义 44 类节点、模板配色、基础图形、样式预设、连线/端点手柄、缩略图、Agent 连线色板与 `create_flowchart` 统一墨线；`SYSTEM_PROMPT` 明确默认不加装饰色。界面 `warmboard` 主题同步收敛为中性纸白/墨色、更小圆角与轻墨阴影，去掉画布点阵底。仅影响新建元素与默认样式，旧文档显式颜色不变。
 - **暖白板手绘风视觉体系**：新增 `@leafer-flow/core/core/whiteboard-palette` 统一暖纸色令牌（纸白 `#fffdf8`、暖墨 `#3a352e`、柔墨描边 `#6f6558`、1.5px 线宽与赭石/苔绿/雾蓝/蜂蜜/藕紫/陶土 8 组低饱和色系），替换图形库 44 类流程/架构/BPMN 节点、模板配色、基础图形（原黄底青绿描边）、样式预设、连线默认色与 Agent 连线色板的 Tailwind 糖果色；文字由粗黑改为柔和暖墨与中等字重。`apps/web/src/assets/main.css` 新增 DaisyUI `warmboard` 主题令牌与暖纸点阵画布底 `.leafer-canvas-surface`，面板阴影统一为暖棕柔影；属性面板默认色同步对齐。仅改默认样式与新建元素配色，不变更文档 schema，旧画布保持原色。
 - **紧凑文档 ID 与高频交互 delta 提交**：新增 `@leafer-flow/core/document/ids`，把文档/节点/连线 ID 从 36 字符 UUID 改为 11 字符（类型字母 `d/n/e` + 10 位 base36，约 52bit 熵），Agent 工具参数、快照与历史中的 ID token 开销约降为原来的 1/3；`assertId` 仍只要求非空字符串，旧 UUID 文档完全兼容，`extractDocumentIds()` 同时识别新旧格式并过滤普通英文单词。`saveAfterTransform()` 不再用 `readInteraction()` 全量回读整棵运行时树，而是收集选中节点的 transform 与连线标签偏移增量，分别调用 `updateNodes` / `updateConnectorLabelOffset`（命中 `transformPatch` 快路径）；连线端点拖完通过 `onEndpointEditEnd(connector)` 回传实例，调用新增 `updateConnectorEndpoints()` 命中 `keyedPatch` 的 `changedEdges` 分支。低频的绘图工具结束与 Agent 回合末仍保留 `commitInteraction()` 兜底。
@@ -29,6 +30,7 @@
 
 ### Fixed
 
+- **删除带连线元素后画布卡死**：`Editor` 在 `render.end` 上每帧无条件调用 `syncConnectors()`，而 `Connector.update()` 每帧重写 `wire.points` 又触发下一次 `render.end`，形成「全量连线 A* 重算」的持续渲染环；删除带连线元素时路由缓存失效叠加后 CPU 被打满。现引入 `routingDirtyVersion` / `hasPendingConnectorSync()`，只在真实几何或拓扑变化后由 `render.end` 同步一次，稳定帧完全空转；批内多次 `Connector.destroy()` 只标记 `stale` 并在下次读取时延迟去重清理，避免 O(n²) 扫描。补两条回归测试。
 - **画布出现两套背景斑点**：CSS `.leafer-canvas-surface` 的点阵底此前已移除，但内置 `canvas-dot-matrix` 插件仍 `enabledByDefault: true` 并创建 `DotMatrix` overlay；同时旧 profile 的 `localStorage` 启用列表中仍保存该插件 ID。现将插件默认关闭，并在 `getEnabledPluginIds()` 中加一次性迁移清除旧启用项（用户之后仍可在插件市场手动开启），回归测试覆盖默认值、迁移与重新启用。
 - **删除带连线的元素后剩余连线仍绕开已删除元素**：`connector.ts` 的共享路由缓存 `routingContexts` 原先只在 `scheduleUpdate()` / `invalidate()` 时异步失效，删除节点与连线时 `Connector.destroy()` 与 `LeaferDocumentAdapter.keyedPatch()` / `renderFull()` 均未清理缓存，导致存活连线继续把已删节点当障碍、把已删连线当幽灵导线避让（表现为异常绕行与虚线穿元素告警）。现新增同步的 `invalidateConnectorRouting()`，在连线销毁、增量投影删除与全量重建时立即丢弃缓存（路由批内则剔除已销毁节点/连线），补两条回归测试。
 - **AI 助手浮动面板被自动吸顶**：`floatHeight` 原为 `min(672px, calc(100dvh - 16px))`，几乎占满视口高度，`clampToViewport()` 在拖拽松手、折叠/展开与从收纳栏释放时按「面板高度 + 边距」反算 `maxY`，把面板顶回视口上沿；现给 AI 助手留出 96px 纵向余量，`PanelShell` 按当前 `top` 动态限制 `max-height`（展开时宁可收缩高度也不移动位置），`useDraggable` 支持 `clampYOnDragEnd: false` 与 `clampToViewport("x")` 仅校正横向停靠栏避让，面板可停在任意纵向位置不再被顶回顶部。
